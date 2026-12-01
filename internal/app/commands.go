@@ -39,6 +39,7 @@ import (
 
 // command is something the user can ask for, by prefix key or by name.
 type command struct {
+	// key is empty for the commands only the palette offers.
 	key  string
 	name string
 	run  func(m *Model) tea.Cmd
@@ -58,6 +59,7 @@ func init() {
 		{"p", "Previous session", func(m *Model) tea.Cmd { return m.switchTo(m.active - 1) }, false},
 		{"a", "Go to the next session that needs input", (*Model).nextAttention, true},
 		{",", "Rename session", (*Model).askRename, true},
+		{"", "Describe session: write what it is about", (*Model).askDescribe, true},
 		{"r", "Restart an exited session", (*Model).restart, true},
 		{"x", "Close session", (*Model).askClose, true},
 		{"-", "Split: show another session below, or close the split", (*Model).askSplit, false},
@@ -109,7 +111,7 @@ func (m *Model) runPrefix(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	for _, c := range commands {
-		if c.key == key {
+		if c.key != "" && c.key == key {
 			return m.runCommand(c.keepsView, c.run)
 		}
 	}
@@ -371,6 +373,7 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 		// It goes out once the agent says it is ready for it.
 		m.recordText(s, session.Event{K: session.KindCardStart, V: card.Title, Src: session.FromTUI}, card.Prompt)
 		s.Enqueue(session.Message{Text: card.Prompt, From: fromCard})
+		s.Description = card.Description()
 		m.dropCard(card.ID)
 	}
 	m.sessions = append(m.sessions, s)
@@ -820,7 +823,11 @@ func (m *Model) askCommand() tea.Cmd {
 	var items []ui.Item
 	for _, c := range commands {
 		if c.key != "space" {
-			items = append(items, ui.Item{Label: c.name, Hint: m.cfg.Prefix + " " + c.key, Value: c})
+			hint := ""
+			if c.key != "" {
+				hint = m.cfg.Prefix + " " + c.key
+			}
+			items = append(items, ui.Item{Label: c.name, Hint: hint, Value: c})
 		}
 	}
 	m.openPalette("› ", items)

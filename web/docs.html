@@ -194,6 +194,10 @@ cicoria -version                     <span class="c"># which version this is</sp
         <li>A name. A free one, such as <code>claude-2</code>, is offered and <kbd>enter</kbd> accepts it.</li>
       </ul>
       <p>The title of the agent pane names the session, its agent, its status, its directory and the git branch that directory is on, or the commit when it is on no branch. It follows a branch the agent switches to. In a narrow pane a long branch is cut in the middle and the directory keeps its end.</p>
+      <h3>Descriptions</h3>
+      <p>A name such as <code>PROJ-1234</code> does not say what a session is about; its description does, and can be as long as you like. While the sessions panel has the keys (<kbd>ctrl+a</kbd> <kbd>s</kbd>, or a click on a session), the description of the session under the cursor is shown in place of the files panel, and follows the cursor. It stays until you leave the panel, with <kbd>enter</kbd>, <kbd>esc</kbd> or <kbd>tab</kbd>, and then the files come back. No agent is covered or changes size. With no session described, the files stay.</p>
+      <p>A description too long for the panel ends in <code>…</code>; the editor has all of it. To write one in <code>$VISUAL</code> or <code>$EDITOR</code>, press <kbd>e</kbd> in the sessions panel, <kbd>E</kbd> on the board, which does not show it, or pick "Describe session" in the palette. Left empty, the session has none. A session started from a card has the card's title and text. The agent does not get the description.</p>
+      <h3>Closing a session</h3>
       <p>Closing a session whose agent still runs, or that has queued messages, asks first. Quitting asks when an integrated agent is still working.</p>
       <h3>When the agent exits</h3>
       <p>A session closes when its agent or shell exits. It is kept, marked <span class="mk-exit">✕</span>, when the agent exits within three seconds of starting, so that its error can be read; when it has queued messages; and when a file, the palette or a question is open at that moment. <code>close_on_exit = false</code> keeps every session. <kbd>ctrl+a</kbd> <kbd>r</kbd> restarts a kept one.</p>
@@ -249,7 +253,7 @@ cicoria -version                     <span class="c"># which version this is</sp
       <div class="table"><table>
         <thead><tr><th>Panel</th><th>Keys</th></tr></thead>
         <tbody>
-          <tr><td>Sessions</td><td><kbd>enter</kbd> go, <kbd>,</kbd> rename, <kbd>r</kbd> restart, <kbd>x</kbd> close, <kbd>c</kbd> new session</td></tr>
+          <tr><td>Sessions</td><td><kbd>enter</kbd> go, <kbd>,</kbd> rename, <kbd>e</kbd> describe, <kbd>r</kbd> restart, <kbd>x</kbd> close, <kbd>c</kbd> new session</td></tr>
           <tr><td>Files</td><td><kbd>enter</kbd> open, <kbd>h</kbd> <kbd>l</kbd> close and open a folder, <kbd>d</kbd> diff, <kbd>e</kbd> editor, <kbd>o</kbd> open with the system, <kbd>@</kbd> mention to the agent, <kbd>i</kbd> show or hide ignored files</td></tr>
           <tr><td>Changes</td><td><kbd>enter</kbd> or <kbd>d</kbd> diff, <kbd>v</kbd> the file, <kbd>e</kbd> editor, <kbd>o</kbd> open with the system, <kbd>@</kbd> mention, <kbd>s</kbd> uncommitted or since the session started</td></tr>
           <tr><td>Commits</td><td><kbd>enter</kbd> narrow the changes to the commit, or show them all again, <kbd>d</kbd> its diff, <kbd>@</kbd> mention the commit to the agent</td></tr>
@@ -396,7 +400,7 @@ Update the client to handle it.</pre>
           <tr><td>enter</td><td>On a session, go to it. On a card, start it</td></tr>
           <tr><td>space</td><td>Show the end of the session's screen over the board</td></tr>
           <tr><td>m d e</td><td>Queue a message for the session; go to it with its changes panel; show its <a href="#timeline">timeline</a></td></tr>
-          <tr><td>r x ,</td><td>Restart, close, rename the session</td></tr>
+          <tr><td>r x , E</td><td>Restart, close, rename, describe the session</td></tr>
           <tr><td>c e x</td><td>Write a card, rewrite it, delete it</td></tr>
           <tr><td>J K</td><td>Move a card down, up</td></tr>
           <tr><td>q esc</td><td>Back to the workspace, as <kbd>ctrl+a</kbd> <kbd>0</kbd> is</td></tr>
@@ -630,7 +634,7 @@ teardown = ["docker", "compose", "down"]</pre>
         <thead><tr><th>Path</th><th>What it holds</th></tr></thead>
         <tbody>
           <tr><td>~/.config/cicoria/config.toml</td><td>Settings, under <code>$XDG_CONFIG_HOME</code> when set</td></tr>
-          <tr><td>~/.local/state/cicoria/&lt;hash&gt;/sessions.json</td><td>One workspace: its directory, and each session's name, agent, directory, base, worktree, ports, conversation, notes and queue. Under <code>$XDG_STATE_HOME</code> when set. The hash is the first 8 bytes of the SHA-256 of the workspace directory</td></tr>
+          <tr><td>~/.local/state/cicoria/&lt;hash&gt;/sessions.json</td><td>One workspace: its directory, and each session's name, description, agent, directory, base, worktree, ports, conversation, notes and queue. Under <code>$XDG_STATE_HOME</code> when set. The hash is the first 8 bytes of the SHA-256 of the workspace directory</td></tr>
           <tr><td>…/&lt;hash&gt;/events.jsonl</td><td>The history the <a href="#timeline">timeline</a> draws: what each session did and what you did, one event a line</td></tr>
           <tr><td>…/&lt;hash&gt;/lock</td><td>Held while a cicoria has the workspace open, so a second one asks before running the same agents twice</td></tr>
           <tr><td>$XDG_RUNTIME_DIR/cicoria-&lt;pid&gt;.sock</td><td>The socket hook events arrive on</td></tr>

@@ -43,6 +43,9 @@ const (
 type Session struct {
 	ID   string
 	Name string
+	// Description is what the session is about, in the user's words. It can
+	// be long, and is empty when they gave none.
+	Description string
 	// Dir is the directory the agent works in.
 	Dir     string
 	Adapter agent.Adapter

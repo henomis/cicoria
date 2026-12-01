@@ -93,3 +93,23 @@ func TestLane(t *testing.T) {
 		}
 	}
 }
+
+func TestDescription(t *testing.T) {
+	for _, d := range []string{"", "one line", "a title\n\n# a heading\n\nand more"} {
+		if got := ParseDescription(DescriptionText(d)); got != d {
+			t.Errorf("%q came back as %q", d, got)
+		}
+	}
+	for _, c := range []struct {
+		card Card
+		want string
+	}{
+		{Card{Title: "t", Prompt: "p\n\nq"}, "t\n\np\n\nq"},
+		{Card{Title: "t", Prompt: "t"}, "t"},
+		{Card{Title: "t"}, "t"},
+	} {
+		if got := c.card.Description(); got != c.want {
+			t.Errorf("%+v describes itself as %q, want %q", c.card, got, c.want)
+		}
+	}
+}

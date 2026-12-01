@@ -43,14 +43,40 @@ const cardHelp = `# The first line is the title of the card, and what follows is
 # to keep it as it was, or not to add it.
 `
 
+// descriptionHelp follows cardCut in the text of a description.
+const descriptionHelp = `# What the session is about, shown while the cursor is on it in the
+# sessions panel. Its agent does not get it.
+# Everything from the line above down is ignored. Leave it empty to
+# have no description.
+`
+
+// Description is what a card says in full: its title and, when that is not
+// all, its prompt. It describes the session the card becomes.
+func (c Card) Description() string {
+	if c.Prompt == "" || c.Prompt == c.Title {
+		return c.Title
+	}
+	return c.Title + "\n\n" + c.Prompt
+}
+
+// DescriptionText is the text of a description as it is written in an
+// editor.
+func DescriptionText(description string) string {
+	text := "\n" + cardCut + "\n" + descriptionHelp
+	if description != "" {
+		text = description + "\n" + text
+	}
+	return text
+}
+
+// ParseDescription reads the text of a description written in an editor.
+func ParseDescription(text string) string { return written(text) }
+
 // CardText is the text of a card as it is written in an editor.
 func CardText(c Card) string {
 	var b strings.Builder
 	if c.Title != "" {
-		b.WriteString(c.Title + "\n")
-		if c.Prompt != "" && c.Prompt != c.Title {
-			b.WriteString("\n" + c.Prompt + "\n")
-		}
+		b.WriteString(c.Description() + "\n")
 	}
 	b.WriteString("\n" + cardCut + "\n" + cardHelp)
 	return b.String()
@@ -59,13 +85,7 @@ func CardText(c Card) string {
 // ParseCard reads the text of a card written in an editor. ok is false when
 // it holds nothing.
 func ParseCard(text string) (title, prompt string, ok bool) {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	if i := strings.Index(text, "\n"+cardCut); i >= 0 {
-		text = text[:i]
-	} else if strings.HasPrefix(text, cardCut) {
-		text = ""
-	}
-	text = strings.TrimSpace(text)
+	text = written(text)
 	if text == "" {
 		return "", "", false
 	}
@@ -75,6 +95,18 @@ func ParseCard(text string) (title, prompt string, ok bool) {
 		prompt = title
 	}
 	return title, prompt, true
+}
+
+// written is what the user wrote of a text that came back from an editor:
+// what is above cardCut.
+func written(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if i := strings.Index(text, "\n"+cardCut); i >= 0 {
+		text = text[:i]
+	} else if strings.HasPrefix(text, cardCut) {
+		text = ""
+	}
+	return strings.TrimSpace(text)
 }
 
 // Lane is the column of the board a session is in: what it asks of the
