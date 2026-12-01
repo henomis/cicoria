@@ -751,8 +751,7 @@ func (m *Model) timelineHint() string {
 	if m.timeline.turn != nil {
 		return "j/k move · d/enter diff · v file · q back"
 	}
-	hint := "j/k move · a next waiting · d turn · enter go · m queue · +/- time"
-	return hint + " · q back"
+	return "j/k move · a next waiting · d turn · enter go · m queue · +/- time · q back"
 }
 
 // span says how long a time is, to the minute, as "1h20m".

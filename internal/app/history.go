@@ -113,13 +113,6 @@ func (m *Model) record(s *session.Session, e session.Event) {
 	m.history.Record(e)
 }
 
-// recordSwitch records that the user went from one session to another.
-func (m *Model) recordSwitch(was *session.Session) {
-	if s := m.current(); s != nil && s != was {
-		m.record(s, session.Event{K: session.KindSwitch, Src: session.FromTUI})
-	}
-}
-
 // recordText adds an event about a text the user sent, keeping of it what
 // the settings say.
 func (m *Model) recordText(s *session.Session, e session.Event, text string) {
@@ -132,9 +125,6 @@ func (m *Model) recordText(s *session.Session, e session.Event, text string) {
 func (m *Model) noteKey(now time.Time) {
 	if !m.lastKey.IsZero() && now.Sub(m.lastKey) >= awayAfter {
 		m.awayFrom = m.lastKey
-	}
-	if m.lastKey.IsZero() || now.Sub(m.lastKey) >= breakMin {
-		m.activeFrom = now
 	}
 	m.lastKey = now
 }

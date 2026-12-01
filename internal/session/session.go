@@ -366,21 +366,6 @@ func (s *Session) Unread(path string) bool {
 	return ok && at.After(s.Read[path])
 }
 
-// UnreadCount is how many of the files the agent changed in this run the
-// user has not opened since.
-// shortcut: a file committed or reverted stops counting only once the
-// session is on screen and its changes are read again; look at every
-// session's changes if the meter misleads.
-func (s *Session) UnreadCount() int {
-	n := 0
-	for path := range s.Touched {
-		if s.Unread(path) {
-			n++
-		}
-	}
-	return n
-}
-
 // NoteInput records that the user typed into the session.
 func (s *Session) NoteInput(now time.Time) {
 	s.lastInput = now

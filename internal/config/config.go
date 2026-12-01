@@ -81,17 +81,6 @@ type Config struct {
 	Worktrees []WorktreeConfig `toml:"worktree"`
 	// Timeline is how the history of the workspace is kept.
 	Timeline TimelineConfig `toml:"timeline"`
-	// Health is what the brain fry meter looks at.
-	Health HealthConfig `toml:"health"`
-}
-
-// HealthConfig is what the brain fry meter and the health view look at.
-type HealthConfig struct {
-	// Meter shows the brain fry meter under the files panel.
-	Meter bool `toml:"meter"`
-	// WarnAgents is how many agents working at once a new session is
-	// warned of: 0 never warns.
-	WarnAgents int `toml:"warn_agents"`
 }
 
 // TimelineConfig is how the history the timeline shows is kept.
@@ -132,7 +121,7 @@ type AgentConfig struct {
 
 // Default returns the settings used when there is no config file.
 func Default() Config {
-	return Config{Prefix: "ctrl+a", DefaultAgent: "claude", Notify: true, LeftPanel: true, RightPanel: true, Changes: ChangesUncommitted, IgnoredFiles: true, CloseOnExit: true, Animations: true, AgentMessages: true, WebAddress: "0.0.0.0:0", PortBase: 20000, PortsPerSession: 10, Timeline: TimelineConfig{Text: "preview", KeepDays: 30}, Health: HealthConfig{Meter: true, WarnAgents: 4}}
+	return Config{Prefix: "ctrl+a", DefaultAgent: "claude", Notify: true, LeftPanel: true, RightPanel: true, Changes: ChangesUncommitted, IgnoredFiles: true, CloseOnExit: true, Animations: true, AgentMessages: true, WebAddress: "0.0.0.0:0", PortBase: 20000, PortsPerSession: 10, Timeline: TimelineConfig{Text: "preview", KeepDays: 30}}
 }
 
 // Path returns where the config file is looked for: under $XDG_CONFIG_HOME
@@ -175,8 +164,14 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("%s: %w", path, err)
 	}
-	if u := md.Undecoded(); len(u) > 0 {
-		return cfg, fmt.Errorf("%s: unknown setting %q", path, u[0].String())
+	for _, u := range md.Undecoded() {
+		// v0.4.0 had these settings: a file that still has them loads. Case
+		// does not matter, as for the other settings.
+		switch strings.ToLower(u.String()) {
+		case "health", "health.meter", "health.warn_agents":
+		default:
+			return cfg, fmt.Errorf("%s: unknown setting %q", path, u.String())
+		}
 	}
 	if cfg.Changes != ChangesUncommitted && cfg.Changes != ChangesSession {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
@@ -191,9 +186,6 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Timeline.KeepDays < 1 {
 		return cfg, fmt.Errorf("%s: timeline keep_days is %d: it is at least 1", path, cfg.Timeline.KeepDays)
-	}
-	if cfg.Health.WarnAgents < 0 {
-		return cfg, fmt.Errorf("%s: health warn_agents is %d: it is 0 or more", path, cfg.Health.WarnAgents)
 	}
 	for name, a := range cfg.Agents {
 		if len(a.Command) == 0 {

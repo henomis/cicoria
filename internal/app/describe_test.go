@@ -65,51 +65,48 @@ func TestRenderAbout(t *testing.T) {
 // TestDescribing shows descriptions in place of the files for as long as the
 // sessions panel has the keys, and leaves everything else where it is.
 func TestDescribing(t *testing.T) {
-	for _, meter := range []bool{false, true} {
-		m := &Model{width: 140, height: 40, cfg: config.Config{Prefix: "ctrl+a"}}
-		m.cfg.Health.Meter = meter
-		for _, name := range []string{"one", "two"} {
-			m.sessions = append(m.sessions, session.New(name, name, "/w", agent.NewGeneric(name, []string{"true"})))
-		}
-		before := m.layout()
-		same := func(when string) {
-			t.Helper()
-			if l := m.layout(); l != before {
-				t.Errorf("%s: the layout is %+v, want %+v", when, l, before)
-			}
-		}
-
-		m.focus = focusSessions
-		same("with no description at all")
-
-		m.sessions[1].Description = "the webhook retries"
-		want := before
-		want.about, want.files = before.files, rect{}
-		// The first session has none: the files do not come back for it.
-		for i := range m.sessions {
-			m.sessionCursor = i
-			if l := m.layout(); l != want {
-				t.Errorf("on session %d: the layout is %+v, want %+v", i, l, want)
-			}
-		}
-		m.sessions[1].Status = agent.NeedsInput
-		if l := m.layout(); l != want {
-			t.Error("a session that needs input is not described")
-		}
-
-		// A click there does nothing: no file is under it.
-		m.handleMouse(tea.MouseClickMsg{X: want.about.x + 2, Y: want.about.y + 1, Button: tea.MouseLeft})
-		if m.focus != focusSessions {
-			t.Error("a click on the description left the panel")
-		}
-
-		m.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
-		if m.focus != focusFiles {
-			t.Errorf("tab went to %d, not to the files", m.focus)
-		}
-		same("in the files panel")
-		m.focus = focusSessions
-		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-		same("out of the panel")
+	m := &Model{width: 140, height: 40, cfg: config.Config{Prefix: "ctrl+a"}}
+	for _, name := range []string{"one", "two"} {
+		m.sessions = append(m.sessions, session.New(name, name, "/w", agent.NewGeneric(name, []string{"true"})))
 	}
+	before := m.layout()
+	same := func(when string) {
+		t.Helper()
+		if l := m.layout(); l != before {
+			t.Errorf("%s: the layout is %+v, want %+v", when, l, before)
+		}
+	}
+
+	m.focus = focusSessions
+	same("with no description at all")
+
+	m.sessions[1].Description = "the webhook retries"
+	want := before
+	want.about, want.files = before.files, rect{}
+	// The first session has none: the files do not come back for it.
+	for i := range m.sessions {
+		m.sessionCursor = i
+		if l := m.layout(); l != want {
+			t.Errorf("on session %d: the layout is %+v, want %+v", i, l, want)
+		}
+	}
+	m.sessions[1].Status = agent.NeedsInput
+	if l := m.layout(); l != want {
+		t.Error("a session that needs input is not described")
+	}
+
+	// A click there does nothing: no file is under it.
+	m.handleMouse(tea.MouseClickMsg{X: want.about.x + 2, Y: want.about.y + 1, Button: tea.MouseLeft})
+	if m.focus != focusSessions {
+		t.Error("a click on the description left the panel")
+	}
+
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
+	if m.focus != focusFiles {
+		t.Errorf("tab went to %d, not to the files", m.focus)
+	}
+	same("in the files panel")
+	m.focus = focusSessions
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	same("out of the panel")
 }

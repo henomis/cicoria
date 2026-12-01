@@ -81,7 +81,6 @@ const (
 	modeBoard
 	modeTimeline
 	modeStats
-	modeHealth
 )
 
 // Model is the root Bubble Tea model.
@@ -180,11 +179,6 @@ type Model struct {
 	timeline timeline
 	// stats is what Stats shows.
 	stats stats
-	// health is the health view, meter the level the brain fry meter
-	// shows, and hold the hold, while it is on.
-	health health
-	meter  level
-	hold   *hold
 
 	// runs are the commands of the run box still running, lastRun the
 	// one whose output ctrl+a . shows, and runHistory the command lines
@@ -215,9 +209,6 @@ type Model struct {
 	answered  map[string]time.Time
 	lastKey   time.Time
 	awayFrom  time.Time
-	// activeFrom is when the user started acting in cicoria again after a
-	// pause of breakMin or more.
-	activeFrom time.Time
 	// running says the run is recorded in the history: at once, or once
 	// the user agreed to open a workspace another cicoria has open.
 	running bool
@@ -579,8 +570,7 @@ func (m *Model) save() {
 		st.Sessions = append(st.Sessions, session.Saved{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Dir: s.Dir, Conversation: s.Conversation, Base: s.Base,
 			Description: s.Description, Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
-			// A hold is not kept: killed during one, a queue comes back as it was.
-			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
+			Paused: s.Paused,
 		})
 	}
 	if err := session.SaveState(session.StatePath(m.dir), st); err != nil {
@@ -868,9 +858,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case statsMsg:
 		m.stats.loading = false
 		m.stats.file = msg.events
-		if m.mode == modeHealth {
-			m.countHealth(time.Now())
-		}
 		if msg.err != nil {
 			m.say("could not read the history: " + msg.err.Error())
 		}
@@ -956,8 +943,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.handleKey(msg)
 
 	case tea.PasteMsg:
-		// Nothing reaches an agent during a hold, or past a question.
-		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.hold == nil {
+		// Nothing reaches an agent past a question.
+		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() {
 			s.NoteInput(time.Now())
 			s.Term.Paste(msg.Content)
 		}
@@ -1022,7 +1009,7 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	if u.File != "" && i == m.active {
 		cmds = append(cmds, m.refresh())
 	}
-	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.cfg.Notify && m.hold == nil {
+	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.cfg.Notify {
 		cmds = append(cmds, notify(s.Name+" needs input"))
 	}
 	return tea.Batch(cmds...)
@@ -1050,17 +1037,6 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 		m.message = ""
 	}
 	m.ticks++
-	if m.ticks%meterTicks == 0 {
-		// The history the health view counts changes slowly: it is looked at
-		// again every healthTicks, the rules at every look.
-		if (m.mode == modeHealth || m.mode == modePalette && m.paletteFrom == modeHealth) && m.ticks%healthTicks == 0 {
-			m.countHealth(now)
-		} else if m.cfg.Health.Meter || m.mode == modeHealth {
-			// The meter names the rule behind its level.
-			m.health.rules = m.healthNow(now)
-			m.meter = levelOf(m.health.rules)
-		}
-	}
 	m.publish()
 	if err := m.history.Flush(now); err != nil && m.ticks%120 == 0 {
 		m.say("could not write the history: " + err.Error())

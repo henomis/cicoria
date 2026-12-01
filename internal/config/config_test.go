@@ -106,7 +106,8 @@ func TestLoadRejectsMistakes(t *testing.T) {
 		"no ports":      "ports_per_session = 0",
 		"low ports":     "port_base = 80",
 		"too many":      "port_base = 65530",
-		"warn below 0":  "[health]\nwarn_agents = -1",
+		"after health":  "[health]\nmeter = true\n[helth]\nmeter = true",
+		"in health":     "[health]\nmeter = true\nport_base = 30000",
 	} {
 		if _, err := Load(write(t, content)); err == nil {
 			t.Errorf("%s: Load accepted it", name)
@@ -114,14 +115,14 @@ func TestLoadRejectsMistakes(t *testing.T) {
 	}
 }
 
-func TestLoadHealth(t *testing.T) {
-	cfg, err := Load(write(t, ""))
-	if err != nil || !cfg.Health.Meter || cfg.Health.WarnAgents != 4 {
-		t.Errorf("health by default = %+v, %v", cfg.Health, err)
-	}
-	cfg, err = Load(write(t, "[health]\nmeter = false\nwarn_agents = 0"))
-	if err != nil || cfg.Health.Meter || cfg.Health.WarnAgents != 0 {
-		t.Errorf("health = %+v, %v", cfg.Health, err)
+// A file written for v0.4.0, which had a [health] section, still loads, in
+// any case, and the rest of it counts.
+func TestLoadOldHealth(t *testing.T) {
+	for _, name := range []string{"health", "Health"} {
+		cfg, err := Load(write(t, "changes = \"session\"\n["+name+"]\nmeter = false\nwarn_agents = 0\n[timeline]\nkeep_days = 7"))
+		if err != nil || cfg.Changes != ChangesSession || cfg.Timeline.KeepDays != 7 {
+			t.Errorf("with an old [%s]: %+v, %v", name, cfg, err)
+		}
 	}
 }
 
