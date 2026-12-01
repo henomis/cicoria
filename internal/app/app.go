@@ -323,6 +323,12 @@ type (
 	}
 	// editorMsg reports that the external editor was closed.
 	editorMsg struct{ err error }
+	// describedMsg reports that the editor the description of a session
+	// was written in was closed.
+	describedMsg struct {
+		id, path string
+		err      error
+	}
 	// cardEditedMsg reports that the editor a card was written in was
 	// closed: id is the card's, or "" for a new one, and path the file.
 	cardEditedMsg struct {
@@ -402,7 +408,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			}
 			s := session.New(saved.ID, saved.Name, sdir, a)
 			s.Conversation, s.Base, s.Notes = saved.Conversation, saved.Base, saved.Notes
-			s.Worktree = saved.Worktree
+			s.Worktree, s.Description = saved.Worktree, saved.Description
 			// A session keeps its ports, unless the settings changed since.
 			if m.ownPorts(saved.Port) {
 				s.Port = saved.Port
@@ -572,7 +578,7 @@ func (m *Model) save() {
 		}
 		st.Sessions = append(st.Sessions, session.Saved{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Dir: s.Dir, Conversation: s.Conversation, Base: s.Base,
-			Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
+			Description: s.Description, Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
 			// A hold is not kept: killed during one, a queue comes back as it was.
 			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
 		})
@@ -871,6 +877,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case cardEditedMsg:
 		m.cardEdited(msg)
+
+	case describedMsg:
+		m.described(msg)
 
 	case readyMsg:
 		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term {

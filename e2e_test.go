@@ -1525,6 +1525,108 @@ func TestSessionsPanelKeys(t *testing.T) {
 	w.quit()
 }
 
+// TestDescription describes a session in the editor: while the sessions
+// panel has the keys, the description of the session under the cursor is
+// shown in place of the files, and it is there the next time.
+func TestDescription(t *testing.T) {
+	w := newWorkspace(t)
+	next := filepath.Join(filepath.Dir(w.dir), "next.txt")
+	editor := filepath.Join(filepath.Dir(w.dir), "editor.sh")
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\ncat "+next+" > \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.env = append(w.env, "VISUAL="+editor)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(next, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "Files · project")
+	w.newShell()
+
+	// With no description, the files stay.
+	w.prefix('s')
+	w.see("e describe", "Files · project")
+
+	// The session under the cursor is described, not the one on screen.
+	write("Retry the webhooks\n\nthat failed overnight\n")
+	w.typeText("k")
+	w.typeText("e")
+	w.see("│ Retry the webhooks", "│ that failed overnight", "shell-1 · shell", "described claude-1")
+	w.gone("Files · project")
+	w.typeText("j")
+	w.see("no description · e adds one")
+	w.gone("Retry the webhooks")
+	w.typeText("k")
+	w.see("Retry the webhooks")
+	// It stays until the panel is left.
+	time.Sleep(5 * time.Second)
+	w.see("Retry the webhooks")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("Files · project")
+	w.gone("Retry the webhooks")
+
+	// Going to the session from the panel leaves it.
+	w.prefix('s')
+	w.see("no description · e adds one")
+	w.typeText("k")
+	w.see("Retry the webhooks")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-1 · claude · idle", "Files · project")
+	w.gone("Retry the webhooks")
+
+	// A click on a waiting session describes it, with its question in sight.
+	w.line("ask")
+	w.see("claude-1 · claude · needs input")
+	w.tm.SendMouse(uv.MouseClickEvent{X: 8, Y: 1, Button: uv.MouseLeft})
+	w.see("Retry the webhooks", "agent ready", "claude-1 · claude · needs input")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("Files · project")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+
+	// On the board, where e is the timeline, E describes.
+	w.prefix('0')
+	w.see("Backlog (0)", "○ claude-1")
+	w.typeText("llll")
+	w.see("E describe")
+	write("Another matter\n")
+	w.typeText("E")
+	w.see("described claude-1", "Backlog (0)")
+	if screen := w.tm.String(); strings.Contains(screen, "Another matter") {
+		t.Fatalf("the board shows the description:\n%s", screen)
+	}
+	w.typeText("q")
+	w.gone("Backlog (0)")
+	w.prefix('s')
+	w.see("│ Another matter")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.gone("Another matter")
+	// The palette describes the session on screen.
+	write("From the palette\n")
+	w.prefix(' ')
+	w.see("› ")
+	w.typeText("describe")
+	w.see("Describe session")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.gone("Describe session")
+	w.prefix('s')
+	w.see("│ From the palette")
+	w.quit()
+
+	w.launch(140, 40)
+	w.see("claude-1 · claude")
+	w.prefix('s')
+	w.see("│ From the palette")
+	// Emptied, there is none.
+	write("")
+	w.typeText("e")
+	w.gone("From the palette")
+	w.quit()
+}
+
 // The agent pane is split in two, and the keys go from one session to the
 // other.
 func TestSplit(t *testing.T) {
@@ -2814,6 +2916,9 @@ func TestBoardCardForQuietAgent(t *testing.T) {
 	w.see("started quiet", "● Working (1)")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("copilot ready", "got howdy")
+	// The session has the text of its card.
+	w.prefix('s')
+	w.see("╭─ quiet ─", "│ quiet", "│ howdy partner")
 }
 
 // TestBoardCardGivenUp gives up on starting a card at each step, which

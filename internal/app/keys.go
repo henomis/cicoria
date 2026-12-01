@@ -211,6 +211,8 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 		return m.switchTo(m.sessionCursor)
 	case ",":
 		return m.askRename()
+	case "e":
+		return m.askDescribe()
 	case "r":
 		return m.restart()
 	case "x":

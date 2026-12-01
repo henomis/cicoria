@@ -32,6 +32,8 @@ type Saved struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Agent string `json:"agent"`
+	// Description is what the session is about, in the user's words.
+	Description string `json:"description,omitempty"`
 	// Dir is the session's working directory. Sessions saved before it was
 	// recorded have none, and work in the directory cicoria was opened on.
 	Dir string `json:"dir,omitempty"`

@@ -355,6 +355,8 @@ func (m *Model) boardSessionKey(key string, it boardEntry) tea.Cmd {
 		return m.askRename()
 	case "e":
 		return m.openTimelineOn(it.s)
+	case "E":
+		return m.askDescribe()
 	}
 	return nil
 }
@@ -407,22 +409,31 @@ func (m *Model) editCard(c *session.Card) tea.Cmd {
 	if c != nil {
 		card = *c
 	}
-	f, err := os.CreateTemp("", "cicoria-card-*.md")
+	path, err := tempText("cicoria-card-*.md", session.CardText(card))
 	if err != nil {
 		m.say("could not write the card: " + err.Error())
 		return nil
 	}
-	_, err = f.WriteString(session.CardText(card))
+	id := card.ID
+	return tea.ExecProcess(m.editor(path), func(err error) tea.Msg { return cardEditedMsg{id, path, err} })
+}
+
+// tempText writes a text to edit in a new temporary file, named after
+// pattern, and returns its path.
+func tempText(pattern, text string) (string, error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(text)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
-		m.say("could not write the card: " + err.Error())
-		return nil
+		return "", err
 	}
-	id, path := card.ID, f.Name()
-	return tea.ExecProcess(m.editor(path), func(err error) tea.Msg { return cardEditedMsg{id, path, err} })
+	return f.Name(), nil
 }
 
 // cardEdited takes the card written in the editor into the backlog.
@@ -524,7 +535,7 @@ func (m *Model) boardHint() string {
 	case it.card != nil:
 		return "enter start · e edit · x delete · J/K move · c new card · q back"
 	case it.s != nil:
-		return "enter go · space peek · m queue · d changes · e timeline · r restart · x close · c new card · q back"
+		return "enter go · space peek · m queue · d changes · e timeline · E describe · r restart · x close · c new card · q back"
 	}
 	return "h/l column · c new card · q back"
 }

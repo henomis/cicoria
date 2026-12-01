@@ -46,6 +46,9 @@ type layout struct {
 	// included. queue is empty unless the session on screen has messages
 	// waiting.
 	sessions, files, changes, log, queue rect
+	// about is the description of a session, which takes the place of files
+	// while there is one to show: one of the two is empty.
+	about rect
 	// meter is the brain fry meter, under the files; empty when hidden.
 	meter rect
 	// agentBox is the agent pane with its border; agent is the terminal
@@ -111,6 +114,9 @@ func (m *Model) layout() layout {
 		if m.cfg.Health.Meter && l.files.h >= meterH+3 {
 			l.files.h -= meterH
 			l.meter = rect{0, l.body.h - meterH, left, meterH}
+		}
+		if m.describing() {
+			l.about, l.files = l.files, rect{}
 		}
 	}
 	if l.right {
@@ -238,7 +244,12 @@ func (m *Model) renderWorkspace(l layout) []string {
 	}
 	rows := agentRows
 	if l.left {
-		left := append(m.renderSessions(l.sessions), m.renderFiles(l.files)...)
+		left := m.renderSessions(l.sessions)
+		if l.about.h > 0 {
+			left = append(left, renderAbout(m.target(), l.about)...)
+		} else {
+			left = append(left, m.renderFiles(l.files)...)
+		}
 		if l.meter.h > 0 {
 			left = append(left, m.renderMeter(l.meter)...)
 		}
@@ -653,6 +664,9 @@ func (m *Model) renderHelp() []string {
 		"",
 	}
 	for _, c := range commands {
+		if c.key == "" {
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", c.key)), c.name))
 	}
 	lines = append(lines,
@@ -675,6 +689,14 @@ func (m *Model) renderHelp() []string {
 		"    Changes not committed, commits on no branch or files you cannot delete",
 		"    keep it: once its agent has ended, y removes it anyway when that loses",
 		"    changes or commits, and opens a shell there otherwise, to fix it.",
+		"",
+		ui.Bold.Render("  Descriptions"),
+		"    a session can have a description, of any length. While the sessions",
+		"    panel has the keys, that of the session under the cursor is shown in",
+		"    place of the files, which come back when you leave the panel.",
+		"    e in the sessions panel, E on the board or "+p+" space writes it in the",
+		"    editor; left empty, there is none. A session started from a card has",
+		"    the card's text.",
 		"",
 		ui.Bold.Render("  Timeline"),
 		"    "+p+" e shows a bar for each session, what its agent did over time; under",
@@ -732,6 +754,7 @@ func (m *Model) renderHelp() []string {
 		"    state does; nothing on the board starts by itself.",
 		"    h/l column · j/k card · a next that needs you · q back",
 		"    session: enter go · space peek · m queue · d changes · r restart · x close",
+		"             E describe",
 		"    backlog: c new card · e edit · x delete · J/K move · enter start",
 		"    A card is written in the editor: its title, then the first message its",
 		"    agent gets. Started, it asks for the agent, the directory and a name, as",
@@ -748,7 +771,8 @@ func (m *Model) renderHelp() []string {
 		ui.Bold.Render("  In a side panel"),
 		"    j/k move · enter open · tab next panel · esc back to the agent",
 		"    the status bar shows the other keys of the panel that has the focus",
-		"    sessions: enter go to it · , rename · r restart · x close · c new",
+		"    sessions: enter go to it · , rename · e describe · r restart · x close",
+		"              c new",
 		"    files: h/l close/open folder · d diff · e editor · @ mention to the agent",
 		"           o open with the system, as an image or a web page wants",
 		"           i show ⇄ hide what git ignores, which is grey",
@@ -784,7 +808,7 @@ func (m *Model) renderHelp() []string {
 func (m *Model) panelHint() string {
 	switch m.focus {
 	case focusSessions:
-		return "enter go · , rename · r restart · x close · c new · esc back"
+		return "enter go · , rename · e describe · r restart · x close · c new · esc back"
 	case focusFiles:
 		return "enter open · d diff · e edit · o open · @ mention · i ignored · esc back"
 	case focusChanges:
