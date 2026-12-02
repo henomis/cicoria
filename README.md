@@ -25,9 +25,9 @@ Website and full documentation: <https://henomis.github.io/cicoria/>
 - **Watches for brain fry**: a meter under the files says, in colour, how high the risk of the fatigue that comes from supervising many agents is now, from what you do in cicoria: long stretches without a pause, four or more agents at once, jumping between sessions, changes you have not opened, hours of activity in a day. A health view shows why, a hold pauses everything for a real break, and each diff says which turn made it.
 - **Passes a question from one session to another**: you ask it, or tell an agent to, and the answer is handed back to the session it was asked from, so you stop copying between panes.
 - **Follows you on your phone**: a web cockpit, turned on when you want it, puts first the sessions that need you and what they ask, shows what each agent said last and its changes, and takes your answers and queued messages, or only queued messages for a session you share to watch.
-- **Remembers** sessions, their directories, notes and queues between runs. Claude Code, Copilot CLI and Codex CLI sessions continue their conversation.
+- **Remembers** sessions, their directories, notes and queues between runs. Claude Code, Copilot CLI, Codex CLI, Grok Build and Qwen Code sessions continue their conversation.
 
-Claude Code, GitHub Copilot CLI and Codex CLI get the full integration: their status comes from hooks, which cicoria gives the agents it launches without touching your settings, and the files they edit are highlighted. For any other agent, status is guessed from terminal activity.
+Claude Code, GitHub Copilot CLI, Codex CLI, Grok Build and Qwen Code get the full integration: their status comes from hooks, and the files they edit are highlighted. Claude Code, Copilot CLI and Codex CLI are given those hooks on the command line, without a change to your settings. Grok Build reads a hook file cicoria writes at `.grok/hooks/cicoria.json` in the session directory, and git is told to leave that file out. Qwen Code reads a hook block cicoria adds to `.qwen/settings.json` in the session directory. That file is left out of git when it holds only those hooks. Settings in your home directory, including a local model, are not changed. The first time, Grok asks you to trust that folder, and Qwen asks you to approve those hooks. Until then each works, but reports nothing. For any other agent, status is guessed from terminal activity.
 
 ## Install
 
@@ -47,7 +47,7 @@ Requirements:
 
 - Go 1.26 or later, only to build it
 - `git`
-- the agents you want to run (`claude` by default, `copilot` for GitHub Copilot CLI, `codex` for Codex CLI)
+- the agents you want to run (`claude` by default, `copilot` for GitHub Copilot CLI, `codex` for Codex CLI, `grok` for Grok Build, `qwen` for Qwen Code)
 - a Unix-like system; cicoria is developed and tested on Linux. Desktop notifications use `notify-send`, or `osascript` on macOS.
 
 On Windows cicoria runs in [WSL2](https://learn.microsoft.com/windows/wsl/), with the archive for Linux. Install it, `git` and the agents inside the distribution, and keep the project in its file system rather than under `/mnt/c`, where git is slow. Desktop notifications need `notify-send` and a notification service in the distribution, and are skipped without them.
@@ -98,7 +98,7 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 
 These work in a full-screen file or diff too. `t`, `/`, `space` and `?` open over the file. `a`, `d`, `r`, `x`, `q`, `,` and `m` keep it on screen while they reply, ask, restart the session or, for `d`, show a diff in its place; going to another session, closing the one on screen or quitting leaves it. The other commands go back to the workspace.
 
-The first time a Codex CLI session starts, Codex asks you to trust the hooks cicoria gives it: pick "Trust all and continue". Until then it works, but reports nothing.
+The first time a Codex CLI session starts, Codex asks you to trust the hooks cicoria gives it: pick "Trust all and continue". Until then it works, but reports nothing. Grok Build asks you to trust the folder the first time, for the same reason. Qwen Code asks you to approve the project hooks the first time, and does not run them until you do.
 
 In a side panel, `j`/`k` move, `enter` opens, `tab` goes to the next panel and `esc` gives the keys back to the agent; the status bar shows the other keys of the panel. The mouse works too. In the sessions panel, `,` renames, `r` restarts, `x` closes the session under the cursor, and `c` creates one.
 
@@ -190,7 +190,7 @@ While an agent works you can line up what to tell it next. `ctrl+a m` asks for a
 
 In the queue panel (`ctrl+a u`): `enter` sends the next message now, `p` pauses and resumes, `e` edits, `x` deletes, `J`/`K` reorder, `m` adds. Pause when a turn ends with a question you want to answer first.
 
-Only Claude Code, Copilot CLI and Codex CLI say when their turn ends. Other agents keep a queue too, but each message is sent when you press `enter` in the panel. Queues are remembered across restarts and come back paused.
+Only Claude Code, Copilot CLI, Codex CLI, Grok Build and Qwen Code say when their turn ends. Other agents keep a queue too, but each message is sent when you press `enter` in the panel. Queues are remembered across restarts and come back paused.
 
 ### Asking another session
 
@@ -211,7 +211,7 @@ It answered:
 Update the client to handle it.
 ```
 
-Neither agent knows of the other: one gets a message, the other a message with an answer in it. Only Claude Code and Codex CLI can be asked, since they are the ones that tell what they said when a turn ends: for Copilot CLI the choice says `not supported`, and the other agents are only sent messages. Only the turn the question starts counts: if it ends on an error, if you interrupt it, or if the agent says nothing, no answer is sent back and the status bar says so. A question that was still being answered when cicoria closed is lost too.
+Neither agent knows of the other: one gets a message, the other a message with an answer in it. Only Claude Code, Codex CLI, Grok Build and Qwen Code can be asked, since they are the ones that tell what they said when a turn ends: for Copilot CLI the choice says `not supported`, and the other agents are only sent messages. Only the turn the question starts counts: if it ends on an error, if you interrupt it, or if the agent says nothing, no answer is sent back and the status bar says so. A question that was still being answered when cicoria closed is lost too.
 
 ### Agents messaging each other
 
@@ -225,7 +225,7 @@ You can also tell an agent to do it: "send the cicoria session api a message say
 
 A session is named as the sessions panel shows it. The message reaches the other agent through its queue, when it ends its turn, and says which session's agent sent it; in the queue panel it reads `from <session>`, and the timeline says which agent sent it. A question returns at once: the answer comes later, as a message of its own that starts `You asked the session "api":`. The same agents can be asked as with `ctrl+a k`. A shell session takes no messages from agents, since it would run them as commands.
 
-The server is given as Claude Code, Codex CLI and Copilot CLI are given their hooks, on the command line, without touching your settings. Your agent asks your permission to use a tool as it does for any MCP server: that is where you say yes or no. `agent_messages = false` in the settings gives agents no such tools.
+The server is given on the command line for Claude Code, Codex CLI, Copilot CLI and Qwen Code, without touching your settings. Grok Build is not given this server: its interactive command has no flag for one extra server. Your agent asks your permission to use a tool as it does for any MCP server: that is where you say yes or no. `agent_messages = false` in the settings gives agents no such tools.
 
 ## Board
 
@@ -263,7 +263,7 @@ It opens on the time since you were last away: since the last pause of ten minut
 
 `j`/`k` move, and `g`/`G` go to the first and the last line; `a` goes to the next session that waits for you. `enter` goes to the session of the line, and `m` queues a message for it. `d` shows the turn of the line: what it was for, how long it took, the files the agent changed through its tools, the commits made in it, and what the agent said at its end. There, `d` or `enter` opens the diff of a file since the session started, or a commit, `v` the file itself, and `q` comes back to the turn. `q` or `esc` goes back. A terminal narrower than 60 columns has no bars.
 
-The history is kept next to the saved sessions, in `events.jsonl`, readable only by you, for 30 days. Of the messages cicoria sends and queues, the notes, the prompts you type in the pane of Claude Code, Copilot CLI or Codex CLI, which tell them, and what the agent said at the end of each turn, it keeps the first 120 characters; keys never. `[timeline]` in the settings changes that. For an agent other than Claude Code, Copilot CLI and Codex CLI, turns are guessed from its output, and a burst shorter than two seconds is not kept.
+The history is kept next to the saved sessions, in `events.jsonl`, readable only by you, for 30 days. Of the messages cicoria sends and queues, the notes, the prompts you type in the pane of Claude Code, Copilot CLI, Codex CLI, Grok Build or Qwen Code, which tell them, and what the agent said at the end of each turn, it keeps the first 120 characters; keys never. `[timeline]` in the settings changes that. For an agent other than those, turns are guessed from its output, and a burst shorter than two seconds is not kept.
 
 ## Stats
 
@@ -360,9 +360,10 @@ warn_agents = 4
 [agents.aider]
 command = ["aider"]
 
-# An entry named "claude", "copilot" or "codex" changes how Claude Code,
-# Copilot CLI or Codex CLI is started. cicoria adds its own options at the end, so a launcher
-# that passes the rest on ends with "--".
+# An entry named "claude", "copilot", "codex", "grok" or "qwen" changes how
+# Claude Code, Copilot CLI, Codex CLI, Grok Build or Qwen Code is started.
+# cicoria adds its own options at the end, so a launcher that passes the rest
+# on ends with "--".
 [agents.claude]
 command = ["claude", "--model", "opus"]
 
@@ -371,6 +372,12 @@ command = ["ollama", "launch", "copilot", "--model", "gemma4:cloud", "--"]
 
 [agents.codex]
 command = ["ollama", "launch", "codex", "--model", "gemma4:cloud", "--"]
+
+[agents.grok]
+command = ["grok"]
+
+[agents.qwen]
+command = ["qwen"]
 
 # What to run in each worktree made from a repository, by its main
 # work tree; ~ is the home directory. One [[worktree]] per repository,
@@ -387,7 +394,7 @@ With `animations` on, a second of ASCII art plays in the agent pane when cicoria
 
 ## What is remembered
 
-Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes: each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI and Codex CLI sessions continue their conversation when reopened.
+Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes: each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI, Codex CLI, Grok Build and Qwen Code sessions continue their conversation when reopened.
 
 A session belongs to the workspace it was created in, wherever it works: one created from `~/src/app` to work in `~/src/lib` comes back when cicoria is opened on `~/src/app`, not on `~/src/lib`. `ctrl+a w` lists the other saved workspaces, with the sessions of theirs that work in this directory and whether another cicoria has them open, and opens the one you pick in place of this one. A workspace that another cicoria has open is asked about before it is opened a second time, from there or with `cicoria` itself: its agents would run twice, on the same conversations. When cicoria is opened on a directory with nothing saved, the status bar says where the other sessions are.
 

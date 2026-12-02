@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // maxResults bounds how many matches a palette keeps.
@@ -110,8 +111,20 @@ func (p *Palette) View(title string, width, height int) []string {
 		it := p.matches[i]
 		row := " " + it.Label
 		if it.Hint != "" {
-			gap := inner - len([]rune(row)) - len([]rune(it.Hint)) - 1
-			row += strings.Repeat(" ", max(gap, 1)) + Dim.Render(it.Hint)
+			hint := Dim.Render(it.Hint)
+			// A path is told apart by its end, so that end stays and the
+			// hint with it. Any other label is kept from the start.
+			if strings.ContainsAny(it.Label, "/~") {
+				room := inner - ansi.StringWidth(hint) - 1
+				if w := ansi.StringWidth(row); room > 1 && w > room {
+					row = "…" + ansi.TruncateLeft(row, w-(room-1), "")
+				}
+				gap := room - ansi.StringWidth(row)
+				row += strings.Repeat(" ", max(gap, 1)) + hint
+			} else {
+				gap := inner - ansi.StringWidth(row) - ansi.StringWidth(hint) - 1
+				row += strings.Repeat(" ", max(gap, 1)) + hint
+			}
 		}
 		lines = append(lines, Selected(row, inner, i == p.Cursor, true))
 	}

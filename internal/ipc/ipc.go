@@ -25,6 +25,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -134,15 +135,62 @@ type Server struct {
 	callTimeout time.Duration
 }
 
-// Listen creates the socket in the user's runtime directory.
+// Listen creates the socket in the user's runtime directory. A directory
+// whose path is too long for a unix socket is skipped: macOS allows 103
+// bytes, and a test's temporary directory can be longer than that.
 func Listen() (*Server, error) {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = os.TempDir()
+	name := fmt.Sprintf("cicoria-%d.sock", os.Getpid())
+	var last error
+	for _, dir := range socketDirs() {
+		path := filepath.Join(dir, name)
+		if !socketFits(path) {
+			last = fmt.Errorf("listen on %s: path too long", path)
+			continue
+		}
+		srv, err := listenAt(path)
+		if err == nil {
+			return srv, nil
+		}
+		return nil, err
 	}
-	path := filepath.Join(dir, fmt.Sprintf("cicoria-%d.sock", os.Getpid()))
-	_ = os.Remove(path)
+	if last == nil {
+		last = errors.New("no directory for the socket")
+	}
+	return nil, last
+}
 
+// socketDirs is where the socket may go, the preferred place first.
+func socketDirs() []string {
+	var dirs []string
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		for _, have := range dirs {
+			if have == dir {
+				return
+			}
+		}
+		dirs = append(dirs, dir)
+	}
+	add(os.Getenv("XDG_RUNTIME_DIR"))
+	add(os.TempDir())
+	add("/tmp")
+	return dirs
+}
+
+// socketFits reports whether path can be a unix socket on this system.
+// The terminating NUL takes one byte of sun_path.
+func socketFits(path string) bool {
+	limit := 107
+	if runtime.GOOS == "darwin" {
+		limit = 103
+	}
+	return len(path) <= limit
+}
+
+func listenAt(path string) (*Server, error) {
+	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", path, err)
@@ -151,7 +199,6 @@ func Listen() (*Server, error) {
 		_ = ln.Close()
 		return nil, err
 	}
-
 	s := &Server{path: path, ln: ln, events: make(chan Event, 64), closed: make(chan struct{}), callTimeout: callTimeout}
 	go s.accept()
 	return s, nil

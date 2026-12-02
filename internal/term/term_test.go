@@ -44,6 +44,21 @@ func waitFor(t *testing.T, tm *Terminal, want string) {
 	}
 }
 
+func TestZeroWidthCursorMarkIsNotDrawn(t *testing.T) {
+	// What OpenTUI writes for one typed letter: the letter, the cursor
+	// cell, and a trailing U+200B.
+	tm, err := Start(exec.Command("printf", ">\x1b[39mh\x1b[48;2;58;58;58m \x1b[49m\u200b"), 40, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tm.Close() }()
+
+	waitFor(t, tm, ">h")
+	if strings.Contains(tm.Render(), "\u200b") {
+		t.Fatalf("zero-width space reached the screen: %q", tm.Render())
+	}
+}
+
 func TestOutputReachesScreen(t *testing.T) {
 	tm, err := Start(exec.Command("printf", `hello \033[31mred\033[0m`), 40, 5)
 	if err != nil {

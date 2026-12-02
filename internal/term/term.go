@@ -167,18 +167,25 @@ func (t *Terminal) Render() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	back := t.scrolled()
+	var rendered string
 	if back == 0 {
-		return t.emu.Render()
+		rendered = t.emu.Render()
+	} else {
+		history, height := t.emu.Scrollback(), t.emu.Height()
+		lines := make([]string, 0, height)
+		for i := history.Len() - back; i < history.Len() && len(lines) < height; i++ {
+			lines = append(lines, history.Line(i).Render())
+		}
+		screen := strings.Split(t.emu.Render(), "\n")
+		lines = append(lines, screen[:min(height-len(lines), len(screen))]...)
+		rendered = strings.Join(lines, "\n")
 	}
-
-	history, height := t.emu.Scrollback(), t.emu.Height()
-	lines := make([]string, 0, height)
-	for i := history.Len() - back; i < history.Len() && len(lines) < height; i++ {
-		lines = append(lines, history.Line(i).Render())
-	}
-	screen := strings.Split(t.emu.Render(), "\n")
-	lines = append(lines, screen[:min(height-len(lines), len(screen))]...)
-	return strings.Join(lines, "\n")
+	// OpenTUI paints its block cursor as a cell followed by U+200B. The
+	// emulator keeps that mark at width 0, but the outer terminal is in
+	// grapheme-cluster mode, where the mark takes a column. The next
+	// character is then drawn one column further on, and the cursor cell
+	// stays behind as a blank between the letters.
+	return strings.ReplaceAll(rendered, "\u200b", "")
 }
 
 // setMode records that the command showed or hid the cursor, or turned a

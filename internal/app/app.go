@@ -787,7 +787,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.twice {
 			// Two of them would run the same agents on the same conversations.
 			m.confirm = &confirm{
-				question: tilde(m.dir) + " is open in another cicoria, and its agents would run twice. open it here too?",
+				question: openTwice(m.dir),
 				yes:      m.startAll,
 				// What happens then is the other cicoria's to record.
 				no:     func() tea.Cmd { m.declined, m.history = true, nil; return tea.Quit },
