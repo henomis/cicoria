@@ -96,9 +96,11 @@
         <li><b>Claude Code</b><span>Status, end of turn and the files it edits, reported through hooks. Its conversation resumes after a restart.</span></li>
         <li><b>GitHub Copilot CLI</b><span>Status and edited files through a plugin cicoria loads only for the sessions it starts.</span></li>
         <li><b>Codex CLI</b><span>Status, answers and patched files through hooks passed on its command line.</span></li>
+        <li><b>Grok Build</b><span>Status, answers and edited files through a hook file in the project. The first start asks you to trust that folder.</span></li>
+        <li><b>Qwen Code</b><span>Status, answers and edited files through hooks in the project's settings. Your settings at home, including a local model, stay as they are. The first start asks you to approve those hooks.</span></li>
         <li><b>Anything else</b><span>Any command line, such as aider. Its status is read from the terminal: output, quiet, or the bell.</span></li>
       </ul>
-      <p style="color:var(--soft);margin-top:1.4rem;font-size:0.9375rem">Your own agent settings are never touched. The hooks are given to the processes cicoria launches, and to nothing else.</p>
+      <p style="color:var(--soft);margin-top:1.4rem;font-size:0.9375rem">Settings in your home directory are left as they are. Hooks run only in the processes cicoria starts.</p>
 
       <div class="ability" style="margin-top:clamp(2rem,5vw,3.5rem)">
         <div>
@@ -156,7 +158,7 @@ this session a worktree of its own?</span> [y/N] y</pre>
       <div class="ability" style="margin-top:clamp(2rem,5vw,3.5rem)">
         <div>
           <h3>Close the terminal, pick up where you left off</h3>
-          <p>Sessions come back with their names, directories, notes and queues, and Claude Code, Copilot CLI and Codex CLI resume their conversation. Queues return paused, so opening cicoria never sends anything by itself. <kbd>ctrl+a</kbd> <kbd>w</kbd> opens another saved workspace.</p>
+          <p>Sessions come back with their names, directories, notes and queues, and Claude Code, Copilot CLI, Codex CLI, Grok Build and Qwen Code resume their conversation. Queues return paused, so opening cicoria never sends anything by itself. <kbd>ctrl+a</kbd> <kbd>w</kbd> opens another saved workspace.</p>
         </div>
         <div class="term">
           <pre><span class="d">workspace ›</span> <span class="hl">~/src/shop       3 sessions</span>

@@ -45,6 +45,8 @@ while read -r cmd arg; do
   case "$cmd" in
     work) hook '{"hook_event_name":"UserPromptSubmit"}' ;;
     ask)  hook '{"hook_event_name":"Notification","notification_type":"permission_prompt"}' ;;
+    idle) hook '{"hook_event_name":"Notification","notification_type":"idle_prompt"}' ;;
+    tool) hook '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' ;;
     menu) hook '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rm build"}}'
           printf 'Do you want to proceed?\n\342\235\257 1. Yes\n  2. No, and tell me what to do (esc)\n'
           hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I run Bash?"}'
@@ -76,6 +78,13 @@ while read -r cmd arg; do
     work) hook userPromptSubmitted '{"prompt":"work"}'
           hook sessionStart '{"source":"new"}' ;;
     ask)  hook notification '{"notification_type":"permission_prompt"}' ;;
+    askuser) hook preToolUse '{"toolName":"ask_user","toolArgs":{"question":"which?"}}' ;;
+    tool) hook preToolUse '{"toolName":"bash","toolArgs":{"command":"ls"}}' ;;
+    toolfail) hook postToolUseFailure '{"toolName":"edit","toolArgs":{"path":"missing.txt"}}' ;;
+    recover) hook errorOccurred '{"recoverable":true}' ;;
+    error) hook errorOccurred '{"recoverable":false}' ;;
+    idle) hook notification '{"notification_type":"idle_prompt"}' ;;
+    news) hook notification '{"notification_type":"auth_success"}' ;;
     stop) hook agentStop '{"stopReason":"end_turn"}' ;;
     edit) echo "hello from copilot" > "$arg"
           hook postToolUse "{\"toolName\":\"create\",\"toolArgs\":{\"path\":\"$PWD/$arg\"}}" ;;
@@ -94,10 +103,64 @@ while read -r cmd arg; do
     work) hook SessionStart '"source":"startup"'
           hook UserPromptSubmit '"prompt":"work"' ;;
     ask)  hook PermissionRequest '"tool_name":"Bash"' ;;
+    tool) hook PreToolUse '"tool_name":"Bash","tool_input":{"command":"ls"}' ;;
+    interrupt) hook Interrupt '"reason":"aborted"' ;;
     stop) hook Stop '"last_assistant_message":"done"' ;;
     edit) echo "hello from codex" > "$arg"
           hook PostToolUse "\"tool_name\":\"apply_patch\",\"tool_input\":{\"command\":\"*** Begin Patch\\n*** Add File: $arg\\n+hello\\n*** End Patch\"}" ;;
     *)    echo "got $cmd" ;;
+  esac
+done
+`
+
+// fakeGrok stands in for Grok Build. The events are Claude-shaped, and
+// SessionStart runs as the process starts. A Stop whose reason is not a
+// finished turn, and an event from a subagent, are not this session.
+const fakeGrok = `
+hook() { printf '%s' "$1" | "$CICORIA_BIN" hook; }
+echo "grok ready"
+hook '{"hook_event_name":"SessionStart"}'
+while read -r cmd arg; do
+  case "$cmd" in
+    work) hook '{"hook_event_name":"UserPromptSubmit","prompt":"work"}' ;;
+    tool) hook '{"hook_event_name":"PreToolUse","tool_name":"bash","tool_input":{"command":"ls"}}' ;;
+    ask)  hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I?"}' ;;
+    news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
+    idle) hook '{"hook_event_name":"Notification","notification_type":"idle_prompt"}' ;;
+    edit) echo "hello from grok" > "$arg"
+          hook "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"write\",\"cwd\":\"$PWD\",\"tool_input\":{\"file_path\":\"$arg\"}}" ;;
+    stop) hook '{"hook_event_name":"Stop","reason":"end_turn","last_assistant_message":"done"}' ;;
+    shut) hook '{"hook_event_name":"Stop","reason":"shutdown"}' ;;
+    fail) hook '{"hook_event_name":"StopFailure"}' ;;
+    cancel) hook '{"hook_event_name":"StopCancelled"}' ;;
+    sub) hook '{"hook_event_name":"UserPromptSubmit","subagent_type":"explore","prompt":"hidden"}'
+         echo "subagent ignored" ;;
+    *)   echo "got $cmd $arg" ;;
+  esac
+done
+`
+
+// fakeQwen stands in for Qwen Code. The events are Claude-shaped, and
+// SessionStart runs as the process starts. An event that names agent_id
+// comes from a subagent and is not this session.
+const fakeQwen = `
+hook() { printf '%s' "$1" | "$CICORIA_BIN" hook; }
+echo "qwen ready"
+hook '{"hook_event_name":"SessionStart"}'
+while read -r cmd arg; do
+  case "$cmd" in
+    work) hook '{"hook_event_name":"UserPromptSubmit","prompt":"work"}' ;;
+    tool) hook '{"hook_event_name":"PreToolUse","tool_name":"run_shell_command","tool_input":{"command":"ls"}}' ;;
+    ask)  hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I?"}' ;;
+    news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
+    idle) hook '{"hook_event_name":"Notification","notification_type":"idle_prompt"}' ;;
+    edit) echo "hello from qwen" > "$arg"
+          hook "{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"write_file\",\"cwd\":\"$PWD\",\"tool_input\":{\"file_path\":\"$arg\"}}" ;;
+    stop) hook '{"hook_event_name":"Stop","last_assistant_message":"done"}' ;;
+    fail) hook '{"hook_event_name":"StopFailure"}' ;;
+    sub) hook '{"hook_event_name":"UserPromptSubmit","agent_id":"child","prompt":"hidden"}'
+         echo "subagent ignored" ;;
+    *)   echo "got $cmd $arg" ;;
   esac
 done
 `
@@ -127,6 +190,11 @@ func newWorkspace(t *testing.T) *workspace {
 	t.Helper()
 	bin := buildBinary(t)
 	home := t.TempDir()
+	// The shell and git report the real path. On macOS that resolves /var
+	// to /private/var, so the test has to use the same name.
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
 	dir := filepath.Join(home, "project")
 
 	must := func(err error) {
@@ -157,6 +225,8 @@ func newWorkspace(t *testing.T) *workspace {
 	// Any other command line, which is offered a worktree as an agent is.
 	config += "\n[agents.aider]\ncommand = [\"sh\"]\n"
 	config += fmt.Sprintf("\n[agents.codex]\ncommand = [\"sh\", \"-c\", %q, \"fake-codex\"]\n", fakeCodex)
+	config += fmt.Sprintf("\n[agents.grok]\ncommand = [\"sh\", \"-c\", %q, \"fake-grok\"]\n", fakeGrok)
+	config += fmt.Sprintf("\n[agents.qwen]\ncommand = [\"sh\", \"-c\", %q, \"fake-qwen\"]\n", fakeQwen)
 	must(os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o644))
 	must(os.MkdirAll(filepath.Join(home, "run"), 0o700))
 
@@ -171,6 +241,8 @@ func newWorkspace(t *testing.T) *workspace {
 			"CLAUDE_CONFIG_DIR="+filepath.Join(home, "claude"),
 			"COPILOT_HOME="+filepath.Join(home, "copilot"),
 			"CODEX_HOME="+filepath.Join(home, "codex"),
+			"GROK_HOME="+filepath.Join(home, "grok"),
+			"QWEN_HOME="+filepath.Join(home, "qwen"),
 			"XDG_CACHE_HOME="+filepath.Join(home, "cache"),
 			"SHELL=/bin/sh",
 		),
@@ -217,7 +289,7 @@ func (w *workspace) see(wants ...string) {
 		screen := plain(w.tm.String())
 		missing := ""
 		for _, want := range wants {
-			if !strings.Contains(screen, plain(want)) {
+			if !shown(screen, plain(want)) {
 				missing = want
 				break
 			}
@@ -234,6 +306,75 @@ func (w *workspace) see(wants ...string) {
 	}
 }
 
+// shown reports whether the screen shows want. A line longer than its pane
+// wraps, so the text is also looked for with those wraps joined.
+func shown(screen, want string) bool {
+	if strings.Contains(screen, want) {
+		return true
+	}
+	return strings.Contains(unwrapped(screen), want)
+}
+
+// unwrapped joins the centre pane where a full row continues on the next
+// one. The frame between the two rows is not part of the text.
+func unwrapped(screen string) string {
+	var b strings.Builder
+	cont := false
+	col := -1
+	for _, line := range strings.Split(screen, "\n") {
+		parts := strings.Split(line, "│")
+		var cell string
+		if cont {
+			// A border row has no left pane, so the centre sits two fields
+			// to the left of where it sits on a row that has one.
+			cell = field(parts, col)
+			if strings.TrimSpace(cell) == "" {
+				cell = field(parts, col-2)
+			}
+		} else {
+			col = centreCol(parts)
+			cell = field(parts, col)
+		}
+		text := strings.TrimRight(cell, " ")
+		if cont {
+			b.WriteString(text)
+		} else if text != "" {
+			b.WriteByte('\n')
+			b.WriteString(text)
+		}
+		// A row that fills the pane has no trailing space, so the next row
+		// continues it.
+		cont = text == cell && ansi.StringWidth(cell) >= 40
+		if !cont {
+			col = -1
+		}
+	}
+	return b.String()
+}
+
+func field(parts []string, i int) string {
+	if i < 0 || i >= len(parts) {
+		return ""
+	}
+	return parts[i]
+}
+
+// centreCol is the column of the widest pane. A pane is the text just
+// before a ││ seam; the centre one is wider than the side panels.
+func centreCol(parts []string) int {
+	best, bestW := -1, 0
+	for i := 0; i < len(parts)-1; i++ {
+		if parts[i+1] != "" {
+			continue
+		}
+		w := ansi.StringWidth(strings.TrimRight(parts[i], " "))
+		if w > bestW {
+			best, bestW = i, w
+		}
+	}
+	return best
+}
+
 // title waits until the window title is want.
 func (w *workspace) title(want string) {
 	w.t.Helper()
@@ -244,6 +385,27 @@ func (w *workspace) title(want string) {
 		case <-time.After(50 * time.Millisecond):
 		case <-deadline:
 			w.t.Fatalf("window title never became %q; it is %q", want, w.tm.Title())
+		}
+	}
+}
+
+// lacks fails when the screen shows any text during the next second. A
+// queued line is typed a moment after a turn ends, so this waits that out.
+func (w *workspace) lacks(texts ...string) {
+	w.t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		screen := plain(w.tm.String())
+		for _, text := range texts {
+			if strings.Contains(screen, plain(text)) {
+				w.t.Fatalf("screen shows %q:\n%s", text, w.tm.String())
+			}
+		}
+		select {
+		case <-w.tm.Updates():
+		case <-time.After(50 * time.Millisecond):
+		case <-deadline:
+			return
 		}
 	}
 }
@@ -340,8 +502,13 @@ func TestWorkspace(t *testing.T) {
 	w.line("size")
 	w.see("size 37 74")
 
-	// Hook events drive the status.
+	// Hook events drive the status. An idle prompt ends the wait without
+	// calling it an error, and a tool the agent is about to run is work.
 	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.line("idle")
+	w.see("claude-1 · claude · idle")
+	w.line("tool")
 	w.see("claude-1 · claude · working")
 	w.line("ask")
 	w.see("claude-1 · claude · needs input")
@@ -513,6 +680,23 @@ func (w *workspace) newShell() {
 	w.see("session name: shell-1")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("shell-1 · shell")
+}
+
+// openAgent starts name in this project and waits until its screen is up
+// and the session is idle. An agent that reports ready does that from its
+// first hook. The others count as ready once the screen is quiet.
+func (w *workspace) openAgent(name string) {
+	w.t.Helper()
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText(name)
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see(name + " in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: " + name + "-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see(name+" ready", name+"-1 · "+name+" · idle")
 }
 
 // A file is handed to the system's opener from the files panel.
@@ -1249,19 +1433,7 @@ func TestCopilot(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
-
-	w.prefix('c')
-	w.see("agent ›")
-	w.typeText("copilot")
-	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.see("copilot in directory: ")
-	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.sameTree()
-	w.see("session name: copilot-1")
-	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-
-	// It says nothing when it starts: it is ready once its screen is quiet.
-	w.see("copilot ready", "copilot-1 · copilot · idle")
+	w.openAgent("copilot")
 
 	w.line("work")
 	w.see("copilot-1 · copilot · working")
@@ -1275,6 +1447,33 @@ func TestCopilot(t *testing.T) {
 	w.see("Queue (1)")
 	w.line("stop")
 	w.see("got next", "copilot-1 · copilot · working")
+	w.line("stop")
+	w.see("copilot-1 · copilot · idle")
+
+	// The hooks the walk above did not send. Each one starts from a status
+	// it changes, so a hook that was dropped would leave the old status.
+	w.line("tool")
+	w.see("copilot-1 · copilot · working")
+	w.line("news")
+	w.line("pong")
+	w.see("got pong", "copilot-1 · copilot · working")
+	w.line("askuser")
+	w.see("copilot-1 · copilot · needs input")
+	w.line("idle")
+	w.see("copilot-1 · copilot · idle")
+	w.line("toolfail")
+	w.see("copilot-1 · copilot · working")
+	w.queue("later")
+	w.see("Queue (1)")
+	w.line("recover")
+	w.see("Queue (1)", "copilot-1 · copilot · working")
+	w.lacks("got later", "the turn ended on an error")
+	w.line("error")
+	w.see("copilot-1 · copilot · idle", "copilot-1: the turn ended on an error", "Queue (1)")
+	w.lacks("got later")
+	// The next real end of a turn sends what the error kept.
+	w.line("stop")
+	w.see("got later", "copilot-1 · copilot · working")
 	w.line("stop")
 	w.see("copilot-1 · copilot · idle")
 
@@ -1297,19 +1496,7 @@ func TestCodex(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
-
-	w.prefix('c')
-	w.see("agent ›")
-	w.typeText("codex")
-	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.see("codex in directory: ")
-	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.sameTree()
-	w.see("session name: codex-1")
-	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-
-	// It says nothing when it starts: it is ready once its screen is quiet.
-	w.see("codex ready", "codex-1 · codex · idle")
+	w.openAgent("codex")
 
 	w.line("work")
 	w.see("codex-1 · codex · working")
@@ -1325,6 +1512,116 @@ func TestCodex(t *testing.T) {
 	w.see("got next", "codex-1 · codex · working")
 	w.line("stop")
 	w.see("codex-1 · codex · idle")
+
+	// A tool is work. Stopping the turn by hand leaves the queue, and it is
+	// not an error. The next real end of a turn sends what waited.
+	w.line("tool")
+	w.see("codex-1 · codex · working")
+	w.queue("held")
+	w.see("Queue (1)")
+	w.line("interrupt")
+	w.see("codex-1 · codex · idle", "Queue (1)")
+	w.lacks("got held", "the turn ended on an error")
+	w.line("stop")
+	w.see("got held", "codex-1 · codex · working")
+	w.line("stop")
+	w.see("codex-1 · codex · idle")
+	w.quit()
+}
+
+// TestGrok runs a Grok session. SessionStart runs as it starts. A Stop that
+// is not a finished turn, a cancelled turn, and a subagent's event leave
+// this session as it was.
+func TestGrok(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.openAgent("grok")
+
+	w.line("work")
+	w.see("grok-1 · grok · working")
+	w.line("news")
+	w.line("pong")
+	w.see("got pong", "grok-1 · grok · working")
+	w.line("ask")
+	w.see("grok-1 · grok · needs input")
+	w.line("idle")
+	w.see("grok-1 · grok · idle")
+	w.line("tool")
+	w.see("grok-1 · grok · working")
+	w.line("edit notes.txt")
+	w.see("grok-1 · grok · working", "? notes.txt")
+
+	// Ending the session is not the end of a turn: the queue stays.
+	w.queue("kept")
+	w.see("Queue (1)")
+	w.line("shut")
+	w.see("grok-1 · grok · working", "Queue (1)")
+	w.lacks("got kept", "the turn ended on an error")
+	w.line("stop")
+	w.see("got kept", "grok-1 · grok · working")
+	w.line("stop")
+	w.see("grok-1 · grok · idle")
+
+	w.line("sub")
+	w.see("subagent ignored", "grok-1 · grok · idle")
+
+	// Cancelling the turn leaves the queue and is not an error.
+	w.line("work")
+	w.see("grok-1 · grok · working")
+	w.queue("held")
+	w.see("Queue (1)")
+	w.line("cancel")
+	w.see("grok-1 · grok · idle", "Queue (1)")
+	w.lacks("got held", "the turn ended on an error")
+
+	w.line("work")
+	w.see("grok-1 · grok · working")
+	w.line("fail")
+	w.see("grok-1 · grok · idle", "grok-1: the turn ended on an error", "Queue (1)")
+	w.lacks("got held")
+	w.quit()
+}
+
+// TestQwen runs a Qwen Code session. SessionStart runs as it starts. A
+// subagent's event is not this session, and a failed turn keeps the queue.
+func TestQwen(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.openAgent("qwen")
+
+	w.line("work")
+	w.see("qwen-1 · qwen · working")
+	w.line("news")
+	w.line("pong")
+	w.see("got pong", "qwen-1 · qwen · working")
+	w.line("ask")
+	w.see("qwen-1 · qwen · needs input")
+	w.line("idle")
+	w.see("qwen-1 · qwen · idle")
+	w.line("tool")
+	w.see("qwen-1 · qwen · working")
+	w.line("edit notes.txt")
+	w.see("qwen-1 · qwen · working", "? notes.txt")
+
+	w.queue("kept")
+	w.see("Queue (1)")
+	w.line("stop")
+	w.see("got kept", "qwen-1 · qwen · working")
+	w.line("stop")
+	w.see("qwen-1 · qwen · idle")
+
+	w.line("sub")
+	w.see("subagent ignored", "qwen-1 · qwen · idle")
+
+	w.line("work")
+	w.see("qwen-1 · qwen · working")
+	w.queue("held")
+	w.see("Queue (1)")
+	w.line("fail")
+	w.see("qwen-1 · qwen · idle", "qwen-1: the turn ended on an error", "Queue (1)")
+	w.lacks("got held")
 	w.quit()
 }
 
@@ -1875,6 +2172,9 @@ func TestPrefixInView(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
+	// The file list arrives after the agent is idle. Searching before it
+	// is there matches nothing.
+	w.see("main.go")
 	w.prefix('/')
 	w.see("file ›")
 	w.typeText("main")

@@ -55,6 +55,7 @@ func TestMCPServer(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("COPILOT_HOME", t.TempDir())
+	t.Setenv("QWEN_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	o := LaunchOpts{SessionID: "abc", Dir: "/proj", Self: "/bin/cicoria", Socket: "/run/s.sock", Messages: true}
 
@@ -92,6 +93,15 @@ func TestMCPServer(t *testing.T) {
 		}
 	})
 
+	t.Run("qwen", func(t *testing.T) {
+		args := NewQwen(nil).Command(o).Args
+		i := slices.Index(args, "--mcp-config")
+		if i < 0 || i+1 >= len(args) {
+			t.Fatalf("no --mcp-config in %v", args)
+		}
+		mcpEntry(t, args[i+1])
+	})
+
 	t.Run("copilot", func(t *testing.T) {
 		args := NewCopilot(nil).Command(o).Args
 		i := slices.Index(args, "--additional-mcp-config")
@@ -108,7 +118,7 @@ func TestMCPServer(t *testing.T) {
 		{SessionID: "abc", Dir: "/proj", Self: "/bin/cicoria", Socket: "/run/s.sock"},
 		{SessionID: "abc", Dir: "/proj", Messages: true},
 	} {
-		for _, a := range []Adapter{NewClaude(nil), NewCodex(nil), NewCopilot(nil)} {
+		for _, a := range []Adapter{NewClaude(nil), NewCodex(nil), NewCopilot(nil), NewGrok(nil), NewQwen(nil)} {
 			if args := strings.Join(a.Command(o).Args, " "); strings.Contains(args, "mcp") {
 				t.Errorf("%s with %+v: %s", a.Name(), o, args)
 			}
