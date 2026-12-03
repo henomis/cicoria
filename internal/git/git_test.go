@@ -614,3 +614,33 @@ func TestLogAndCommits(t *testing.T) {
 		t.Errorf("nothing since HEAD: %v %+v", err, log)
 	}
 }
+
+// Changed lists the files Status lists, in both views.
+func TestChanged(t *testing.T) {
+	dir := repo(t)
+	base, _ := Head(dir)
+	writeFile(t, dir, "kept.txt", "one\ntwo\nthree\nfour\n")
+	writeFile(t, dir, "new.txt", "new\n")
+	gitCmd(t, dir, "add", "kept.txt")
+	gitCmd(t, dir, "commit", "-q", "-m", "more")
+	writeFile(t, dir, "gone.txt", "changed\n")
+
+	for _, b := range []string{"", base} {
+		changes, err := Status(dir, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := Changed(dir, b)
+		if !ok || len(got) != len(changes) {
+			t.Fatalf("base %q: changed %v, status %v", b, got, changes)
+		}
+		for i := range got {
+			if got[i].Path != changes[i].Path || got[i].Mark() != changes[i].Mark() {
+				t.Errorf("base %q: changed %v, status %v", b, got[i], changes[i])
+			}
+		}
+	}
+	if _, ok := Changed(t.TempDir(), ""); ok {
+		t.Error("changes outside a repository")
+	}
+}

@@ -243,6 +243,36 @@ func Status(dir, base string) ([]Change, error) {
 	return changes, nil
 }
 
+// Changed lists the files Status would for the same dir and base, without
+// counting their lines: cheap enough for a repository that is not on
+// screen. It reports false outside a repository.
+func Changed(dir, base string) ([]Change, bool) {
+	root, ok := Root(dir)
+	if !ok {
+		return nil, false
+	}
+	out, err := run(dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return nil, false
+	}
+	changes := parseStatus(out)
+	if base != "" {
+		out, err := run(dir, "diff", "--name-status", "-z", base, "--no-renames")
+		if err != nil {
+			return nil, false
+		}
+		changes = append(parseNameStatus(out), slices.DeleteFunc(changes, func(c Change) bool { return !c.Untracked() })...)
+	}
+	for i := range changes {
+		// git reports paths from the top of the work tree.
+		if rel, err := filepath.Rel(dir, filepath.Join(root, changes[i].Path)); err == nil {
+			changes[i].Path = rel
+		}
+	}
+	slices.SortFunc(changes, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	return changes, true
+}
+
 // count fills in the line counts of changes taken against a commit, or two,
 // and makes their paths relative to dir, sorted.
 func count(dir, root string, changes []Change, against []string) {

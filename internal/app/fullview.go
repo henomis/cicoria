@@ -94,7 +94,8 @@ func (m *Model) openDiff(c git.Change) {
 		// The turn that changed the file heads its diff; its lines show no
 		// line of the file, so they take no notes.
 		if s := m.current(); s != nil && m.commit == "" {
-			diff = strings.Join(m.fileIntent(s.ID, c.Path, s.Touched[c.Path]), "") + diff
+			key := s.Key(m.view.dir, c.Path)
+			diff = strings.Join(m.fileIntent(s.ID, key, s.Touched[key]), "") + diff
 		}
 		m.view.pager.SetContent(ui.DiffLines(diff))
 		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
@@ -103,7 +104,7 @@ func (m *Model) openDiff(c git.Change) {
 	// shortcut: opening a diff counts as reading it, scrolled to its end or
 	// not; the diff of a commit marks nothing.
 	if s := m.current(); s != nil && m.commit == "" {
-		s.MarkRead(c.Path, time.Now())
+		s.MarkRead(s.Key(m.view.dir, c.Path), time.Now())
 	}
 	m.markNotes()
 }
@@ -169,21 +170,23 @@ func (m *Model) commitViewKey(key string) bool {
 
 // showFile shows a file the way it reads best: a Markdown one rendered,
 // unless the user asked for its text.
-func (m *Model) showFile(path string) {
+// showFile shows a file the way it reads best: a Markdown one rendered,
+// unless the user asked for its text. path is from the top of dir.
+func (m *Model) showFile(dir, path string) {
 	if ui.IsMarkdown(path) && !m.view.raw {
-		m.openRendered(path)
+		m.openRendered(dir, path)
 	} else {
-		m.openFile(path)
+		m.openFile(dir, path)
 	}
 }
 
 // openRendered shows a Markdown file as the document it describes. One
 // that cannot be read whole is shown as text.
-func (m *Model) openRendered(path string) {
-	m.view.dir = m.project()
+func (m *Model) openRendered(dir, path string) {
+	m.view.dir = dir
 	text, size, problem := m.fileText(path)
 	if problem != "" || size > maxFile {
-		m.openFile(path)
+		m.openFile(dir, path)
 		return
 	}
 	m.view.path, m.view.diff, m.view.rendered, m.view.commit = path, false, true, nil
@@ -201,8 +204,8 @@ func (m *Model) openRendered(path string) {
 }
 
 // openFile shows the text of a file on the whole screen.
-func (m *Model) openFile(path string) {
-	m.view.dir, m.view.path, m.view.diff, m.view.commit = m.project(), path, false, nil
+func (m *Model) openFile(dir, path string) {
+	m.view.dir, m.view.path, m.view.diff, m.view.commit = dir, path, false, nil
 	m.view.output = nil
 	m.view.rendered, m.view.spans = false, nil
 	m.view.pager.Title, m.view.pager.Wrap = path, m.view.wrap
@@ -286,8 +289,9 @@ func (m *Model) noteAt(i int) int {
 	if s == nil || !ok {
 		return -1
 	}
+	path := s.Key(m.view.dir, m.view.path)
 	for j, n := range s.Notes {
-		if n.Covers(m.view.path, r.Old, r.New) {
+		if n.Covers(path, r.Old, r.New) {
 			return j
 		}
 	}
@@ -304,9 +308,10 @@ func (m *Model) markNotes() {
 	}
 	// A rendered document shows where the notes on its text are.
 	if s := m.current(); s != nil {
+		path := s.Key(m.view.dir, m.view.path)
 		for i, span := range m.view.spans {
 			for _, n := range s.Notes {
-				if n.Path == m.view.path && !n.Removed && n.From <= span.To && n.To >= span.From {
+				if n.Path == path && !n.Removed && n.From <= span.To && n.To >= span.From {
 					noted[i] = true
 				}
 			}
@@ -320,6 +325,9 @@ func (m *Model) markNotes() {
 func (m *Model) selected() (session.Note, bool) {
 	from, to := m.view.pager.Selection()
 	note := session.Note{Path: m.view.path, Removed: true}
+	if s := m.current(); s != nil {
+		note.Path = s.Key(m.view.dir, m.view.path)
+	}
 	var olds, news []int
 	for i := from; i <= to; i++ {
 		r, ok := m.ref(i)
@@ -477,9 +485,9 @@ func (m *Model) reloadView() {
 	} else if c, ok := m.change(m.view.path); m.view.diff && ok {
 		m.openDiff(c)
 	} else if m.view.rendered {
-		m.openRendered(m.view.path)
+		m.openRendered(m.view.dir, m.view.path)
 	} else {
-		m.openFile(m.view.path)
+		m.openFile(m.view.dir, m.view.path)
 	}
 	m.view.pager.Top, m.view.pager.Wrap = top, wrap
 	m.view.pager.Slide(left)
@@ -489,7 +497,7 @@ func (m *Model) reloadView() {
 // toggleView switches between a file and its diff.
 func (m *Model) toggleView() {
 	if m.view.diff {
-		m.openFile(m.view.path)
+		m.openFile(m.view.dir, m.view.path)
 		return
 	}
 	if c, ok := m.change(m.view.path); ok {
@@ -509,9 +517,9 @@ func (m *Model) toggleRendered() {
 	line := m.fileLine()
 	m.view.raw = m.view.rendered
 	if m.view.rendered {
-		m.openFile(m.view.path)
+		m.openFile(m.view.dir, m.view.path)
 	} else {
-		m.openRendered(m.view.path)
+		m.openRendered(m.view.dir, m.view.path)
 	}
 
 	at := line - 1
@@ -563,7 +571,7 @@ func (m *Model) stepView(dir int) {
 	if m.view.diff {
 		m.openDiff(m.changes[i])
 	} else {
-		m.openFile(m.changes[i].Path)
+		m.openFile(m.project(), m.changes[i].Path)
 	}
 }
 
@@ -674,7 +682,7 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.open(m.view.path)
 	case "@":
 		m.closeView()
-		m.mention(m.view.path)
+		m.mention(m.view.dir, m.view.path)
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ package app
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/git"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -459,20 +461,72 @@ func (m *Model) renderFiles(r rect) []string {
 	}
 	tree.Top = ui.Window(cursor, tree.Top, height, total)
 
+	// The marks of every repository in the tree, named from its top: the
+	// one whose changes are shown as they are shown.
 	marks := map[string]string{}
 	dirty := map[string]bool{}
-	for _, c := range m.changes {
-		marks[c.Path] = c.Mark()
-		for dir := c.Path; strings.Contains(dir, "/"); {
-			dir = dir[:strings.LastIndex(dir, "/")]
-			dirty[dir] = true
+	markRepo := func(repo string, changes []git.Change) {
+		prefix, err := filepath.Rel(m.filesDir(), repo)
+		if err != nil || prefix != "." && !filepath.IsLocal(prefix) {
+			return
+		}
+		for _, c := range changes {
+			p := path.Join(filepath.ToSlash(prefix), c.Path)
+			marks[p] = c.Mark()
+			for dir := p; strings.Contains(dir, "/"); {
+				dir = dir[:strings.LastIndex(dir, "/")]
+				dirty[dir] = true
+			}
 		}
 	}
-	var touched map[string]bool
+	for repo, changes := range m.repoChanges {
+		if repo != m.project() {
+			markRepo(repo, changes)
+		}
+	}
+	markRepo(m.project(), m.changes)
+	// touched are the files the agent changed, and fresh the folders above
+	// those not read since, which stand out even while closed.
+	var touched, fresh map[string]bool
+	// The folder of each repository is bold and says how many files it
+	// changed and how many of those are unread; the one whose changes are
+	// shown stands out.
+	repos := map[string]string{}
+	shown := ""
 	if s := m.current(); s != nil {
-		touched = map[string]bool{}
-		for p := range s.Touched {
-			touched[p] = true
+		touched, fresh = map[string]bool{}, map[string]bool{}
+		for key := range s.Touched {
+			if p, ok := m.inTree(s, key); ok {
+				touched[p] = true
+				for dir := p; len(s.Repos) > 0 && s.Unread(key) && strings.Contains(dir, "/"); {
+					dir = dir[:strings.LastIndex(dir, "/")]
+					fresh[dir] = true
+				}
+			}
+		}
+		for _, r := range s.Repos {
+			rel, err := filepath.Rel(m.filesDir(), r.Dir)
+			if err != nil || !filepath.IsLocal(rel) {
+				continue
+			}
+			p := filepath.ToSlash(rel)
+			if r.Dir == s.Shown {
+				shown = p
+			}
+			info := ""
+			if n := len(m.repoChanges[r.Dir]); n > 0 {
+				info = ui.Warn.Render(fmt.Sprint(n))
+			}
+			unread := 0
+			for key := range s.Touched {
+				if _, ok := s.In(r.Dir, key); ok && s.Unread(key) {
+					unread++
+				}
+			}
+			if unread > 0 {
+				info = strings.TrimSpace(info + " " + ui.Accent.Render(fmt.Sprintf("•%d", unread)))
+			}
+			repos[p] = info
 		}
 	}
 
@@ -495,18 +549,34 @@ func (m *Model) renderFiles(r rect) []string {
 		case row.Dir:
 			name = ui.Info.Render(name)
 		}
-		if row.Dir && dirty[row.Path] {
+		info, isRepo := repos[row.Path]
+		switch {
+		case isRepo && row.Dir:
+			tail = info
+		case row.Dir && fresh[row.Path]:
+			tail = ui.Accent.Render("•")
+		case row.Dir && dirty[row.Path]:
 			tail = ui.Dim.Render("•")
-		} else if mk, ok := marks[row.Path]; ok {
-			tail = mark(mk)
+		default:
+			if mk, ok := marks[row.Path]; ok {
+				tail = mark(mk)
+			}
 		}
 		if touched[row.Path] {
 			name = ui.Accent.Render(name)
 		}
+		// A repository's folder is bold, changed or not; the one whose
+		// changes are shown also stands out in colour.
+		switch {
+		case row.Dir && row.Path == shown:
+			name = ui.Accent.Bold(true).Render(ansi.Strip(name))
+		case row.Dir && isRepo:
+			name = ui.Info.Bold(true).Render(ansi.Strip(name))
+		}
 
 		text := strings.Repeat(" ", row.Depth) + name
 		if tail != "" {
-			text = ui.Fit(text, inner-2) + " " + tail
+			text = ui.Fit(text, inner-1-ansi.StringWidth(tail)) + " " + tail
 		}
 		lines = append(lines, ui.Selected(text, inner, i == tree.Cursor, focused))
 	}
@@ -516,7 +586,7 @@ func (m *Model) renderFiles(r rect) []string {
 	if len(rows) == 0 && !m.loading {
 		lines = []string{ui.Dim.Render(" no files")}
 	}
-	return ui.Box("Files · "+filepath.Base(m.project()), lines, r.w, r.h, focused)
+	return ui.Box("Files · "+filepath.Base(m.filesDir()), lines, r.w, r.h, focused)
 }
 
 func (m *Model) renderChanges(r rect) []string {
@@ -537,7 +607,7 @@ func (m *Model) renderChanges(r rect) []string {
 		// A file the agent changed since its diff was last opened has a dot
 		// between its mark and its name.
 		gap := " "
-		if s := m.current(); s != nil && m.commit == "" && s.Unread(c.Path) {
+		if s := m.current(); s != nil && m.commit == "" && s.Unread(s.Key(m.project(), c.Path)) {
 			gap = ui.Accent.Render("•")
 		}
 		// Long paths lose their start, not the file name.
@@ -549,20 +619,31 @@ func (m *Model) renderChanges(r rect) []string {
 		lines = append(lines, ui.Selected(text, inner, i == m.changeCursor, focused))
 	}
 
-	title := "Changes"
+	// A session working in the repositories inside its directory names the
+	// one the cursor of the files panel is in.
+	title, outside := "Changes", false
+	if s := m.current(); s != nil && len(s.Repos) > 0 && m.spans(s) {
+		if p := m.project(); p != s.Dir {
+			title += " · " + filepath.Base(p)
+		} else {
+			title, outside = title+" · no repository", true
+		}
+	}
 	switch {
 	case m.loading:
 		lines = nil
+	case outside:
+		lines = []string{ui.Dim.Render(" not in a repository")}
 	case !m.repo:
 		lines = []string{ui.Dim.Render(" not a git repository")}
 	case len(m.changes) == 0:
 		lines = []string{ui.Dim.Render(" working tree clean")}
 	default:
-		title = fmt.Sprintf("Changes (%d)", len(m.changes))
+		title += fmt.Sprintf(" (%d)", len(m.changes))
 	}
 	// How many commits the changes span, when they are counted from where
 	// the session started, or the one commit they are narrowed to.
-	if s := m.current(); !m.loading && m.repo && s != nil && s.Base != "" && !s.Uncommitted {
+	if s := m.current(); !m.loading && m.repo && s != nil && s.ProjectBase() != "" && !s.Uncommitted {
 		switch {
 		case m.commit != "":
 			title += " · " + m.shortCommit()
@@ -575,7 +656,7 @@ func (m *Model) renderChanges(r rect) []string {
 	unread := 0
 	for _, c := range m.changes {
 		// Narrowed to a commit, a diff marks nothing read: no file is unread.
-		if s := m.current(); s != nil && !m.loading && m.commit == "" && s.Unread(c.Path) {
+		if s := m.current(); s != nil && !m.loading && m.commit == "" && s.Unread(s.Key(m.project(), c.Path)) {
 			unread++
 		}
 	}
@@ -589,7 +670,7 @@ func (m *Model) renderChanges(r rect) []string {
 // since the session started.
 func (m *Model) showsLog() bool {
 	s := m.current()
-	return s != nil && s.Base != "" && m.repo && !m.loading && len(m.log) > 0
+	return s != nil && s.ProjectBase() != "" && m.repo && !m.loading && len(m.log) > 0
 }
 
 // shortCommit names the commit the changes are narrowed to.
