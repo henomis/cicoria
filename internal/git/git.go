@@ -17,6 +17,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -65,13 +66,35 @@ func (c Change) Mark() string {
 	return "M"
 }
 
+// timeout bounds every git call. The callers wait for one look at a time, so
+// a git that never ends (a lock, an fsmonitor, a network mount after sleep)
+// would stop the panels from refreshing until cicoria is restarted. It is
+// long enough for a worktree of a large repository to be checked out.
+var timeout = 2 * time.Minute
+
+// waitDelay is how long output is waited for once git is killed: a process
+// git started, such as an fsmonitor daemon, may keep it open.
+var waitDelay = 5 * time.Second
+
+// command returns git to run in dir, killed when ctx ends.
+func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd.WaitDelay = waitDelay
+	return cmd
+}
+
 // run executes git in dir and returns its standard output.
 func run(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := command(ctx, dir, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return out, fmt.Errorf("git %s: no answer in %s", args[0], timeout)
+		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return out, fmt.Errorf("git %s: %s", args[0], msg)
 		}
@@ -528,7 +551,9 @@ func Included(root string) ([]string, error) {
 	}
 
 	// Of those, the ones git ignores. It exits with 1 when there is none.
-	cmd := exec.Command("git", "-C", root, "check-ignore", "-z", "--stdin")
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := command(ctx, root, "check-ignore", "-z", "--stdin")
 	cmd.Stdin = strings.NewReader(named + "\x00")
 	out, err = cmd.Output()
 	if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {

@@ -562,3 +562,17 @@ func TestShellNotInTimeline(t *testing.T) {
 		t.Errorf("lanes = %d", len(lanes))
 	}
 }
+
+// A key or a click proves the terminal is in front even when it sent no focus
+// event, as after sleep: the panels refresh again. The wheel does not.
+func TestInputBringsTerminalToFront(t *testing.T) {
+	m := &Model{trees: map[string]*ui.Tree{}, blurred: true}
+	m.update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if !m.blurred || m.refreshing {
+		t.Fatal("the wheel brought the terminal to the front")
+	}
+	m.update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if m.blurred || !m.refreshing {
+		t.Fatalf("after a key: blurred %v, refreshing %v", m.blurred, m.refreshing)
+	}
+}

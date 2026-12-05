@@ -805,10 +805,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.stopAnim()
 
 	case tea.FocusMsg:
-		m.blurred = false
-		m.seen()
-		// The work tree was not looked at while the terminal was away.
-		return m.refresh()
+		return m.focused()
 	case tea.BlurMsg:
 		m.blurred = true
 
@@ -944,20 +941,45 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.refresh()
 
 	case tea.KeyPressMsg:
-		return m.handleKey(msg)
+		return tea.Batch(m.inFront(), m.handleKey(msg))
 
 	case tea.PasteMsg:
+		cmd := m.inFront()
 		// Nothing reaches an agent during a hold, or past a question.
 		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.hold == nil {
 			s.NoteInput(time.Now())
 			s.Term.Paste(msg.Content)
 		}
+		return cmd
 
 	case tea.MouseMsg:
-		return m.handleMouse(msg)
+		// Only a click: the wheel and motion reach a window that is behind.
+		var cmd tea.Cmd
+		if _, ok := msg.(tea.MouseClickMsg); ok {
+			cmd = m.inFront()
+		}
+		return tea.Batch(cmd, m.handleMouse(msg))
 	}
 
 	return nil
+}
+
+// focused handles the terminal coming to the front.
+func (m *Model) focused() tea.Cmd {
+	m.blurred = false
+	m.seen()
+	// The work tree was not looked at while the terminal was away.
+	return m.refresh()
+}
+
+// inFront handles input from the user, which proves the terminal is in
+// front: after sleep or a locked screen a terminal may send no focus event,
+// and the panels would never be refreshed again.
+func (m *Model) inFront() tea.Cmd {
+	if !m.blurred {
+		return nil
+	}
+	return m.focused()
 }
 
 // seen clears the "something happened" flag of the sessions on screen.

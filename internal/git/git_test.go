@@ -23,7 +23,25 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+// A git that never ends is killed at the timeout, even when a process it
+// started keeps its output open: the panels wait for that answer.
+func TestRunTimeout(t *testing.T) {
+	defer func(d, w time.Duration) { timeout, waitDelay = d, w }(timeout, waitDelay)
+	timeout, waitDelay = 200*time.Millisecond, 200*time.Millisecond
+	dir := repo(t)
+
+	start := time.Now()
+	_, err := run(dir, "-c", "alias.hang=!sleep 30", "hang")
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("run returned after %s", took)
+	}
+	if err == nil || !strings.Contains(err.Error(), "no answer in") {
+		t.Fatalf("want a timeout error, got %v", err)
+	}
+}
 
 // repo creates a work tree with one commit.
 func repo(t *testing.T) string {

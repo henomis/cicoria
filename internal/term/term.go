@@ -17,6 +17,7 @@
 package term
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -138,10 +139,51 @@ func (t *Terminal) readOutput() {
 
 // writeInput forwards what the emulator produces (encoded keys, mouse events
 // and replies to terminal queries) to the command.
+//
+// The emulator's input pipe has no buffer, and it is written to with mu held.
+// It is read here at once, into a queue a second goroutine writes to the PTY:
+// a command that does not read its input then blocks only that goroutine,
+// never mu. Otherwise Render, and so the whole screen, waits for mu, and a
+// command blocked writing output that readOutput cannot take, because it
+// waits for mu too, never reads its input again.
+//
+// shortcut: the queue has no limit, which holds only typed and pasted text a
+// command does not read; cap it if a command is ever fed large input.
 func (t *Terminal) writeInput() {
-	_, _ = io.Copy(t.pty, t.emu)
-	// Keep draining once the command is gone, so senders never block.
-	_, _ = io.Copy(io.Discard, t.emu)
+	var (
+		mu    sync.Mutex
+		queue [][]byte
+		ready = make(chan struct{}, 1)
+	)
+	go func() {
+		for range ready {
+			mu.Lock()
+			chunks := queue
+			queue = nil
+			mu.Unlock()
+			for _, c := range chunks {
+				// Once the command is gone writes fail; the queue still drains.
+				_, _ = t.pty.Write(c)
+			}
+		}
+	}()
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := t.emu.Read(buf)
+		if n > 0 {
+			mu.Lock()
+			queue = append(queue, bytes.Clone(buf[:n]))
+			mu.Unlock()
+			select {
+			case ready <- struct{}{}:
+			default:
+			}
+		}
+		if err != nil {
+			close(ready)
+			return
+		}
+	}
 }
 
 func (t *Terminal) notify() {
