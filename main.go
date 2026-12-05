@@ -29,6 +29,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/app"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/ipc"
@@ -48,6 +49,10 @@ Flags:
 `
 
 func main() {
+	if len(os.Args) > 2 && os.Args[1] == "hook" && os.Args[2] == "statusline" {
+		agent.ClaudeStatusLine(os.Stdin, os.Stdout)
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "hook" {
 		// A hook must never get in the agent's way: report what can be
 		// reported and always succeed.

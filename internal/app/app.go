@@ -185,6 +185,9 @@ type Model struct {
 	health health
 	meter  level
 	hold   *hold
+	// limits is how much of its plan's rate limits the account of the
+	// agents has used, as an agent told last; nil until one does.
+	limits *agent.Limits
 
 	// runs are the commands of the run box still running, lastRun the
 	// one whose output ctrl+a . shows, and runHistory the command lines
@@ -986,6 +989,11 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	}
 	u, ok := s.Adapter.MapEvent(ev)
 	if !ok {
+		return nil
+	}
+	if u.Limits != nil {
+		// The status line tells nothing else, and comes often.
+		m.limits = u.Limits
 		return nil
 	}
 

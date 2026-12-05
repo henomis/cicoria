@@ -614,3 +614,50 @@ func (m *Model) renderMeter(r rect) []string {
 	barW := max(r.w-4-ansi.StringWidth(text), 1)
 	return ui.Box("Brain fry", []string{meterBar(m.meter, barW) + " " + text}, r.w, r.h, false)
 }
+
+// renderUsage draws how much of its plan's rate limits the account of the
+// agents used, the five hours and the week, and when each starts again.
+func (m *Model) renderUsage(r rect, now time.Time) []string {
+	return ui.Box("Usage", []string{
+		usageRow("session", m.limits.Session, r.w-2, now),
+		usageRow("week", m.limits.Week, r.w-2, now),
+	}, r.w, r.h, false)
+}
+
+// usageRow is one rate-limit window on w cells: a bar, the share used and
+// how long until it starts again.
+func usageRow(label string, l agent.Limit, w int, now time.Time) string {
+	used, left := l.Used, ""
+	switch {
+	case l.Resets.IsZero():
+	case now.Before(l.Resets):
+		left = untilShort(l.Resets.Sub(now))
+	default:
+		// The window started again since the agent told.
+		used = 0
+	}
+	used = min(max(used, 0), 100)
+	text := fmt.Sprintf("%4.0f%% %5s", used, left)
+	barW := max(w-9-ansi.StringWidth(text), 1)
+	n := int(float64(barW)*used/100 + 0.5)
+	style := ui.Accent
+	switch {
+	case used >= 90:
+		style = ui.Bad
+	case used >= 75:
+		style = ui.Warn
+	}
+	return fmt.Sprintf(" %-7s %s%s%s", label, style.Render(strings.Repeat("█", n)), ui.Dim.Render(strings.Repeat("·", barW-n)), text)
+}
+
+// untilShort says how long a time is in at most five cells: 42m, 3h05, 4d7h.
+func untilShort(d time.Duration) string {
+	d = d.Round(time.Minute)
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh%02d", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%dd%dh", int(d.Hours())/24, int(d.Hours())%24)
+}

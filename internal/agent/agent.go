@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -133,6 +134,22 @@ type Update struct {
 	// Question is the agent's own words for what it asks, when it reports
 	// that it needs input and tells why.
 	Question string
+	// Limits is how much of its plan's rate limits the agent's account has
+	// used, when the agent tells. It is for the account, not the session.
+	Limits *Limits
+}
+
+// Limits are the rate limits of an agent's plan: the short window, five
+// hours for Claude, and the week.
+type Limits struct {
+	Session, Week Limit
+}
+
+// Limit is one rate-limit window: the share of it used, 0 to 100, and when
+// it starts again. A zero Resets means the window is not known.
+type Limit struct {
+	Used   float64
+	Resets time.Time
 }
 
 // Tool is one use of a tool: its name, and the detail that says what it does

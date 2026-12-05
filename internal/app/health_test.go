@@ -561,3 +561,22 @@ func TestHoldAwayEnter(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageRow(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		l    agent.Limit
+		want string
+	}{
+		{agent.Limit{Used: 50, Resets: now.Add(2*time.Hour + 5*time.Minute)}, " session ████···  50%  2h05"},
+		{agent.Limit{Used: 50, Resets: now.Add(-time.Minute)}, " session ·······   0%      "},
+		{agent.Limit{Used: 100}, " session ███████ 100%      "},
+	} {
+		if got := ansi.Strip(usageRow("session", tt.l, 27, now)); got != tt.want {
+			t.Errorf("usageRow(%+v) = %q, want %q", tt.l, got, tt.want)
+		}
+	}
+	if got := untilShort(4*24*time.Hour + 7*time.Hour); got != "4d7h" {
+		t.Errorf("untilShort = %q", got)
+	}
+}

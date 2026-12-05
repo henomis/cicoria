@@ -47,7 +47,8 @@ type layout struct {
 	// waiting.
 	sessions, files, changes, log, queue rect
 	// meter is the brain fry meter, under the files; empty when hidden.
-	meter rect
+	// usage is the plan's rate limits, under it; empty until an agent tells.
+	meter, usage rect
 	// agentBox is the agent pane with its border; agent is the terminal
 	// inside it. Without side panels there is no border and they are equal,
 	// unless the pane is split.
@@ -57,8 +58,11 @@ type layout struct {
 	otherBox, other rect
 }
 
-// meterH is the height of the brain fry meter.
-const meterH = 3
+// meterH is the height of the brain fry meter, usageH of the usage box.
+const (
+	meterH = 3
+	usageH = 4
+)
 
 // splitMin is the height below which the agent pane is not split.
 const splitMin = 12
@@ -108,9 +112,13 @@ func (m *Model) layout() layout {
 		sessionsH := max(min(len(m.sessions)+2, l.body.h/2), 3)
 		l.sessions = rect{0, 0, left, sessionsH}
 		l.files = rect{0, sessionsH, left, l.body.h - sessionsH}
+		if m.limits != nil && l.files.h >= usageH+3 {
+			l.files.h -= usageH
+			l.usage = rect{0, l.body.h - usageH, left, usageH}
+		}
 		if m.cfg.Health.Meter && l.files.h >= meterH+3 {
 			l.files.h -= meterH
-			l.meter = rect{0, l.body.h - meterH, left, meterH}
+			l.meter = rect{0, l.files.y + l.files.h, left, meterH}
 		}
 	}
 	if l.right {
@@ -241,6 +249,9 @@ func (m *Model) renderWorkspace(l layout) []string {
 		left := append(m.renderSessions(l.sessions), m.renderFiles(l.files)...)
 		if l.meter.h > 0 {
 			left = append(left, m.renderMeter(l.meter)...)
+		}
+		if l.usage.h > 0 {
+			left = append(left, m.renderUsage(l.usage, time.Now())...)
 		}
 		rows = ui.JoinColumns(left, rows)
 	}
@@ -688,6 +699,8 @@ func (m *Model) renderHelp() []string {
 		"    15-minute pause, 4 or more agents at once, many changes of session,",
 		"    changed files you have not opened, many hours active in a day. "+p+" y",
 		"    shows the rules that fire and the numbers behind them: h/l time · z hold.",
+		"    Under it, Usage shows how much of the Claude plan's 5-hour and weekly",
+		"    limits is used, and when each resets, once Claude Code tells.",
 		"    "+p+" z holds everything for a break of 15 minutes: queues pause, no",
 		"    notification, the web cockpit stops, the agents go out of sight, and",
 		"    what is in your head is written down on the hold screen. Agents mid-turn",

@@ -15,13 +15,16 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -62,7 +65,8 @@ var claudeHookEvents = []string{
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
-// cicoria listens to.
+// cicoria listens to, and as the status line, named "statusline": only the
+// status line is told the plan's rate limits.
 func hookSettings(command string) string {
 	type hook struct {
 		Type    string `json:"type"`
@@ -76,7 +80,10 @@ func hookSettings(command string) string {
 	for _, name := range claudeHookEvents {
 		hooks[name] = []matcher{{Hooks: []hook{{Type: "command", Command: command}}}}
 	}
-	b, _ := json.Marshal(map[string]any{"hooks": hooks})
+	b, _ := json.Marshal(map[string]any{
+		"hooks":      hooks,
+		"statusLine": hook{Type: "command", Command: command + " statusline"},
+	})
 	return string(b)
 }
 
@@ -116,12 +123,17 @@ var nonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
 // claudeTranscript returns where Claude Code keeps the transcript of a
 // session started in dir.
 func claudeTranscript(dir, sessionID string) string {
-	root := os.Getenv("CLAUDE_CONFIG_DIR")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".claude")
+	return filepath.Join(claudeConfigDir(), "projects", nonAlnum.ReplaceAllString(dir, "-"), sessionID+".jsonl")
+}
+
+// claudeConfigDir returns where Claude Code keeps its settings and
+// transcripts.
+func claudeConfigDir() string {
+	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
+		return root
 	}
-	return filepath.Join(root, "projects", nonAlnum.ReplaceAllString(dir, "-"), sessionID+".jsonl")
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
 }
 
 // claudeHook is the part of a Claude Code hook payload cicoria reads.
@@ -136,6 +148,32 @@ type claudeHook struct {
 	ToolName         string `json:"tool_name"`
 	// ToolInput is an object for most tools, but not for all of them.
 	ToolInput json.RawMessage `json:"tool_input"`
+	// RateLimits comes with the status line only, and only for a Claude.ai
+	// plan.
+	RateLimits *struct {
+		FiveHour claudeLimit `json:"five_hour"`
+		SevenDay claudeLimit `json:"seven_day"`
+	} `json:"rate_limits"`
+}
+
+// claudeLimit is one rate-limit window of the status line. resets_at is
+// read both as Unix seconds and as an ISO 8601 time.
+type claudeLimit struct {
+	Used   float64         `json:"used_percentage"`
+	Resets json.RawMessage `json:"resets_at"`
+}
+
+func (l claudeLimit) limit() Limit {
+	var at time.Time
+	var secs float64
+	var text string
+	switch {
+	case json.Unmarshal(l.Resets, &secs) == nil && secs > 0:
+		at = time.Unix(int64(secs), 0)
+	case json.Unmarshal(l.Resets, &text) == nil:
+		at, _ = time.Parse(time.RFC3339, text)
+	}
+	return Limit{Used: l.Used, Resets: at}
 }
 
 // MapEvent implements Adapter.
@@ -143,6 +181,12 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 	var h claudeHook
 	if err := json.Unmarshal(ev.Payload, &h); err != nil {
 		return Update{}, false
+	}
+	if ev.Name == "statusline" {
+		if h.RateLimits == nil {
+			return Update{}, false
+		}
+		return Update{Limits: &Limits{Session: h.RateLimits.FiveHour.limit(), Week: h.RateLimits.SevenDay.limit()}}, true
 	}
 	u, ok := c.mapHook(h)
 	if ok {
@@ -200,4 +244,38 @@ func notification(kind, message string) (Update, bool) {
 	// The rest is news, such as a login that went well, and asks for
 	// nothing.
 	return Update{}, false
+}
+
+// ClaudeStatusLine reports the status line's payload, read from r, to
+// cicoria, then runs the status line the user set for Claude Code, if any,
+// on the same payload, so that it shows as without cicoria.
+func ClaudeStatusLine(r io.Reader, w io.Writer) {
+	payload, _ := io.ReadAll(io.LimitReader(r, 1<<20))
+	_ = ipc.Forward("statusline", bytes.NewReader(payload))
+
+	// shortcut: reads the local, project and user settings files only, not
+	// managed settings; read those too if someone's status line goes missing.
+	files := []string{
+		filepath.Join(".claude", "settings.local.json"),
+		filepath.Join(".claude", "settings.json"),
+		filepath.Join(claudeConfigDir(), "settings.json"),
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var s struct {
+			StatusLine *struct {
+				Command string `json:"command"`
+			} `json:"statusLine"`
+		}
+		if json.Unmarshal(b, &s) != nil || s.StatusLine == nil || s.StatusLine.Command == "" {
+			continue
+		}
+		cmd := exec.Command("sh", "-c", s.StatusLine.Command)
+		cmd.Stdin, cmd.Stdout = bytes.NewReader(payload), w
+		_ = cmd.Run()
+		return
+	}
 }
