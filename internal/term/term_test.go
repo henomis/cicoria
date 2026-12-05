@@ -323,3 +323,34 @@ func TestMarginsOfAnOldSize(t *testing.T) {
 	tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	waitFor(t, tm, "still here")
 }
+
+// A command that does not read its input must not stop the screen: typed text
+// left in its PTY held mu, and Render waited for mu for good.
+func TestRenderWhileInputIsNotRead(t *testing.T) {
+	tm, err := Start(exec.Command("sh", "-c", "stty raw -echo; sleep 30"), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tm.Close() }()
+
+	// Raw mode first: in canonical mode the PTY drops what does not fit.
+	time.Sleep(500 * time.Millisecond)
+	typed := make(chan struct{})
+	go func() {
+		tm.Type(strings.Repeat("x", 64*1024))
+		close(typed)
+	}()
+	rendered := make(chan struct{})
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		tm.Render()
+		close(rendered)
+	}()
+	for what, done := range map[string]chan struct{}{"Type": typed, "Render": rendered} {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s blocked on input the command does not read", what)
+		}
+	}
+}
