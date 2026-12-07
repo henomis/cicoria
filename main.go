@@ -16,19 +16,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/app"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/ipc"
@@ -55,6 +60,9 @@ func main() {
 		if len(os.Args) > 2 {
 			name = os.Args[2]
 		}
+		if name == agent.StatusLineEvent {
+			os.Exit(statusLine())
+		}
 		_ = ipc.Forward(name, os.Stdin)
 		return
 	}
@@ -73,6 +81,38 @@ func main() {
 		fmt.Fprintln(os.Stderr, "cicoria:", err)
 		os.Exit(1)
 	}
+}
+
+// statusLineFor is as long as the user's status line may run: one that
+// hangs must not pile up behind the runs Claude Code starts after it.
+const statusLineFor = 5 * time.Second
+
+// statusLine reports Claude Code's status line input, then shows the
+// status line the user set, if any, as Claude Code would have: cicoria's
+// own takes its place. Its exit code is passed on, as Claude Code hides
+// the output of a status line that fails.
+func statusLine() int {
+	input, _ := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+	_ = ipc.Forward(agent.StatusLineEvent, bytes.NewReader(input))
+	command := agent.UserStatusLine(input)
+	if command == "" {
+		return 0
+	}
+	// Claude Code stops a run it no longer needs: the user's command goes
+	// with it, children included.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, statusLineFor)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(input), os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		// A command killed, or that never started, has no code of its own.
+		return max(cmd.ProcessState.ExitCode(), 1)
+	}
+	return 0
 }
 
 // released is the version of a released binary, set when it is built.

@@ -179,6 +179,11 @@ func TestStalled(t *testing.T) {
 	if s.Stalled(now.Add(60 * time.Second)) {
 		t.Error("stalled although it reported")
 	}
+	// Usage is no sign of life: a status line can refresh on a timer.
+	s.Apply(agent.Update{Usage: &agent.Usage{}}, true, now.Add(time.Hour))
+	if !s.Stalled(now.Add(time.Hour)) {
+		t.Error("usage kept a silent session from stalling")
+	}
 	// Only working can stall, and only for agents that report.
 	s.Apply(agent.Update{Status: agent.Idle, HasStatus: true}, true, now)
 	if s.Stalled(now.Add(time.Hour)) {

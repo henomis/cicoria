@@ -1,0 +1,87 @@
+// Copyright 2026 Simone Vellei
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/config"
+	"github.com/henomis/cicoria/internal/session"
+)
+
+func TestTokens(t *testing.T) {
+	for n, want := range map[int]string{950: "950", 124000: "124k", 1000000: "1M", 1500000: "1.5M"} {
+		if got := tokens(n); got != want {
+			t.Errorf("tokens(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestRenderUsage keeps every row inside the box, with the bars aligned,
+// and drops the bars when there is no room.
+func TestRenderUsage(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
+	u := &agent.Usage{Context: 62, Window: 200000, Limits: []agent.Limit{
+		{Label: "5h", Percent: 31, Resets: now.Add(2 * time.Hour)},
+		{Label: "week", Percent: 95, Resets: now.Add(72 * time.Hour)},
+	}}
+	for _, w := range []int{32, 16} {
+		rows := renderUsage(u, rect{0, 0, w, usageH(u)}, now)
+		if len(rows) != usageH(u) {
+			t.Fatalf("width %d: %d rows", w, len(rows))
+		}
+		for _, r := range rows {
+			if ansi.StringWidth(r) != w {
+				t.Errorf("width %d: row %q is %d wide", w, ansi.Strip(r), ansi.StringWidth(r))
+			}
+		}
+	}
+	rows := renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
+	if got := ansi.Strip(rows[2]); got != "│5h   █████············ 31% · 12:00    │" {
+		t.Errorf("5h row = %q", got)
+	}
+	if got := ansi.Strip(rows[3]); got != "│week ████████████████· 95% · Thu 10:00│" {
+		t.Errorf("week row = %q", got)
+	}
+}
+
+// TestUsageLimits shows the account's limits with any session's context,
+// leaving out the ones that reset since, and drops nothing for the height.
+func TestUsageLimits(t *testing.T) {
+	s := session.New("1", "s", "/p", agent.NewClaude(nil))
+	m := &Model{cfg: config.Config{Usage: true}, sessions: []*session.Session{s}}
+	if m.usage() != nil {
+		t.Error("a box before the agent reported")
+	}
+	s.Usage = &agent.Usage{Context: 5, Window: 1000}
+	if u := m.usage(); u == nil || len(u.Limits) != 0 || usageH(u) != 5 {
+		t.Errorf("before any limits: %+v", u)
+	}
+	m.limits = []agent.Limit{
+		{Label: "5h", Percent: 40, Resets: time.Now().Add(-time.Minute)},
+		{Label: "week", Percent: 20, Resets: time.Now().Add(time.Hour)},
+	}
+	if u := m.usage(); u == nil || len(u.Limits) != 1 || u.Limits[0].Label != "week" || u.Context != 5 || usageH(u) != 5 {
+		t.Errorf("with limits: %+v", u)
+	}
+	m.cfg.Usage = false
+	if m.usage() != nil {
+		t.Error("a box with usage off")
+	}
+}

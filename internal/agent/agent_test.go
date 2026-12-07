@@ -18,9 +18,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -132,6 +134,96 @@ func TestClaudeCommand(t *testing.T) {
 	}
 	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") {
 		t.Error("the session lost its own ID")
+	}
+}
+
+// TestClaudeStatusLine makes cicoria the status line only when asked to,
+// keeping what else the user set for theirs.
+func TestClaudeStatusLine(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", home)
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"statusLine":{"type":"command","command":"mine","refreshInterval":2,"padding":1}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, usage := range []bool{false, true} {
+		o := LaunchOpts{SessionID: "abc", Dir: "/w", Self: "/bin/cicoria", Socket: "/run/c.sock", Usage: usage}
+		args := NewClaude(nil).Command(o).Args
+		var settings struct {
+			StatusLine *struct {
+				Type, Command            string
+				RefreshInterval, Padding int
+			}
+		}
+		if err := json.Unmarshal([]byte(args[len(args)-1]), &settings); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case !usage && settings.StatusLine != nil:
+			t.Errorf("status line without usage: %+v", settings.StatusLine)
+		case usage && (settings.StatusLine == nil || settings.StatusLine.Command != `"/bin/cicoria" hook statusline` ||
+			settings.StatusLine.RefreshInterval != 2 || settings.StatusLine.Padding != 1):
+			t.Errorf("status line = %+v", settings.StatusLine)
+		}
+	}
+}
+
+// TestClaudeUsage reads the context and the usage limits from the status
+// line input.
+func TestClaudeUsage(t *testing.T) {
+	c := NewClaude(nil)
+	payload := `{"context_window":{"context_window_size":200000,"used_percentage":62},
+		"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":1796640000},"seven_day":{"used_percentage":12.5,"resets_at":1797100000}}}`
+	got, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(payload)})
+	want := &Usage{Context: 62, Window: 200000, Limits: []Limit{
+		{Label: "5h", Percent: 31, Resets: time.Unix(1796640000, 0)},
+		{Label: "week", Percent: 12.5, Resets: time.Unix(1797100000, 0)},
+	}}
+	if !ok || !reflect.DeepEqual(got.Usage, want) || got.HasStatus {
+		t.Errorf("MapEvent = %+v %+v, %v", got, got.Usage, ok)
+	}
+
+	// Before the first answer the percent is null, and there are no limits
+	// without a subscription.
+	got, ok = c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(`{"context_window":{"context_window_size":1000000,"used_percentage":null},"rate_limits":null}`)})
+	if !ok || !reflect.DeepEqual(got.Usage, &Usage{Window: 1000000}) {
+		t.Errorf("MapEvent before an answer = %+v, %v", got.Usage, ok)
+	}
+	for _, p := range []string{`{}`, `garbage`} {
+		if _, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(p)}); ok {
+			t.Errorf("MapEvent(%s) reported usage", p)
+		}
+	}
+}
+
+// TestUserStatusLine finds the status line the user set, the project's
+// local settings first.
+func TestUserStatusLine(t *testing.T) {
+	home, project := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", home)
+	input := []byte(`{"workspace":{"project_dir":"` + project + `"}}`)
+	write := func(path, command string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{"statusLine":{"type":"command","command":"`+command+`"}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := UserStatusLine(input); got != "" {
+		t.Errorf("no settings: %q", got)
+	}
+	write(filepath.Join(home, "settings.json"), "user")
+	if got := UserStatusLine(input); got != "user" {
+		t.Errorf("user settings: %q", got)
+	}
+	write(filepath.Join(project, ".claude", "settings.json"), "project")
+	if got := UserStatusLine(input); got != "project" {
+		t.Errorf("project settings: %q", got)
+	}
+	write(filepath.Join(project, ".claude", "settings.local.json"), "local")
+	if got := UserStatusLine(input); got != "local" {
+		t.Errorf("local settings: %q", got)
 	}
 }
 
