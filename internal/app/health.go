@@ -587,7 +587,7 @@ func (m *Model) renderHealth() []string {
 		}
 	}
 
-	var ranges []string
+	ranges := make([]string, 0, len(statsRanges))
 
 	for i := range statsRanges {
 		name := "today"

@@ -215,7 +215,7 @@ func TestStatusFromSubdirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var paths []string
+	paths := make([]string, 0, len(changes))
 	for _, c := range changes {
 		paths = append(paths, c.Path)
 	}
