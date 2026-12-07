@@ -177,7 +177,7 @@ ctx  ██████········· 62% · 124k/200k
 week ██············· 12% · Thu 09:00
 ```
 
-A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and a limit leaves the box when its time to reset comes. Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. If you set a status line of your own, in your user or project settings, cicoria runs it and the agent shows it as before. If you did not, the agent shows an empty row where a status line would be. `usage = false` in the settings hides the box and leaves the status line alone. Other agents show no box.
+A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and a limit leaves the box when its time to reset comes. Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. `usage = false` in the settings hides the box and keeps your own status line. Other agents show no box.
 
 ### Run a command
 
@@ -369,7 +369,7 @@ ignored_files = true     # false opens with the files git ignores left out of th
 close_on_exit = true     # false keeps a session whose agent has exited, to restart or close by hand
 animations = true        # ASCII art when cicoria opens and quits, and a session is created or closed
 agent_messages = true    # false gives agents no tools to message other sessions
-usage = true             # false hides the usage box and leaves Claude Code's status line alone
+usage = true             # false hides the usage box and keeps your own Claude Code status line
 web_address = "0.0.0.0:0"  # where the web cockpit listens: every address, a free port; "127.0.0.1:0" keeps it to this machine
 port_base = 20000        # the first port given to sessions, in CICORIA_PORT; 0 gives none
 ports_per_session = 10   # how many ports each session has to itself

@@ -49,8 +49,9 @@ type Session struct {
 	// Dir is the directory the agent works in.
 	Dir     string
 	Adapter agent.Adapter
-	// Conversation is the agent's own name for the conversation it is in,
-	// when it is not ID: what to continue the next time.
+	// Conversation is the agent's own name for the last conversation the
+	// user sent a message in: what to continue the next time. Empty, there
+	// is none yet.
 	Conversation string
 	// Base is the commit the work tree was on when the session was created:
 	// what its changes are counted from. It is empty outside a repository.
@@ -346,7 +347,9 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	if strings.TrimSpace(u.Answer) != "" {
 		s.Answer = u.Answer
 	}
-	if u.Conversation != "" && u.Conversation != s.ID {
+	// Only once a turn started does the agent keep the conversation, so it
+	// can be continued.
+	if u.Conversation != "" && u.TurnStarted {
 		s.Conversation = u.Conversation
 	}
 	if u.Usage != nil {

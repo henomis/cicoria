@@ -111,19 +111,8 @@ func TestCopilotCommand(t *testing.T) {
 		t.Errorf("args = %v", got)
 	}
 
-	// The conversation Copilot CLI was last in is the one to continue, as
-	// long as it is still there.
+	// The conversation Copilot CLI was last in is the one to continue.
 	o.Resume = "later"
-	if got := c.Command(o).Args[5]; got != "abc" {
-		t.Errorf("session = %q, want abc", got)
-	}
-	transcript := copilotTranscript("later")
-	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(transcript, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if got := c.Command(o).Args[5]; got != "later" {
 		t.Errorf("session = %q, want later", got)
 	}

@@ -405,6 +405,9 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	} else if len(st.Sessions) == 0 {
 		m.hintWorkspaces()
 	}
+	if st.Version < session.StateVersion {
+		m.conversationsFromHistory(st.Sessions)
+	}
 	for _, saved := range st.Sessions {
 		if a := m.adapter(saved.Agent); a != nil {
 			sdir := saved.Dir
@@ -572,7 +575,7 @@ func (m *Model) say(msg string) {
 
 // save remembers the sessions for the next run.
 func (m *Model) save() {
-	st := session.State{Dir: m.dir, Cards: m.cards, Runs: m.runHistory}
+	st := session.State{Version: session.StateVersion, Dir: m.dir, Cards: m.cards, Runs: m.runHistory}
 	for i, s := range m.sessions {
 		// The setup of a worktree is not run again: it ended with cicoria.
 		if s.Setup {

@@ -256,7 +256,7 @@ cicoria -version                     <span class="c"># which version this is</sp
 5h   █████·········· 31% · 14:20
 week ██············· 12% · Thu 09:00</pre>
       <p>A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and a limit leaves the box when its time to reset comes.</p>
-      <p>Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. If you set a status line of your own, in your user or project settings, cicoria runs it and the agent shows it as before. If you did not, the agent shows an empty row where a status line would be. <code>usage = false</code> hides the box and leaves the status line alone. Other agents show no box.</p>
+      <p>Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. <code>usage = false</code> in the settings hides the box and keeps your own status line. Other agents show no box.</p>
     </section>
 
     <section id="panels">
@@ -590,12 +590,12 @@ and add a test for it.</pre>
       <div class="table"><table>
         <thead><tr><th>Agent</th><th>How it resumes</th></tr></thead>
         <tbody>
-          <tr><td>claude</td><td>Started with <code>--session-id &lt;id&gt;</code>, restarted with <code>--resume</code> when a transcript for that ID exists in Claude Code's config directory. After <code>/clear</code> the new conversation ID arrives through the hooks and is resumed instead</td></tr>
-          <tr><td>copilot</td><td><code>--session-id &lt;id&gt;</code>, which both names a new session and continues one. Transcripts are under <code>$COPILOT_HOME/session-state</code>, by default <code>~/.copilot</code></td></tr>
-          <tr><td>codex</td><td>Codex names its conversations itself; the ID it reports is saved, and the session restarts with <code>resume &lt;id&gt;</code> when a transcript exists under <code>$CODEX_HOME/sessions</code></td></tr>
+          <tr><td>claude</td><td>Started with <code>--session-id &lt;id&gt;</code>. Once you sent it a message, restarted with <code>--resume</code>. After <code>/clear</code>, the new conversation is resumed instead, once you sent it a message</td></tr>
+          <tr><td>copilot</td><td><code>--session-id &lt;id&gt;</code>, which both names a new session and continues one. After <code>/clear</code>, the new ID once you sent it a message</td></tr>
+          <tr><td>codex</td><td>Codex names its conversations itself; the ID it reports with your first message is saved, and the session restarts with <code>resume &lt;id&gt;</code></td></tr>
         </tbody>
       </table></div>
-      <p>Transcripts are only looked for, to know whether a conversation can be resumed. They are never read.</p>
+      <p>cicoria knows a conversation can be resumed from what the hooks told it. It does not look at the files the agents keep. If you delete a conversation in the agent, the agent says it cannot find it: start the session again.</p>
     </section>
 
     <section id="configure">
@@ -613,7 +613,7 @@ and add a test for it.</pre>
           <tr><td>ignored_files</td><td><code>true</code></td><td><code>false</code> leaves ignored files out of the file tree until <kbd>i</kbd></td></tr>
           <tr><td>close_on_exit</td><td><code>true</code></td><td><code>false</code> keeps a session whose agent exited, to restart or close by hand</td></tr>
           <tr><td>agent_messages</td><td><code>true</code></td><td><code>false</code> gives agents no tools to message other sessions</td></tr>
-          <tr><td>usage</td><td><code>true</code></td><td><code>false</code> hides the <a href="#usage">usage</a> box and leaves Claude Code's status line alone</td></tr>
+          <tr><td>usage</td><td><code>true</code></td><td><code>false</code> hides the <a href="#usage">usage</a> box and keeps your own Claude Code status line</td></tr>
           <tr><td>animations</td><td><code>true</code></td><td>A second of ASCII art when cicoria opens and quits and a session is created or closed</td></tr>
           <tr><td>web_address</td><td><code>"0.0.0.0:0"</code></td><td>Where the <a href="#web">web cockpit</a> listens, host and port: every address by default, and port 0 picks a free one. <code>"127.0.0.1:0"</code> keeps it to this machine</td></tr>
           <tr><td>port_base</td><td><code>20000</code></td><td>The first of the ports given to sessions, each its own range, told in <code>CICORIA_PORT</code>. <code>0</code> gives sessions no ports</td></tr>

@@ -16,8 +16,6 @@ package agent
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -66,23 +64,7 @@ func TestCodexMapEvent(t *testing.T) {
 	}
 }
 
-// codexRollout creates the transcript of a conversation where Codex CLI
-// would, and returns its path.
-func codexRollout(t *testing.T, conversation string) string {
-	t.Helper()
-	path := filepath.Join(os.Getenv("CODEX_HOME"), "sessions", "2026", "10", "12", "rollout-2026-10-12T16-42-40-"+conversation+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func TestCodexCommand(t *testing.T) {
-	t.Setenv("CODEX_HOME", t.TempDir())
-
 	// What the user configured comes first, so that a launcher can end on
 	// "--" and pass the rest on.
 	c := NewCodex([]string{"ollama", "launch", "codex", "--"})
@@ -117,13 +99,8 @@ func TestCodexCommand(t *testing.T) {
 		t.Errorf("args = %v", got)
 	}
 
-	// The conversation Codex CLI told about is continued, as long as it is
-	// still there.
+	// The conversation Codex CLI told about is continued.
 	o.Resume = "01a13090-d5d6"
-	if got := c.Command(o).Args; slices.Contains(got, "resume") {
-		t.Errorf("a conversation that is gone is resumed: %v", got)
-	}
-	codexRollout(t, "01a13090-d5d6")
 	if got := c.Command(o).Args; !slices.Equal(got[len(got)-2:], []string{"resume", "01a13090-d5d6"}) {
 		t.Errorf("args end on %v", got[len(got)-2:])
 	}

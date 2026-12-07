@@ -61,8 +61,8 @@ type LaunchOpts struct {
 	SessionID string
 	// Dir is the directory the agent works in.
 	Dir string
-	// Resume is the agent's own name for the conversation to continue, when
-	// it reported one that is not SessionID.
+	// Resume is the agent's own name for the conversation to continue, if
+	// the user sent a message in one. Empty, a new one is started.
 	Resume string
 	// Self is the path of the cicoria binary, for agents that call it back.
 	Self string

@@ -116,7 +116,7 @@ func (c *Copilot) Command(o LaunchOpts) *exec.Cmd {
 	// that has it. The conversation Copilot CLI was last in comes first:
 	// /clear starts another one, under an ID of its own.
 	id := o.SessionID
-	if _, err := os.Stat(copilotTranscript(o.Resume)); o.Resume != "" && err == nil {
+	if o.Resume != "" {
 		id = o.Resume
 	}
 	argv = append(argv, "--session-id", id)
@@ -131,17 +131,6 @@ func (c *Copilot) Command(o LaunchOpts) *exec.Cmd {
 		argv = append(argv, "--additional-mcp-config", mcpJSON(command, args, map[string]any{"type": "local", "tools": []string{"*"}}))
 	}
 	return baseCommand(o, argv)
-}
-
-// copilotTranscript returns where Copilot CLI keeps the transcript of a
-// session.
-func copilotTranscript(sessionID string) string {
-	root := os.Getenv("COPILOT_HOME")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".copilot")
-	}
-	return filepath.Join(root, "session-state", sessionID, "events.jsonl")
 }
 
 // copilotHook is the part of a Copilot CLI hook payload cicoria reads.
