@@ -956,6 +956,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.handleKey(msg)
 
 	case tea.PasteMsg:
+		// A prompt of cicoria's own takes the paste before the agent.
+		if m.prompt != nil {
+			m.prompt.input.Insert(msg.Content)
+			return nil
+		}
 		// Nothing reaches an agent during a hold, or past a question.
 		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.hold == nil {
 			s.NoteInput(time.Now())
