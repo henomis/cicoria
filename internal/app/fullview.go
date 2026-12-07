@@ -673,21 +673,102 @@ func (m *Model) slideStep() int {
 	return max(m.width/2, 1)
 }
 
-func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
+// leaveView goes back to what the full-screen view was opened from. Esc
+// first drops a selection.
+func (m *Model) leaveView(esc bool) {
+	if p := &m.view.pager; esc && p.Selecting() {
+		p.Unselect()
+		return
+	}
+
+	if m.view.back == modeTimeline {
+		m.view.back, m.mode = modeWorkspace, modeTimeline
+		return
+	}
+
+	m.closeView()
+}
+
+// nextMark goes to the next hunk, or heading of a document, in a direction.
+func (m *Model) nextMark(dir int) {
+	if m.view.pager.Mark(dir) {
+		return
+	}
+
+	if m.view.rendered {
+		m.say("no more headings")
+	} else {
+		m.say("no more hunks")
+	}
+}
+
+// toggleWrap wraps long lines, or cuts them. The line the cursor is on
+// stays on screen. A document goes back to being wrapped the next time one
+// is opened.
+func (m *Model) toggleWrap() {
+	p := &m.view.pager
+
+	p.Wrap = !p.Wrap
+	if !m.view.rendered {
+		m.view.wrap = p.Wrap
+	}
+
+	p.Slide(0)
+	p.SetCursor(p.Cursor, m.viewHeight())
+}
+
+// searchKey types into the search of the full-screen view.
+func (m *Model) searchKey(k tea.KeyPressMsg) {
+	switch in := m.view.search; k.String() {
+	case keyEnter:
+		m.view.pager.Search(in.Value())
+
+		m.view.search = nil
+	case keyEsc:
+		m.view.search = nil
+	default:
+		in.Key(k)
+	}
+}
+
+// moveKey moves through the full-screen view, and reports whether key was
+// one that does.
+func (m *Model) moveKey(key string) bool {
 	p, h := &m.view.pager, m.viewHeight()
 
-	if in := m.view.search; in != nil {
-		switch k.String() {
-		case keyEnter:
-			p.Search(in.Value())
+	switch key {
+	case "j", keyDown:
+		p.Move(1, h)
+	case "k", keyUp:
+		p.Move(-1, h)
+	case "l", keyRight:
+		p.Slide(m.slideStep())
+	case "h", keyLeft:
+		p.Slide(-m.slideStep())
+	case keySpace, " ", "f", keyPgDown:
+		p.Scroll(h-1, h)
+	case "b", keyPgUp:
+		p.Scroll(-(h - 1), h)
+	case "g", keyHome:
+		p.Move(-p.Len(), h)
+	case "G", keyEnd:
+		p.Move(p.Len(), h)
+	case "n":
+		p.NextMatch(1)
+	case "N":
+		p.NextMatch(-1)
+	default:
+		return false
+	}
 
-			m.view.search = nil
-		case keyEsc:
-			m.view.search = nil
-		default:
-			in.Key(k)
-		}
+	return true
+}
 
+func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
+	p := &m.view.pager
+
+	if m.view.search != nil {
+		m.searchKey(k)
 		return nil
 	}
 
@@ -699,29 +780,13 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
+	if m.moveKey(k.String()) {
+		return nil
+	}
+
 	switch k.String() {
-	case keyEsc:
-		if p.Selecting() {
-			p.Unselect()
-			return nil
-		}
-
-		fallthrough
-	case "q":
-		if m.view.back == modeTimeline {
-			m.view.back, m.mode = modeWorkspace, modeTimeline
-			return nil
-		}
-
-		m.closeView()
-	case "j", keyDown:
-		p.Move(1, h)
-	case "k", keyUp:
-		p.Move(-1, h)
-	case "l", keyRight:
-		p.Slide(m.slideStep())
-	case "h", keyLeft:
-		p.Slide(-m.slideStep())
+	case keyEsc, "q":
+		m.leaveView(k.String() == keyEsc)
 	case "v":
 		p.Select()
 	case "c":
@@ -730,33 +795,12 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		m.dropNote()
 	case "t":
 		return m.askSendNotes()
-	case keySpace, " ", "f", keyPgDown:
-		p.Scroll(h-1, h)
-	case "b", keyPgUp:
-		p.Scroll(-(h - 1), h)
-	case "g", keyHome:
-		p.Move(-p.Len(), h)
-	case "G", keyEnd:
-		p.Move(p.Len(), h)
-	case "]", "[":
-		dir := 1
-		if k.String() == "[" {
-			dir = -1
-		}
-
-		if !p.Mark(dir) {
-			if m.view.rendered {
-				m.say("no more headings")
-			} else {
-				m.say("no more hunks")
-			}
-		}
+	case "]":
+		m.nextMark(1)
+	case "[":
+		m.nextMark(-1)
 	case "/":
 		m.view.search = &ui.Input{Prompt: "/"}
-	case "n":
-		p.NextMatch(1)
-	case "N":
-		p.NextMatch(-1)
 	case keyTab:
 		m.stepView(1)
 	case keyShiftTab:
@@ -766,15 +810,7 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 	case "m":
 		m.toggleRendered()
 	case "w":
-		// The line the cursor is on stays on screen. A document goes back
-		// to being wrapped the next time one is opened.
-		p.Wrap = !p.Wrap
-		if !m.view.rendered {
-			m.view.wrap = p.Wrap
-		}
-
-		p.Slide(0)
-		p.SetCursor(p.Cursor, h)
+		m.toggleWrap()
 	case "e":
 		return m.edit(m.view.path)
 	case "o":
