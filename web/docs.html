@@ -54,6 +54,7 @@
           <li><a href="#worktrees">Worktrees</a></li>
           <li><a href="#split">Split</a></li>
           <li><a href="#status">Status</a></li>
+          <li><a href="#usage">Usage</a></li>
           <li><a href="#panels">Side panels</a></li>
           <li><a href="#run-box">Run a command</a></li>
           <li><a href="#review">Review</a></li>
@@ -246,6 +247,16 @@ cicoria -version                     <span class="c"># which version this is</sp
       <p>Each row shows for how long the session has had its status. A session that needs input and is not on screen is named in the status bar and raises a desktop notification when <code>notify</code> is on.</p>
       <p>The window title, set with the xterm escape <code>OSC 2</code>, names the session on screen and its status, after a <code>▲ name</code> for each other session that needs input: <code>▲ api · web · idle · cicoria</code>. A tab or a window in the background tells you that way too. cicoria saves the title it found with <code>CSI 22 t</code> and puts it back with <code>CSI 23 t</code> when it quits; a terminal without that stack ignores both, and the shell's prompt usually sets its own title again.</p>
       <p>An integrated agent that says it is working but shows no sign of life for 30 seconds reads <code>working?</code>, with its mark dimmed. That happens after you interrupt a turn, and when a Copilot CLI or Codex CLI turn fails, since neither runs a hook then.</p>
+    </section>
+
+    <section id="usage">
+      <h2>Usage</h2>
+      <p>For a Claude Code session, a <strong>Usage</strong> box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with the time it resets:</p>
+      <pre>ctx  ██████········· 62% · 124k/200k
+5h   █████·········· 31% · 14:20
+week ██············· 12% · Thu 09:00</pre>
+      <p>A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and a limit leaves the box when its time to reset comes.</p>
+      <p>Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. If you set a status line of your own, in your user or project settings, cicoria runs it and the agent shows it as before. If you did not, the agent shows an empty row where a status line would be. <code>usage = false</code> hides the box and leaves the status line alone. Other agents show no box.</p>
     </section>
 
     <section id="panels">
@@ -602,6 +613,7 @@ and add a test for it.</pre>
           <tr><td>ignored_files</td><td><code>true</code></td><td><code>false</code> leaves ignored files out of the file tree until <kbd>i</kbd></td></tr>
           <tr><td>close_on_exit</td><td><code>true</code></td><td><code>false</code> keeps a session whose agent exited, to restart or close by hand</td></tr>
           <tr><td>agent_messages</td><td><code>true</code></td><td><code>false</code> gives agents no tools to message other sessions</td></tr>
+          <tr><td>usage</td><td><code>true</code></td><td><code>false</code> hides the <a href="#usage">usage</a> box and leaves Claude Code's status line alone</td></tr>
           <tr><td>animations</td><td><code>true</code></td><td>A second of ASCII art when cicoria opens and quits and a session is created or closed</td></tr>
           <tr><td>web_address</td><td><code>"0.0.0.0:0"</code></td><td>Where the <a href="#web">web cockpit</a> listens, host and port: every address by default, and port 0 picks a free one. <code>"127.0.0.1:0"</code> keeps it to this machine</td></tr>
           <tr><td>port_base</td><td><code>20000</code></td><td>The first of the ports given to sessions, each its own range, told in <code>CICORIA_PORT</code>. <code>0</code> gives sessions no ports</td></tr>

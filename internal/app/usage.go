@@ -1,0 +1,123 @@
+// Copyright 2026 Simone Vellei
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package app
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/ui"
+)
+
+// Where a usage bar turns yellow and red, in percent.
+const (
+	usageRaised = 70
+	usageHigh   = 90
+)
+
+// usage is what the usage box shows for the session on screen, or nil when
+// it has nothing to show: its context, and the account's limits that have
+// not reset since an agent reported them.
+func (m *Model) usage() *agent.Usage {
+	s := m.current()
+	if s == nil || s.Usage == nil || !m.cfg.Usage {
+		return nil
+	}
+	u := *s.Usage
+	u.Limits = nil
+	now := time.Now()
+	for _, l := range m.limits {
+		if l.Resets.IsZero() || l.Resets.After(now) {
+			u.Limits = append(u.Limits, l)
+		}
+	}
+	return &u
+}
+
+// usageH is the height of the usage box: the context, the limits, room for
+// the two there usually are, so that the box keeps its height when they
+// come, and the border.
+func usageH(u *agent.Usage) int { return max(len(u.Limits), 2) + 3 }
+
+// renderUsage draws how full the context is and how much of each usage
+// limit is used, the bars all as wide as there is room for.
+func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
+	labels := []string{"ctx"}
+	percents := []float64{u.Context}
+	texts := []string{fmt.Sprintf("%.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window))}
+	for _, l := range u.Limits {
+		labels = append(labels, l.Label)
+		percents = append(percents, l.Percent)
+		texts = append(texts, fmt.Sprintf("%.0f%% · %s", l.Percent, resets(l.Resets, now)))
+	}
+	textW := 0
+	for _, t := range texts {
+		textW = max(textW, ansi.StringWidth(t))
+	}
+	barW := r.w - 2 - 5 - 1 - textW
+	rows := make([]string, len(texts))
+	for i := range texts {
+		rows[i] = usageRow(labels[i], percents[i], texts[i], barW)
+	}
+	return ui.Box("Usage", rows, r.w, r.h, false)
+}
+
+// usageRow is one line of the box: a label, a bar of barW cells, and the
+// text, coloured by how much is used. A bar too narrow to read is left
+// out.
+func usageRow(label string, percent float64, text string, barW int) string {
+	lvl := levelLow
+	switch {
+	case percent >= usageHigh:
+		lvl = levelHigh
+	case percent >= usageRaised:
+		lvl = levelRaised
+	}
+	if barW < 3 {
+		return fmt.Sprintf("%-4s %s", label, lvl.render(text))
+	}
+	n := min(max(int(percent*float64(barW)/100+0.5), 0), barW)
+	bar := lvl.render(strings.Repeat("█", n)) + ui.Dim.Render(strings.Repeat("·", barW-n))
+	return fmt.Sprintf("%-4s %s %s", label, bar, lvl.render(text))
+}
+
+// tokens writes a count of tokens short: 950, 124k, 1M.
+func tokens(n int) string {
+	switch {
+	case n >= 1_000_000 && n%1_000_000 == 0:
+		return fmt.Sprintf("%dM", n/1_000_000)
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1000:
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	return fmt.Sprint(n)
+}
+
+// resets says when a limit resets: the time today, else the day and time.
+func resets(t, now time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	t, now = t.Local(), now.Local()
+	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
+		return t.Format("15:04")
+	}
+	return t.Format("Mon 15:04")
+}

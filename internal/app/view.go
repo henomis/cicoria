@@ -51,6 +51,8 @@ type layout struct {
 	about rect
 	// meter is the load meter, under the files; empty when hidden.
 	meter rect
+	// usage is the usage box, over the load meter; empty when hidden.
+	usage rect
 	// agentBox is the agent pane with its border; agent is the terminal
 	// inside it. Without side panels there is no border and they are equal,
 	// unless the pane is split.
@@ -111,9 +113,15 @@ func (m *Model) layout() layout {
 		sessionsH := max(min(len(m.sessions)+2, l.body.h/2), 3)
 		l.sessions = rect{0, 0, left, sessionsH}
 		l.files = rect{0, sessionsH, left, l.body.h - sessionsH}
+		bottom := l.body.h
 		if m.cfg.Health.Meter && l.files.h >= meterH+3 {
 			l.files.h -= meterH
-			l.meter = rect{0, l.body.h - meterH, left, meterH}
+			bottom -= meterH
+			l.meter = rect{0, bottom, left, meterH}
+		}
+		if u := m.usage(); u != nil && l.files.h >= usageH(u)+3 {
+			l.files.h -= usageH(u)
+			l.usage = rect{0, bottom - usageH(u), left, usageH(u)}
 		}
 		if m.describing() {
 			l.about, l.files = l.files, rect{}
@@ -249,6 +257,9 @@ func (m *Model) renderWorkspace(l layout) []string {
 			left = append(left, renderAbout(m.target(), l.about)...)
 		} else {
 			left = append(left, m.renderFiles(l.files)...)
+		}
+		if l.usage.h > 0 {
+			left = append(left, renderUsage(m.usage(), l.usage, time.Now())...)
 		}
 		if l.meter.h > 0 {
 			left = append(left, m.renderMeter(l.meter)...)
@@ -733,6 +744,12 @@ func (m *Model) renderHelp() []string {
 		"    agent changed since you last read its diff (5 s on screen, or a",
 		"    scroll); the diff starts with the turn that changed it.",
 		"    [health]: meter = true · warn_agents = 4 (0 = never)",
+		"",
+		ui.Bold.Render("  Usage"),
+		"    for a Claude Code session, the usage box over the load meter shows how",
+		"    full the context is and how much of each usage limit is used, with",
+		"    when it resets. cicoria is the agent's status line, to get the numbers,",
+		"    and runs the status line you set, if any. usage = false hides it.",
 		"",
 		ui.Bold.Render("  Workspaces"),
 		"    sessions are saved for the directory cicoria was opened on, wherever they",

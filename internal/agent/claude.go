@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -62,8 +63,10 @@ var claudeHookEvents = []string{
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
-// cicoria listens to.
-func hookSettings(command string) string {
+// cicoria listens to and, given a statusLine, as the status line too, whose
+// input is the only place Claude Code tells its usage limits. The rest of
+// statusLine, such as its refreshInterval, is kept.
+func hookSettings(command string, statusLine map[string]any) string {
 	type hook struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
@@ -76,7 +79,12 @@ func hookSettings(command string) string {
 	for _, name := range claudeHookEvents {
 		hooks[name] = []matcher{{Hooks: []hook{{Type: "command", Command: command}}}}
 	}
-	b, _ := json.Marshal(map[string]any{"hooks": hooks})
+	settings := map[string]any{"hooks": hooks}
+	if statusLine != nil {
+		statusLine["type"], statusLine["command"] = "command", command+" "+StatusLineEvent
+		settings["statusLine"] = statusLine
+	}
+	b, _ := json.Marshal(settings)
 	return string(b)
 }
 
@@ -106,22 +114,33 @@ func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 		argv = append(argv, "--mcp-config="+mcpJSON(command, args, nil))
 	}
 	if o.Self != "" && o.Socket != "" {
-		argv = append(argv, "--settings", hookSettings(strconv.Quote(o.Self)+" hook"))
+		var statusLine map[string]any
+		if o.Usage {
+			statusLine = userStatusLine(o.Dir)
+			if statusLine == nil {
+				statusLine = map[string]any{}
+			}
+		}
+		argv = append(argv, "--settings", hookSettings(strconv.Quote(o.Self)+" hook", statusLine))
 	}
 	return baseCommand(o, argv)
 }
 
 var nonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
+// claudeConfigDir is where Claude Code keeps its settings and transcripts.
+func claudeConfigDir() string {
+	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
+		return root
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude")
+}
+
 // claudeTranscript returns where Claude Code keeps the transcript of a
 // session started in dir.
 func claudeTranscript(dir, sessionID string) string {
-	root := os.Getenv("CLAUDE_CONFIG_DIR")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".claude")
-	}
-	return filepath.Join(root, "projects", nonAlnum.ReplaceAllString(dir, "-"), sessionID+".jsonl")
+	return filepath.Join(claudeConfigDir(), "projects", nonAlnum.ReplaceAllString(dir, "-"), sessionID+".jsonl")
 }
 
 // claudeHook is the part of a Claude Code hook payload cicoria reads.
@@ -138,8 +157,87 @@ type claudeHook struct {
 	ToolInput json.RawMessage `json:"tool_input"`
 }
 
+// StatusLineEvent names the event "cicoria hook" reports when Claude Code
+// runs it as its status line.
+const StatusLineEvent = "statusline"
+
+// claudeStatus is the part of Claude Code's status line input cicoria
+// reads. A percent is null until the first answer.
+type claudeStatus struct {
+	Context struct {
+		Size    int      `json:"context_window_size"`
+		Percent *float64 `json:"used_percentage"`
+	} `json:"context_window"`
+	Limits map[string]*struct {
+		Percent float64 `json:"used_percentage"`
+		Resets  int64   `json:"resets_at"`
+	} `json:"rate_limits"`
+	Workspace struct {
+		ProjectDir string `json:"project_dir"`
+	} `json:"workspace"`
+}
+
+// claudeLimits are the usage limits Claude Code reports, in the order shown.
+var claudeLimits = []struct{ key, label string }{
+	{"five_hour", "5h"}, {"seven_day", "week"}, {"spend_limit", "spend"},
+}
+
+func statusUsage(payload []byte) (Update, bool) {
+	var st claudeStatus
+	if err := json.Unmarshal(payload, &st); err != nil || st.Context.Size == 0 {
+		return Update{}, false
+	}
+	u := &Usage{Window: st.Context.Size}
+	if st.Context.Percent != nil {
+		u.Context = *st.Context.Percent
+	}
+	for _, l := range claudeLimits {
+		if w := st.Limits[l.key]; w != nil {
+			lim := Limit{Label: l.label, Percent: w.Percent}
+			if w.Resets > 0 {
+				lim.Resets = time.Unix(w.Resets, 0)
+			}
+			u.Limits = append(u.Limits, lim)
+		}
+	}
+	return Update{Usage: u}, true
+}
+
+// UserStatusLine returns the status line command the user set for Claude
+// Code, which cicoria's own replaces, given the status line input.
+func UserStatusLine(input []byte) string {
+	var st claudeStatus
+	_ = json.Unmarshal(input, &st)
+	command, _ := userStatusLine(st.Workspace.ProjectDir)["command"].(string)
+	return command
+}
+
+// userStatusLine returns the status line the user set for Claude Code in a
+// project: the project's local settings come first, then its shared ones,
+// then the user's. nil if there is none.
+func userStatusLine(dir string) map[string]any {
+	var files []string
+	if dir != "" {
+		files = append(files, filepath.Join(dir, ".claude", "settings.local.json"), filepath.Join(dir, ".claude", "settings.json"))
+	}
+	for _, f := range append(files, filepath.Join(claudeConfigDir(), "settings.json")) {
+		var s struct {
+			StatusLine map[string]any `json:"statusLine"`
+		}
+		b, err := os.ReadFile(f)
+		if err != nil || json.Unmarshal(b, &s) != nil || s.StatusLine == nil {
+			continue
+		}
+		return s.StatusLine
+	}
+	return nil
+}
+
 // MapEvent implements Adapter.
 func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
+	if ev.Name == StatusLineEvent {
+		return statusUsage(ev.Payload)
+	}
 	var h claudeHook
 	if err := json.Unmarshal(ev.Payload, &h); err != nil {
 		return Update{}, false

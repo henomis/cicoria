@@ -104,6 +104,9 @@ type Session struct {
 	// Question what the agent asks while it needs input, when it tells.
 	Tool     agent.Tool
 	Question string
+	// Usage is how full the agent's context is and how much of its usage
+	// limits is used, as it last reported.
+	Usage *agent.Usage
 	// Setup says the session runs the setup of a worktree: it closes when
 	// its command ends, however soon. It is not remembered.
 	Setup bool
@@ -319,8 +322,11 @@ func (s *Session) become(st agent.Status) {
 // Apply records what the agent reported. active says whether the session is
 // the one on screen.
 func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
-	// Word from the agent is a sign of life, like its output.
-	s.lastOutput = now
+	// Word from the agent is a sign of life, like its output; its usage
+	// is not, as a status line refreshed on a timer keeps coming.
+	if u.Usage == nil {
+		s.lastOutput = now
+	}
 	if u.HasStatus && s.Status != agent.Exited {
 		s.setStatus(u.Status, active)
 	}
@@ -342,6 +348,9 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	}
 	if u.Conversation != "" && u.Conversation != s.ID {
 		s.Conversation = u.Conversation
+	}
+	if u.Usage != nil {
+		s.Usage = u.Usage
 	}
 	if u.File != "" {
 		if rel, err := filepath.Rel(s.Dir, u.File); err == nil && filepath.IsLocal(rel) {

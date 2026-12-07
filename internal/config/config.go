@@ -60,6 +60,10 @@ type Config struct {
 	// they send a message to another session, or ask it a question, when
 	// told to.
 	AgentMessages bool `toml:"agent_messages"`
+	// Usage shows how full the context of a Claude Code session is, and
+	// how much of its usage limits is used. It makes cicoria Claude Code's
+	// status line, which shows the user's own status line if they set one.
+	Usage bool `toml:"usage"`
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
 	WebAddress string `toml:"web_address"`
@@ -132,7 +136,7 @@ type AgentConfig struct {
 
 // Default returns the settings used when there is no config file.
 func Default() Config {
-	return Config{Prefix: "ctrl+a", DefaultAgent: "claude", Notify: true, LeftPanel: true, RightPanel: true, Changes: ChangesUncommitted, IgnoredFiles: true, CloseOnExit: true, Animations: true, AgentMessages: true, WebAddress: "0.0.0.0:0", PortBase: 20000, PortsPerSession: 10, Timeline: TimelineConfig{Text: "preview", KeepDays: 30}, Health: HealthConfig{Meter: true, WarnAgents: 4}}
+	return Config{Prefix: "ctrl+a", DefaultAgent: "claude", Notify: true, LeftPanel: true, RightPanel: true, Changes: ChangesUncommitted, IgnoredFiles: true, CloseOnExit: true, Animations: true, AgentMessages: true, Usage: true, WebAddress: "0.0.0.0:0", PortBase: 20000, PortsPerSession: 10, Timeline: TimelineConfig{Text: "preview", KeepDays: 30}, Health: HealthConfig{Meter: true, WarnAgents: 4}}
 }
 
 // Path returns where the config file is looked for: under $XDG_CONFIG_HOME

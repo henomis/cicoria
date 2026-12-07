@@ -182,6 +182,9 @@ type Model struct {
 	timeline timeline
 	// stats is what Stats shows.
 	stats stats
+	// limits are the usage limits an agent reported last: they are the
+	// account's, the same for every session.
+	limits []agent.Limit
 	// health is the health view, meter the level the load meter
 	// shows, and hold the hold, while it is on.
 	health health
@@ -747,7 +750,7 @@ func (m *Model) startAll() tea.Cmd {
 func (m *Model) start(s *session.Session) tea.Cmd {
 	pane := m.pane(s)
 	m.track(s)
-	err := s.Start(agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages}, pane.w, pane.h)
+	err := s.Start(agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage}, pane.w, pane.h)
 	if err != nil {
 		m.say(err.Error())
 		return nil
@@ -1006,6 +1009,9 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		return nil
 	}
 
+	if u.Usage != nil && len(u.Usage.Limits) > 0 {
+		m.limits = u.Usage.Limits
+	}
 	before, conversation := s.Status, s.Conversation
 	now := time.Now()
 	turnStart, inTurn := m.turnFrom[s.ID]

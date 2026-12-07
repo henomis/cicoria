@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -73,6 +74,9 @@ type LaunchOpts struct {
 	// Messages gives the agent cicoria's MCP server, through which it can
 	// send a message to another session, or ask it a question.
 	Messages bool
+	// Usage asks the agent to report how full its context is and how much
+	// of its usage limits is used, where it can.
+	Usage bool
 }
 
 // mcpServer returns the command and arguments that start cicoria's MCP
@@ -133,6 +137,27 @@ type Update struct {
 	// Question is the agent's own words for what it asks, when it reports
 	// that it needs input and tells why.
 	Question string
+	// Usage is how full the context is and how much of the usage limits
+	// is used, when the agent reports it.
+	Usage *Usage
+}
+
+// Usage is how full an agent's context is and how much of its usage
+// limits is used.
+type Usage struct {
+	// Context is the percent of the context window in use, and Window its
+	// size in tokens.
+	Context float64
+	Window  int
+	// Limits are the usage limits the agent reports, if any.
+	Limits []Limit
+}
+
+// Limit is one usage limit: the percent used and when it resets.
+type Limit struct {
+	Label   string
+	Percent float64
+	Resets  time.Time
 }
 
 // Tool is one use of a tool: its name, and the detail that says what it does
