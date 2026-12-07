@@ -15,12 +15,16 @@
 package app
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/henomis/cicoria/internal/term"
 )
 
 // screen makes still lines of the given width from text.
@@ -46,8 +50,8 @@ func screen(width int, rows ...string) []uv.Line {
 }
 
 func TestBlockquote(t *testing.T) {
-	got := blockquote("\n⏺ The bug is in parse:   \n    it skips\n\n  the last line\n\n")
-	want := "> The bug is in parse:\n>   it skips\n>\n> the last line"
+	got := blockquote("\n⏺ The bug is in parse:   \n    it skips ⏺\n\n  the last line\n\n")
+	want := "> The bug is in parse:\n>   it skips ⏺\n>\n> the last line"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
@@ -83,6 +87,12 @@ func TestQuoteSends(t *testing.T) {
 	if m.prompt == nil {
 		t.Fatal("no prompt after the drag")
 	}
+	// A paste does not reach the agent behind the still screen.
+	m.Update(tea.PasteMsg{Content: "hidden"})
+	if m.prompt.input.Value() != "hidden" {
+		t.Errorf("the message prompt got %q", m.prompt.input.Value())
+	}
+	m.prompt.input.Set("")
 	// No message, no send: the selection stays.
 	m.prompt.done("")
 	if m.quote == nil || len(s.Queue) != 0 {
@@ -91,5 +101,31 @@ func TestQuoteSends(t *testing.T) {
 	m.prompt.done("why?")
 	if m.quote != nil || len(s.Queue) != 1 || s.Queue[0].Text != "> fix it\n\nwhy?" {
 		t.Errorf("queue = %+v", s.Queue)
+	}
+}
+
+func TestNoPasteBehindQuote(t *testing.T) {
+	m, s := historyModel(t)
+	tm, err := term.Start(exec.Command("cat"), 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tm.Close() }()
+	s.Term = tm
+	m.startQuote()
+	m.Update(tea.PasteMsg{Content: "hidden"})
+	m.quote = nil
+	m.Update(tea.PasteMsg{Content: "shown"})
+	deadline := time.After(5 * time.Second)
+	for !strings.Contains(tm.String(), "shown") {
+		select {
+		case <-tm.Updates():
+		case <-time.After(50 * time.Millisecond):
+		case <-deadline:
+			t.Fatalf("the paste never came: %q", tm.String())
+		}
+	}
+	if strings.Contains(tm.String(), "hidden") {
+		t.Errorf("a paste reached the agent behind the still screen: %q", tm.String())
 	}
 }
