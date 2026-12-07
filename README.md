@@ -82,6 +82,7 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 | `l` | Focus the commits panel |
 | `m` | Queue a message for the agent |
 | `k` | Send a message to another session, or ask it and get the answer here |
+| `>` | Quote: select text on the agent's screen and send it back with a message |
 | `u` | Focus the queue panel |
 | `d` | Review changes: open the diff of the selected file |
 | `t` | Send review notes to the agent |
@@ -197,6 +198,12 @@ While an agent works you can line up what to tell it next. `ctrl+a m` asks for a
 In the queue panel (`ctrl+a u`): `enter` sends the next message now, `p` pauses and resumes, `e` edits, `x` deletes, `J`/`K` reorder, `m` adds. Pause when a turn ends with a question you want to answer first.
 
 Only Claude Code, Copilot CLI and Codex CLI say when their turn ends. Other agents keep a queue too, but each message is sent when you press `enter` in the panel. Queues are remembered across restarts and come back paused.
+
+### Quoting the agent
+
+`ctrl+a >` freezes the agent's screen: drag over the text you mean, then write what you want about it. The agent gets the text as a quote, each line after `> `, then your message, through the queue. Claude Code's `⏺` and the indent the lines share are left out. `esc` in the message goes back to the selection, `esc` again stops.
+
+It works with any agent, even one that reads the mouse itself. Only what is on screen can be selected: to quote older lines, scroll to them first. Lines the agent wrapped come as separate lines.
 
 ### Asking another session
 

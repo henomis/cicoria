@@ -118,11 +118,13 @@ type Model struct {
 	started       bool
 	blurred       bool
 	prefix        bool
-	focus         focus
-	mode          mode
-	hideLeft      bool
-	hideRight     bool
-	ticks         int
+	// quote, when set, is a selection being made on an agent's screen.
+	quote     *quote
+	focus     focus
+	mode      mode
+	hideLeft  bool
+	hideRight bool
+	ticks     int
 
 	// Left and right panels. The files and changes are those of the project
 	// of the session on screen; shown is the directory they were read from.

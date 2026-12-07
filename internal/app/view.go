@@ -303,7 +303,11 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		}
 		return ui.Box(s.Name, lines, box.w, box.h, focused)
 	}
-	lines := strings.Split(s.Term.Render(), "\n")
+	screen := s.Term.Render()
+	if q := m.quote; q != nil && q.id == s.ID {
+		screen = q.render()
+	}
+	lines := strings.Split(screen, "\n")
 	if inner == box {
 		return ui.Block(lines, inner.w, inner.h)
 	}
@@ -698,6 +702,13 @@ func (m *Model) renderHelp() []string {
 		"    editor; left empty, there is none. A session started from a card has",
 		"    the card's text.",
 		"",
+		ui.Bold.Render("  Quote"),
+		"    "+p+" > freezes the agent's screen: drag over the text you mean, then",
+		"    write what you want about it. The agent gets the text as a quote, each",
+		"    line after \"> \", then your message, through the queue. esc in the",
+		"    message goes back to the selection, esc again stops. Only what is on",
+		"    screen can be selected: scroll to older lines first.",
+		"",
 		ui.Bold.Render("  Timeline"),
 		"    "+p+" e shows a bar for each session, what its agent did over time; under",
 		"    it what needs you now, then what you did, newest first, and what came of",
@@ -856,6 +867,9 @@ func (m *Model) renderStatus() string {
 	}
 	if m.prefix {
 		left = append(left, ui.Reverse.Render(" "+m.cfg.Prefix+" "))
+	}
+	if m.quote != nil {
+		left = append(left, ui.Reverse.Render(" quote ")+" drag over the text to quote · esc stops")
 	}
 	if r := m.runningStatus(); r != "" {
 		left = append(left, r)
