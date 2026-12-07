@@ -99,8 +99,8 @@ func TestRecordTurn(t *testing.T) {
 		t.Errorf("%d typed prompts after a delivery, want 1", len(got))
 	}
 
-	if starts := eventsOf(m, session.KindTurnStart); starts[1].V != "cicoria" {
-		t.Errorf("second turn from %q", starts[1].V)
+	if again := eventsOf(m, session.KindTurnStart); again[1].V != "cicoria" {
+		t.Errorf("second turn from %q", again[1].V)
 	}
 }
 
@@ -660,7 +660,7 @@ func TestConversationsFromHistory(t *testing.T) {
 
 	l.Record(session.Event{T: now, S: "unused", K: session.KindSessionOpen})
 
-	if err := l.Flush(now); err != nil {
+	if err = l.Flush(now); err != nil {
 		t.Fatal(err)
 	}
 

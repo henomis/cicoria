@@ -1288,7 +1288,7 @@ func TestAnimations(t *testing.T) {
 	}
 
 	config = []byte(strings.Replace(string(config), "animations = false", "animations = true", 1))
-	if err := os.WriteFile(path, config, 0o644); err != nil {
+	if err = os.WriteFile(path, config, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1339,7 +1339,7 @@ func TestNarrowTerminalKeepsTheSideOnScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(path, append([]byte("left_panel = false\n"), config...), 0o644); err != nil {
+	if err = os.WriteFile(path, append([]byte("left_panel = false\n"), config...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2415,11 +2415,11 @@ func TestWorktreeSetup(t *testing.T) {
 	w.gone("first-setup")
 
 	tree := filepath.Join(w.dir+".worktrees", "first")
-	if out, err := os.ReadFile(filepath.Join(tree, "setup.txt")); err != nil || string(out) != "ok\n" {
-		t.Errorf("setup.txt = %q, %v", out, err)
+	if out, readErr := os.ReadFile(filepath.Join(tree, "setup.txt")); readErr != nil || string(out) != "ok\n" {
+		t.Errorf("setup.txt = %q, %v", out, readErr)
 	}
 
-	if err := os.WriteFile(filepath.Join(home, "fail"), nil, 0o644); err != nil {
+	if err = os.WriteFile(filepath.Join(home, "fail"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2494,8 +2494,8 @@ func TestWorktreePorts(t *testing.T) {
 		w.gone(name + "-setup")
 
 		tree := filepath.Join(w.dir+".worktrees", name)
-		if out, err := os.ReadFile(filepath.Join(home, "port.txt")); err != nil || "port="+strings.TrimSpace(string(out)) != port {
-			t.Errorf("the setup had port %q, %v; want %s", out, err, port)
+		if out, readErr := os.ReadFile(filepath.Join(home, "port.txt")); readErr != nil || "port="+strings.TrimSpace(string(out)) != port {
+			t.Errorf("the setup had port %q, %v; want %s", out, readErr, port)
 		}
 
 		w.line("echo port=$((CICORIA_PORT))")
@@ -2523,13 +2523,13 @@ func TestWorktreePorts(t *testing.T) {
 	closeIt("first")
 	w.see("removed the worktree")
 
-	if out, err := os.ReadFile(filepath.Join(home, "torn.txt")); err != nil || strings.TrimSpace(string(out)) != tree {
-		t.Errorf("the teardown ran in %q, %v; want %s", out, err, tree)
+	if out, readErr := os.ReadFile(filepath.Join(home, "torn.txt")); readErr != nil || strings.TrimSpace(string(out)) != tree {
+		t.Errorf("the teardown ran in %q, %v; want %s", out, readErr, tree)
 	}
 
 	// The ports of a closed session are free again. A teardown that fails
 	// keeps the worktree.
-	if err := os.WriteFile(filepath.Join(home, "fail"), nil, 0o644); err != nil {
+	if err = os.WriteFile(filepath.Join(home, "fail"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2540,17 +2540,17 @@ func TestWorktreePorts(t *testing.T) {
 	w.typeText("n")
 	w.see("worktree kept at", "its teardown failed: exit status 4: containers still up")
 
-	if _, err := os.Stat(tree); err != nil {
+	if _, err = os.Stat(tree); err != nil {
 		t.Error(err)
 	}
 
 	// A setup that failed stays as a shell in the worktree, which does not
 	// keep the worktree once its session closes: the shell goes with it.
-	if err := os.Remove(filepath.Join(home, "fail")); err != nil {
+	if err = os.Remove(filepath.Join(home, "fail")); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(home, "setupfail"), nil, 0o644); err != nil {
+	if err = os.WriteFile(filepath.Join(home, "setupfail"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2870,9 +2870,9 @@ func TestWebCockpit(t *testing.T) {
 		req, _ := http.NewRequest(http.MethodPost, base+"/api/sessions/"+id+"/"+kind, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 
-		r, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
+		r, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatal(doErr)
 		}
 
 		_ = r.Body.Close()
@@ -2953,7 +2953,7 @@ func TestWebCockpit(t *testing.T) {
 	w.typeText("x")
 	w.see("stopped the web cockpit")
 
-	if r, err := http.Get(base + "/"); err == nil {
+	if r, getErr := http.Get(base + "/"); getErr == nil {
 		_ = r.Body.Close()
 		t.Errorf("the cockpit still answers: %s", r.Status)
 	}

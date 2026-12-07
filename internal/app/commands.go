@@ -389,7 +389,7 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 			return nil
 		}
 		// The session starts without a file that could not be copied.
-		if err := copyIncluded(src, made); err != nil {
+		if err = copyIncluded(src, made); err != nil {
 			problem = err.Error()
 		}
 
@@ -569,7 +569,7 @@ func (m *Model) sharing(dir string) *session.Session {
 			continue
 		}
 
-		if r, ok := git.Root(s.Dir); ok && r == root {
+		if r, isRepo := git.Root(s.Dir); isRepo && r == root {
 			return s
 		}
 	}
@@ -620,17 +620,17 @@ func addWorktree(base, name, dir string) (top, in string, err error) {
 	}
 
 	top = worktreeOf(base, main, name)
-	if _, err := os.Stat(top); err == nil {
+	if _, err = os.Stat(top); err == nil {
 		return "", "", fmt.Errorf("a worktree named %s already exists", slug(name))
 	}
 
-	if err := git.AddWorktree(dir, top); err != nil {
+	if err = git.AddWorktree(dir, top); err != nil {
 		return "", "", err
 	}
 	// A directory git does not know of is not in the worktree.
 	in = top
-	if rel, err := filepath.Rel(root, dir); err == nil {
-		if st, err := os.Stat(filepath.Join(top, rel)); err == nil && st.IsDir() {
+	if rel, relErr := filepath.Rel(root, dir); relErr == nil {
+		if st, statErr := os.Stat(filepath.Join(top, rel)); statErr == nil && st.IsDir() {
 			in = filepath.Join(top, rel)
 		}
 	}
@@ -655,7 +655,7 @@ func copyIncluded(dir, top string) error {
 
 	var first error
 	for _, f := range files {
-		if err := copyFile(filepath.Join(root, f), filepath.Join(top, f)); err != nil && first == nil {
+		if err = copyFile(filepath.Join(root, f), filepath.Join(top, f)); err != nil && first == nil {
 			first = fmt.Errorf("could not copy %s into the worktree: %w", f, err)
 		}
 	}
@@ -672,14 +672,14 @@ func copyFile(src, dst string) error {
 	}
 
 	//nolint:gosec // a directory of the worktree, as git makes them
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err = os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
 
 	if st.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(src)
-		if err != nil {
-			return err
+		target, linkErr := os.Readlink(src)
+		if linkErr != nil {
+			return linkErr
 		}
 
 		return os.Symlink(target, dst)
@@ -701,7 +701,7 @@ func copyFile(src, dst string) error {
 		return err
 	}
 
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err = io.Copy(out, in); err != nil {
 		_ = out.Close()
 		return err
 	}
@@ -759,8 +759,8 @@ func (m *Model) offerRemoveWorktree(w worktreeMsg) {
 			cfg := m.cfg
 
 			return func() tea.Msg {
-				if w := checkWorktree(path); w.kept != "" {
-					return w
+				if found := checkWorktree(path); found.kept != "" {
+					return found
 				}
 
 				if kept := teardown(cfg, path); kept != "" {
@@ -1033,9 +1033,9 @@ func (m *Model) askRename() tea.Cmd {
 	p := &prompt{input: ui.Input{Prompt: "rename session: "}}
 	p.input.Set(s.Name)
 	p.done = func(name string) tea.Cmd {
-		if s, _ := m.byID(id); s != nil && name != "" {
-			s.Name = name
-			m.record(s, session.Event{K: session.KindRename, V: name, Src: session.FromTUI})
+		if cur, _ := m.byID(id); cur != nil && name != "" {
+			cur.Name = name
+			m.record(cur, session.Event{K: session.KindRename, V: name, Src: session.FromTUI})
 			m.save()
 		}
 
@@ -1073,7 +1073,7 @@ func (m *Model) askClose() tea.Cmd {
 	id := s.ID
 
 	closeIt := func() tea.Cmd {
-		if s, i := m.byID(id); s != nil {
+		if cur, i := m.byID(id); cur != nil {
 			return m.closeSession(i)
 		}
 

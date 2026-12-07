@@ -400,12 +400,12 @@ func TestFileIntent(t *testing.T) {
 		t.Errorf("written in the second turn: %q", text)
 	}
 	// Written after every turn ended: the last turn that named it.
-	if text := strings.Join(m.fileIntent(id, "api.go", start.Add(time.Hour)), ""); !strings.Contains(text, "your prompt “fix it”") {
-		t.Errorf("written between turns: %q", text)
+	if intent := strings.Join(m.fileIntent(id, "api.go", start.Add(time.Hour)), ""); !strings.Contains(intent, "your prompt “fix it”") {
+		t.Errorf("written between turns: %q", intent)
 	}
 
-	if lines := m.fileIntent(id, "other.go", time.Time{}); lines != nil {
-		t.Errorf("a file no turn changed has intent %q", lines)
+	if none := m.fileIntent(id, "other.go", time.Time{}); none != nil {
+		t.Errorf("a file no turn changed has intent %q", none)
 	}
 }
 

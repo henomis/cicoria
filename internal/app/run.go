@@ -154,12 +154,12 @@ func (m *Model) askRun() tea.Cmd {
 		hist:     -1,
 	}
 	p.done = func(line string) tea.Cmd {
-		s, _ := m.byID(id)
-		if line == "" || s == nil {
+		cur, _ := m.byID(id)
+		if line == "" || cur == nil {
 			return nil
 		}
 
-		return m.startRun(s, line)
+		return m.startRun(cur, line)
 	}
 	m.prompt = p
 

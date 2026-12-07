@@ -303,8 +303,8 @@ func TestFiles(t *testing.T) {
 	ignored := func(open ...string) []string {
 		t.Helper()
 
-		got, more := Ignored(dir, open)
-		if more {
+		got, capped := Ignored(dir, open)
+		if capped {
 			t.Errorf("ignored %v: more", open)
 		}
 
@@ -351,7 +351,7 @@ func TestFiles(t *testing.T) {
 	}
 	// A link to a directory is listed as a file, as git does, and is not
 	// followed even when asked to open it.
-	if err := os.Symlink(filepath.Join(plain, "d"), filepath.Join(plain, "link")); err != nil {
+	if err = os.Symlink(filepath.Join(plain, "d"), filepath.Join(plain, "link")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -360,15 +360,15 @@ func TestFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := []string{"a.txt", "d/", "link", "z/"}; !slices.Equal(files, want) {
-		t.Errorf("files with a link = %v, want %v", files, want)
+	if wantFiles := []string{"a.txt", "d/", "link", "z/"}; !slices.Equal(files, wantFiles) {
+		t.Errorf("files with a link = %v, want %v", files, wantFiles)
 	}
 
 	if got, _ := Ignored(plain, nil); got != nil {
 		t.Errorf("ignored outside a repository = %v", got)
 	}
 
-	if _, _, err := Files(filepath.Join(plain, "a.txt"), nil); err == nil {
+	if _, _, err = Files(filepath.Join(plain, "a.txt"), nil); err == nil {
 		t.Error("files of a regular file: no error")
 	}
 
@@ -572,8 +572,8 @@ func TestIncluded(t *testing.T) {
 	// Naming files that are not there gives none.
 	writeFile(t, dir, IncludeFile, "missing.txt\n")
 
-	if got, err := Included(dir); err != nil || got != nil {
-		t.Errorf("with nothing to include = %v, %v", got, err)
+	if included, incErr := Included(dir); incErr != nil || included != nil {
+		t.Errorf("with nothing to include = %v, %v", included, incErr)
 	}
 }
 
@@ -620,7 +620,7 @@ func TestWorktreeUndeletable(t *testing.T) {
 		t.Fatalf("removing = %v", err)
 	}
 
-	if _, err := os.Stat(path); err != nil {
+	if _, err = os.Stat(path); err != nil {
 		t.Error("nothing is left behind")
 	}
 }
@@ -702,11 +702,11 @@ func TestLogAndCommits(t *testing.T) {
 		t.Errorf("changes of the root commit: %+v", changes)
 	}
 
-	if diff, err := CommitDiff(dir, base, "gone.txt"); err != nil || !strings.Contains(diff, "+bye") {
-		t.Errorf("diff in the root commit: %v\n%s", err, diff)
+	if gone, diffErr := CommitDiff(dir, base, "gone.txt"); diffErr != nil || !strings.Contains(gone, "+bye") {
+		t.Errorf("diff in the root commit: %v\n%s", diffErr, gone)
 	}
 
-	if log, err := Log(dir, "HEAD"); err != nil || len(log) != 0 {
-		t.Errorf("nothing since HEAD: %v %+v", err, log)
+	if commits, logErr := Log(dir, "HEAD"); logErr != nil || len(commits) != 0 {
+		t.Errorf("nothing since HEAD: %v %+v", logErr, commits)
 	}
 }

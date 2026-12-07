@@ -51,7 +51,7 @@ func TestLedgerRoundTrip(t *testing.T) {
 	l.Status("a", "working", false, t0.Add(time.Second))
 	l.Record(Event{T: t0.Add(2 * time.Second), S: "a", K: KindTurnEnd, Files: []string{"x.go"}})
 
-	if err := l.Close(); err != nil {
+	if err = l.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,8 +77,8 @@ func TestLedgerRoundTrip(t *testing.T) {
 		t.Errorf("turn end = %+v", got[2])
 	}
 	// From a time on, the earlier ones are left out.
-	if got, _ := LoadEvents(path, t0.Add(time.Second), 0); len(got) != 2 {
-		t.Errorf("since: %d events, want 2", len(got))
+	if later, _ := LoadEvents(path, t0.Add(time.Second), 0); len(later) != 2 {
+		t.Errorf("since: %d events, want 2", len(later))
 	}
 }
 

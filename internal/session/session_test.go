@@ -446,8 +446,8 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("Answer =\n%s\nwant\n%s", got, want)
 	}
 
-	if got := Answer("api", Message{Text: "q"}, "a"); got != "I asked the session \"api\":\n> q\n\nIt answered:\n> a" {
-		t.Errorf("without a follow-up: %q", got)
+	if answer := Answer("api", Message{Text: "q"}, "a"); answer != "I asked the session \"api\":\n> q\n\nIt answered:\n> a" {
+		t.Errorf("without a follow-up: %q", answer)
 	}
 }
 
@@ -514,27 +514,27 @@ func TestSettle(t *testing.T) {
 
 func TestUnread(t *testing.T) {
 	s := New("a", "api", t.TempDir(), agent.NewClaude(nil))
-	t0 := time.Now()
+	begin := time.Now()
 
 	if s.Unread("a.go") || s.UnreadCount() != 0 {
 		t.Error("a file the agent did not change is unread")
 	}
 
-	s.Touched["a.go"] = t0
+	s.Touched["a.go"] = begin
 	if !s.Unread("a.go") || s.UnreadCount() != 1 {
 		t.Error("a changed file is not unread")
 	}
 
-	s.MarkRead("a.go", t0.Add(time.Second))
+	s.MarkRead("a.go", begin.Add(time.Second))
 
 	if s.Unread("a.go") || s.UnreadCount() != 0 {
 		t.Error("an opened file is still unread")
 	}
 
-	s.Touched["a.go"] = t0.Add(2 * time.Second)
+	s.Touched["a.go"] = begin.Add(2 * time.Second)
 	if !s.Unread("a.go") {
 		t.Error("a file changed again is not unread")
 	}
 	// A session restored from disk has no read marks yet.
-	(&Session{}).MarkRead("b.go", t0)
+	(&Session{}).MarkRead("b.go", begin)
 }

@@ -319,7 +319,7 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 
 	cut := maxBytes > 0 && info.Size() > maxBytes
 	if cut {
-		if _, err := f.Seek(info.Size()-maxBytes, io.SeekStart); err != nil {
+		if _, err = f.Seek(info.Size()-maxBytes, io.SeekStart); err != nil {
 			return nil, err
 		}
 	}
@@ -329,7 +329,7 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 	r := bufio.NewReader(f)
 	for first := true; ; first = false {
 		// A line is read whole, however long the text it keeps.
-		line, err := r.ReadBytes('\n')
+		line, readErr := r.ReadBytes('\n')
 		// Read from the middle of the file, the first line is a part of one.
 		if !first || !cut {
 			var e Event
@@ -338,12 +338,12 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 			}
 		}
 
-		if errors.Is(err, io.EOF) {
+		if errors.Is(readErr, io.EOF) {
 			break
 		}
 
-		if err != nil {
-			return nil, err
+		if readErr != nil {
+			return nil, readErr
 		}
 	}
 
@@ -369,8 +369,8 @@ func CompactLedger(path string, since time.Time, maxBytes int64) error {
 	size := int64(0)
 
 	for i := len(events) - 1; i >= 0; i-- {
-		line, err := json.Marshal(events[i])
-		if err != nil {
+		line, marshalErr := json.Marshal(events[i])
+		if marshalErr != nil {
 			continue
 		}
 
@@ -391,7 +391,7 @@ func CompactLedger(path string, since time.Time, maxBytes int64) error {
 	}
 
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
+	if err = os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
 		return err
 	}
 

@@ -308,7 +308,7 @@ func TestCloseLetsCommandEnd(t *testing.T) {
 		t.Errorf("Close took %v: the command was not left to end by itself", took)
 	}
 
-	if _, err := os.Stat(left); err != nil {
+	if _, err = os.Stat(left); err != nil {
 		t.Errorf("the command was stopped before it could end: %v", err)
 	}
 }

@@ -88,7 +88,7 @@ func (m *Model) askWorktrees() tea.Cmd {
 		for _, path := range paths {
 			w := oldWorktree{path: path}
 			for _, s := range sessions {
-				if rel, err := filepath.Rel(path, s.dir); err == nil && filepath.IsLocal(rel) {
+				if rel, relErr := filepath.Rel(path, s.dir); relErr == nil && filepath.IsLocal(rel) {
 					w.user, w.userID = s.name, s.id
 					break
 				}

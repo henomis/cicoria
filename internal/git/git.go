@@ -256,12 +256,12 @@ func Status(dir, base string) ([]Change, error) {
 			against = []string{"--cached"}
 		}
 	} else {
-		out, err := run(dir, append([]string{"diff", "--name-status", "-z"}, against...)...)
-		if err != nil {
-			return nil, err
+		diffOut, diffErr := run(dir, append([]string{"diff", "--name-status", "-z"}, against...)...)
+		if diffErr != nil {
+			return nil, diffErr
 		}
 
-		changes = append(parseNameStatus(out), slices.DeleteFunc(changes, func(c Change) bool { return !c.Untracked() })...)
+		changes = append(parseNameStatus(diffOut), slices.DeleteFunc(changes, func(c Change) bool { return !c.Untracked() })...)
 	}
 
 	count(dir, root, changes, against)
@@ -411,9 +411,9 @@ func Diff(dir string, c Change, base string) (string, error) {
 // one of open. more says the list stopped at maxWalk.
 func Files(dir string, open []string) (files []string, more bool, err error) {
 	if _, ok := Root(dir); ok {
-		out, err := run(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-		if err != nil {
-			return nil, false, err
+		out, runErr := run(dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+		if runErr != nil {
+			return nil, false, runErr
 		}
 
 		for f := range strings.SplitSeq(string(out), "\x00") {
@@ -435,9 +435,9 @@ func Files(dir string, open []string) (files []string, more bool, err error) {
 			rel := queue[0]
 			queue = queue[1:]
 
-			entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(rel)))
-			if err != nil && rel == "" {
-				return nil, false, err
+			entries, readErr := os.ReadDir(filepath.Join(dir, filepath.FromSlash(rel)))
+			if readErr != nil && rel == "" {
+				return nil, false, readErr
 			}
 
 			for _, e := range entries {

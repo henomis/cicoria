@@ -241,7 +241,7 @@ func writtenSince(dir string, since time.Time) map[string]time.Time {
 			continue
 		}
 
-		if fi, err := os.Stat(filepath.Join(dir, c.Path)); err == nil && !fi.IsDir() && fi.ModTime().After(since) {
+		if fi, statErr := os.Stat(filepath.Join(dir, c.Path)); statErr == nil && !fi.IsDir() && fi.ModTime().After(since) {
 			out[c.Path] = fi.ModTime()
 		}
 	}
