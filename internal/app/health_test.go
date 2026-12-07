@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestHealthRules(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 11, 24, h, m, 0, 0, time.Local) }
 	now := at(15, 0)
 	working := func(from time.Time, ids ...string) []session.Event {
-		var out []session.Event
+		out := make([]session.Event, 0, len(ids))
 		for _, id := range ids {
 			out = append(out, session.Event{T: from, S: id, K: session.KindStatus, V: "working"})
 		}
@@ -175,7 +176,10 @@ func TestHealthSum(t *testing.T) {
 		t.Errorf("stretches: longest %s, active %s, most in a day %s, %d break(s)", h.longest, h.active, h.dayPeak, h.breaks)
 	}
 	// Over two days, the busier one is the most in one day.
-	events = append(events, session.Event{T: at(10, 0).AddDate(0, 0, 1), S: "a", K: session.KindPromptTyped}, session.Event{T: at(10, 10).AddDate(0, 0, 1), S: "a", K: session.KindPromptTyped})
+	events = slices.Concat(events, []session.Event{
+		{T: at(10, 0).AddDate(0, 0, 1), S: "a", K: session.KindPromptTyped},
+		{T: at(10, 10).AddDate(0, 0, 1), S: "a", K: session.KindPromptTyped},
+	})
 
 	h = healthSum(events, statsFrom(1, at(21, 0).AddDate(0, 0, 1)), at(21, 0).AddDate(0, 0, 1), 7, live{})
 	if h.active != 17*time.Minute || h.dayPeak != 10*time.Minute {
@@ -559,7 +563,7 @@ func TestEventsSince(t *testing.T) {
 	}
 	// One of them closed at 9:30 while working, before the day the rules
 	// look at, no longer counts the next day.
-	closed := append(working, session.Event{T: at(9).Add(30 * time.Minute), S: "d", K: session.KindSessionClose})
+	closed := slices.Concat(working, []session.Event{{T: at(9).Add(30 * time.Minute), S: "d", K: session.KindSessionClose}})
 	if rules := healthRules(closed, live{}, at(10).Add(24*time.Hour+30*time.Minute)); rules[2].lvl == levelHigh {
 		t.Errorf("3 agents working and one closed: %+v", rules[2])
 	}

@@ -110,7 +110,7 @@ func hourWidth(indent, w int) int {
 
 // graphWhen draws the turns by day of the week and hour as a punchcard.
 func graphWhen(sum summary, w int) []string {
-	out := []string{section("when", w)}
+	out := append(make([]string, 0, 2+len(sum.grid)), section("when", w))
 	wide := hourWidth(6, w)
 
 	most := 0
@@ -312,8 +312,8 @@ func graphLengths(sum summary, w int) []string {
 		title += " · median " + span(quantile(sum.lengths, 0.5))
 	}
 
-	out := []string{section(title, w)}
 	counts := histogram(sum.lengths)
+	out := append(make([]string, 0, 1+len(counts)), section(title, w))
 
 	most := slices.Max(counts)
 	for k, n := range counts {
@@ -415,7 +415,7 @@ func graphAgents(sum summary, w int) []string {
 
 	cell := func(b, v string) string { return ui.Fit(b+" "+ui.Dim.Render(v), bw+8) + "  " }
 	head := "  " + ui.Fit("", nameW) + " " + cell("turns", "") + cell("median turn", "") + cell("asked you", "") + cell("interrupted", "")
-	out := []string{ui.Dim.Render(ansi.Strip(head))}
+	out := append(make([]string, 0, 1+len(sum.agents)), ui.Dim.Render(ansi.Strip(head)))
 
 	for _, a := range sum.agents {
 		med := quantile(a.lengths, 0.5)
@@ -456,7 +456,7 @@ func graphFiles(sum summary, w int) []string {
 
 	pathW = min(pathW, max(w/2, 10))
 
-	var out []string
+	out := make([]string, 0, len(sum.files))
 	for _, f := range sum.files {
 		out = append(out, ui.Fit("  "+ui.Fit(f.path, pathW)+" "+ui.Accent.Render(bar(f.n, most, w-pathW-10))+" "+ui.Dim.Render(fmt.Sprint(f.n)), w))
 	}

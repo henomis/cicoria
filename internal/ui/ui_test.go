@@ -70,7 +70,7 @@ func TestBoxSize(t *testing.T) {
 }
 
 func paths(rows []Row) []string {
-	var out []string
+	out := make([]string, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, r.Path)
 	}
@@ -522,7 +522,7 @@ func TestPagerWrap(t *testing.T) {
 	p.Wrap = true
 	rows = p.View(w, h)
 
-	var text []string
+	text := make([]string, 0, 3)
 
 	for _, r := range rows[1:4] {
 		if ansi.StringWidth(r) != w {
@@ -667,7 +667,7 @@ func TestMarkdown(t *testing.T) {
 		"| a    | 1     |", // 19
 	}, "\n"), true)
 
-	var got []string
+	got := make([]string, 0, len(doc.Lines))
 	for _, l := range doc.Lines {
 		got = append(got, ansi.Strip(l))
 	}

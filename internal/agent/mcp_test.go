@@ -45,8 +45,13 @@ func mcpEntry(t *testing.T, config string) map[string]any {
 		t.Errorf("command = %v", e["command"])
 	}
 
-	var args []string
-	for _, a := range e["args"].([]any) {
+	raw, ok := e["args"].([]any)
+	if !ok {
+		t.Fatalf("args = %v", e["args"])
+	}
+
+	args := make([]string, 0, len(raw))
+	for _, a := range raw {
 		args = append(args, a.(string))
 	}
 

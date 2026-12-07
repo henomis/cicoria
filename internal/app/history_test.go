@@ -317,7 +317,7 @@ func linesOf(t *testing.T, m *Model, events func(at func(int) time.Time) []sessi
 }
 
 func texts(lines []entry) string {
-	var b []string
+	b := make([]string, 0, len(lines))
 	for _, e := range lines {
 		b = append(b, e.text+e.outcome)
 	}
@@ -672,7 +672,7 @@ func TestConversationsFromHistory(t *testing.T) {
 	}
 	m.conversationsFromHistory(saved)
 
-	var got []string
+	got := make([]string, 0, len(saved))
 	for _, s := range saved {
 		got = append(got, s.Conversation)
 	}

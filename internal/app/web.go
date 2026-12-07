@@ -345,7 +345,7 @@ func (m *Model) renderWeb(maxW, maxH int) []string {
 
 	lines = append(lines, " "+ui.Accent.Render(url), "")
 
-	var rows []string
+	rows := make([]string, 0, len(m.sessions))
 
 	for _, s := range m.sessions {
 		check := "[ ]"
@@ -382,7 +382,7 @@ func (m *Model) renderWeb(maxW, maxH int) []string {
 	if qrW > 0 && qrW+2 <= maxW && len(m.webQR)+len(lines)+3 <= maxH {
 		pad := strings.Repeat(" ", max((max(width, qrW)-qrW)/2, 0))
 
-		var code []string
+		code := make([]string, 0, len(m.webQR))
 		for _, row := range m.webQR {
 			code = append(code, pad+row)
 		}

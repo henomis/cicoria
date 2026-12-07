@@ -67,7 +67,7 @@ command = ["aider"]
 		t.Errorf("cfg = %+v", cfg)
 	}
 
-	var names []string
+	names := make([]string, 0, len(cfg.Adapters()))
 	for _, a := range cfg.Adapters() {
 		names = append(names, a.Name())
 	}

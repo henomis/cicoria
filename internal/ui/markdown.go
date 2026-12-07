@@ -254,7 +254,7 @@ func (r *markdown) raw(seg text.Segment) {
 
 // code renders a block of code, coloured when its language is known.
 func (r *markdown) code(n ast.Node, language string) {
-	var source []string
+	source := make([]string, 0, n.Lines().Len())
 
 	for i := range n.Lines().Len() {
 		seg := n.Lines().At(i)

@@ -636,7 +636,7 @@ func (m *Model) renderColumns(cols [columns][]boardEntry, height int) []string {
 	width := m.width / columns
 	fits := max((height-2)/cardFrame, 1)
 
-	var out [][]string
+	out := make([][]string, 0, len(cols))
 
 	for c, col := range cols {
 		w := width

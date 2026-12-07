@@ -792,7 +792,7 @@ func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
 	m.play(ui.Bloom, "cicoria", nil)
 
-	var cmds []tea.Cmd
+	cmds := make([]tea.Cmd, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		cmds = append(cmds, m.start(s))
 	}
