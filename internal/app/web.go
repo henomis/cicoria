@@ -37,8 +37,9 @@ import (
 // webMsg carries what a page of the web cockpit asks, and the server it
 // came through.
 type webMsg struct {
-	srv *web.Server
 	web.Action
+
+	srv *web.Server
 }
 
 // waitWeb blocks until a page of the web cockpit asks for something.
@@ -46,7 +47,7 @@ func waitWeb(srv *web.Server) tea.Cmd {
 	return func() tea.Msg {
 		select {
 		case a := <-srv.Actions():
-			return webMsg{srv, a}
+			return webMsg{a, srv}
 		case <-srv.Done():
 			return nil
 		}

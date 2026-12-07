@@ -211,7 +211,7 @@ func (s *Server) read(conn net.Conn) {
 	select {
 	case r := <-ev.reply:
 		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
-		_ = json.NewEncoder(conn).Encode(r)
+		_ = json.NewEncoder(conn).Encode(r) //nolint:errchkjson // the caller may be gone
 	case <-timer.C:
 	case <-s.closed:
 	}

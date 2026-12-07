@@ -97,7 +97,7 @@ func mcpServer(o LaunchOpts) (string, []string, bool) {
 func mcpJSON(command string, args []string, extra map[string]any) string {
 	server := map[string]any{"command": command, "args": args}
 	maps.Copy(server, extra)
-	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{mcpName: server}})
+	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{mcpName: server}}) //nolint:errchkjson // strings only
 
 	return string(b)
 }

@@ -78,7 +78,7 @@ func copilotHooks() []byte {
 		hooks[name] = []hook{{Type: "command", Bash: `"$` + ipc.EnvSelf + `" hook ` + name, Timeout: 5}}
 	}
 
-	b, _ := json.Marshal(map[string]any{"version": 1, "hooks": hooks})
+	b, _ := json.Marshal(map[string]any{"version": 1, "hooks": hooks}) //nolint:errchkjson // plain values only
 
 	return b
 }

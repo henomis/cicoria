@@ -77,7 +77,7 @@ func codexHooks() []string {
 // codexMCP returns the configuration value that gives Codex CLI cicoria's
 // MCP server. A JSON string is a TOML string too.
 func codexMCP(command string, args []string) string {
-	quote := func(v string) string { b, _ := json.Marshal(v); return string(b) }
+	quote := func(v string) string { b, _ := json.Marshal(v); return string(b) } //nolint:errchkjson // a string
 
 	quoted := make([]string, len(args))
 	for i, a := range args {
