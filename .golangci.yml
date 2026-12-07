@@ -125,6 +125,11 @@ linters:
           - mnd
       - path: (.+)_test\.go
         text: 'dot-imports: '
+      # The numbers of the TUI are layout: widths, margins and columns that
+      # read best where they are drawn.
+      - path: internal/(app|ui)/
+        linters:
+          - mnd
 
 formatters:
   enable: [gofumpt, goimports]

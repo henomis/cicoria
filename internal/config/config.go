@@ -134,6 +134,14 @@ type AgentConfig struct {
 	Command []string `toml:"command"`
 }
 
+// Defaults of the numbers in the settings.
+const (
+	defaultPortBase        = 20000
+	defaultPortsPerSession = 10
+	defaultKeepDays        = 30
+	defaultWarnAgents      = 4
+)
+
 // Default returns the settings used when there is no config file.
 func Default() Config {
 	return Config{
@@ -149,10 +157,10 @@ func Default() Config {
 		AgentMessages:   true,
 		Usage:           true,
 		WebAddress:      "0.0.0.0:0",
-		PortBase:        20000,
-		PortsPerSession: 10,
-		Timeline:        TimelineConfig{Text: "preview", KeepDays: 30},
-		Health:          HealthConfig{Meter: true, WarnAgents: 4},
+		PortBase:        defaultPortBase,
+		PortsPerSession: defaultPortsPerSession,
+		Timeline:        TimelineConfig{Text: "preview", KeepDays: defaultKeepDays},
+		Health:          HealthConfig{Meter: true, WarnAgents: defaultWarnAgents},
 	}
 }
 

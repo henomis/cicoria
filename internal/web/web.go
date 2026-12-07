@@ -173,6 +173,17 @@ type Server struct {
 	watching map[string]int
 }
 
+const (
+	// tokenBytes is how much randomness the token of the link has.
+	tokenBytes = 16
+	// actionBuffer is how many actions of pages wait for the app.
+	actionBuffer = 16
+	// headerTimeout is how long a page has to send the headers of a request.
+	headerTimeout = 10 * time.Second
+	// maxBody is the largest request a page may send.
+	maxBody = 1 << 20
+)
+
 // Start listens on addr and serves the cockpit until Close, behind a
 // token of its own.
 func Start(addr string) (*Server, error) {
@@ -181,11 +192,11 @@ func Start(addr string) (*Server, error) {
 		return nil, err
 	}
 
-	b := make([]byte, 16)
+	b := make([]byte, tokenBytes)
 	_, _ = rand.Read(b)
 	s := &Server{
 		token:    hex.EncodeToString(b),
-		actions:  make(chan Action, 16),
+		actions:  make(chan Action, actionBuffer),
 		done:     make(chan struct{}),
 		changed:  make(chan struct{}),
 		data:     []byte(`{"workspace":"","sessions":[]}`),
@@ -211,7 +222,7 @@ func Start(addr string) (*Server, error) {
 	mux.Handle("GET /api/sessions/{id}/diff", s.guard(s.diff))
 	mux.Handle("POST /api/sessions/{id}/{kind}", s.guard(s.act))
 
-	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: headerTimeout}
 	go func() { _ = s.srv.Serve(ln) }()
 
 	return s, nil
@@ -242,7 +253,7 @@ func outbound() net.IP {
 		}
 	}
 
-	return net.IPv4(127, 0, 0, 1)
+	return net.IPv4(127, 0, 0, 1) //nolint:mnd // the loopback address
 }
 
 // URL returns the link that opens the cockpit, token included.
@@ -477,7 +488,9 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		Text  string `json:"text"`
 		Index int    `json:"index"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+
+	decodeErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body)
+	if decodeErr != nil && !errors.Is(decodeErr, io.EOF) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

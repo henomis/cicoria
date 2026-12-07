@@ -58,6 +58,9 @@ func (c *Copilot) ReportsAnswer() bool { return false }
 // Mention implements Adapter.
 func (c *Copilot) Mention(path string) string { return "@" + path + " " }
 
+// copilotHookTimeout is how many seconds Copilot CLI waits for a hook.
+const copilotHookTimeout = 5
+
 // Copilot CLI hook events.
 const (
 	copilotSessionStart        = "sessionStart"
@@ -87,8 +90,10 @@ func copilotHooks() []byte {
 	}
 
 	hooks := map[string][]hook{}
+
 	for _, name := range copilotHookEvents {
-		hooks[name] = []hook{{Type: hookTypeCommand, Bash: `"$` + ipc.EnvSelf + `" hook ` + name, Timeout: 5}}
+		bash := `"$` + ipc.EnvSelf + `" hook ` + name
+		hooks[name] = []hook{{Type: hookTypeCommand, Bash: bash, Timeout: copilotHookTimeout}}
 	}
 
 	b, _ := json.Marshal(map[string]any{"version": 1, "hooks": hooks}) //nolint:errchkjson // plain values only

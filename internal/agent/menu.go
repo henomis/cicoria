@@ -73,6 +73,9 @@ func ReadMenu(screen string) (Menu, bool) {
 	return Menu{}, false
 }
 
+// minChoices is the fewest choices of a menu.
+const minChoices = 2
+
 // menuEndingAt reads a menu whose last choice is lines[end].
 func menuEndingAt(lines []string, end int) (Menu, bool) {
 	match := menuLine.FindStringSubmatch(lines[end])
@@ -81,7 +84,7 @@ func menuEndingAt(lines []string, end int) (Menu, bool) {
 	}
 
 	n, _ := strconv.Atoi(match[2])
-	if n < 2 {
+	if n < minChoices {
 		return Menu{}, false
 	}
 
