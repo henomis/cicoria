@@ -390,14 +390,14 @@ func healthSum(events []session.Event, from, now time.Time, days int, in live) h
 	}
 
 	for day, dayActs := range byDay {
-		_, active, _, _ := stretches(dayActs, minTime(day.AddDate(0, 0, 1), since))
+		_, dayActive, _, _ := stretches(dayActs, minTime(day.AddDate(0, 0, 1), since))
 		// shortcut: the stretch on now counts for today alone, even when
 		// it started yesterday.
 		if day.Equal(dayOf(now)) {
-			active += live
+			dayActive += live
 		}
 
-		h.dayPeak = max(h.dayPeak, active)
+		h.dayPeak = max(h.dayPeak, dayActive)
 	}
 
 	perHour := map[time.Time]int{}

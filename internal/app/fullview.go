@@ -450,17 +450,17 @@ func (m *Model) askNote() {
 
 	before := note
 	p.done = func(text string) tea.Cmd {
-		s, _ := m.byID(id)
-		if s == nil || text == "" {
+		cur, _ := m.byID(id)
+		if cur == nil || text == "" {
 			return nil
 		}
 
 		note.Text = text
 		// The notes may have changed while this one was being written.
-		if i := slices.IndexFunc(s.Notes, func(n session.Note) bool { return reflect.DeepEqual(n, before) }); old >= 0 && i >= 0 {
-			s.Notes[i] = note
+		if i := slices.IndexFunc(cur.Notes, func(n session.Note) bool { return reflect.DeepEqual(n, before) }); old >= 0 && i >= 0 {
+			cur.Notes[i] = note
 		} else {
-			s.Notes = append(s.Notes, note)
+			cur.Notes = append(cur.Notes, note)
 		}
 
 		m.view.pager.Unselect()

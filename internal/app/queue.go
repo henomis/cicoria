@@ -43,19 +43,19 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 	id := s.ID
 	p := &prompt{input: ui.Input{Prompt: fmt.Sprintf("queue for %s: ", s.Name)}}
 	p.done = func(text string) tea.Cmd {
-		s, _ := m.byID(id)
-		if s == nil || text == "" {
+		cur, _ := m.byID(id)
+		if cur == nil || text == "" {
 			return nil
 		}
 
-		cmd := m.enqueue(s, session.Message{Text: text})
+		cmd := m.enqueue(cur, session.Message{Text: text})
 		// Over the full-screen view the queue is not on screen. A message
 		// goes out only once the queue before it has.
 		if m.mode == modeView {
-			if len(s.Queue) == 0 {
-				m.say("sent to " + s.Name)
+			if len(cur.Queue) == 0 {
+				m.say("sent to " + cur.Name)
 			} else {
-				m.say("queued for " + s.Name)
+				m.say("queued for " + cur.Name)
 			}
 		}
 
@@ -145,12 +145,12 @@ func (m *Model) askMessage(a ask) tea.Cmd {
 	}
 	// send queues the message, unless its session was closed in the meantime.
 	send := func(msg session.Message) tea.Cmd {
-		to, _ := m.byID(a.to)
-		if to == nil {
+		dest, _ := m.byID(a.to)
+		if dest == nil {
 			return nil
 		}
 
-		return m.enqueue(to, msg)
+		return m.enqueue(dest, msg)
 	}
 
 	verb := "queue for"
@@ -348,8 +348,8 @@ func (m *Model) askEdit(s *session.Session, i int) {
 	p.input.Set(old)
 	p.done = func(text string) tea.Cmd {
 		// The queue may have moved on while the message was being edited.
-		if s, _ := m.byID(id); s != nil && text != "" && i < len(s.Queue) && s.Queue[i].Text == old {
-			s.Queue[i].Text = text
+		if cur, _ := m.byID(id); cur != nil && text != "" && i < len(cur.Queue) && cur.Queue[i].Text == old {
+			cur.Queue[i].Text = text
 
 			m.save()
 		}

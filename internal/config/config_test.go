@@ -140,7 +140,7 @@ func TestLoadChanges(t *testing.T) {
 		t.Errorf("changes = %q, %v", cfg.Changes, err)
 	}
 
-	if _, err := Load(write(t, `changes = "all"`)); err == nil {
+	if _, err = Load(write(t, `changes = "all"`)); err == nil {
 		t.Error("an unknown kind of changes was accepted")
 	}
 }
@@ -152,7 +152,7 @@ func TestLoadWebAddress(t *testing.T) {
 	}
 
 	for _, bad := range []string{"7777", "localhost", "0.0.0.0:http", "0.0.0.0:70000"} {
-		if _, err := Load(write(t, `web_address = "`+bad+`"`)); err == nil {
+		if _, err = Load(write(t, `web_address = "`+bad+`"`)); err == nil {
 			t.Errorf("web_address %q was accepted", bad)
 		}
 	}
@@ -215,11 +215,11 @@ func TestLoadWorktreeDir(t *testing.T) {
 		t.Errorf("worktree_dir = %q, %v; want %q", cfg.WorktreeDir, err, want)
 	}
 
-	if cfg, err := Load(write(t, "")); err != nil || cfg.WorktreeDir != "" {
-		t.Errorf("worktree_dir by default = %q, %v", cfg.WorktreeDir, err)
+	if empty, loadErr := Load(write(t, "")); loadErr != nil || empty.WorktreeDir != "" {
+		t.Errorf("worktree_dir by default = %q, %v", empty.WorktreeDir, loadErr)
 	}
 
-	if _, err := Load(write(t, `worktree_dir = "worktrees"`)); err == nil {
+	if _, err = Load(write(t, `worktree_dir = "worktrees"`)); err == nil {
 		t.Error("a relative worktree_dir was accepted")
 	}
 }

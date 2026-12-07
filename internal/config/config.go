@@ -157,9 +157,9 @@ func Path() string {
 	// It used to be looked for where the system keeps settings, which on
 	// macOS is another place: a file left there is still read.
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		if dir, err := os.UserConfigDir(); err == nil {
-			old := filepath.Join(dir, "cicoria", "config.toml")
-			if _, err := os.Stat(old); err == nil {
+		if userDir, dirErr := os.UserConfigDir(); dirErr == nil {
+			old := filepath.Join(userDir, "cicoria", "config.toml")
+			if _, err = os.Stat(old); err == nil {
 				return old
 			}
 		}
@@ -192,9 +192,12 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
 	}
 
-	if _, port, err := net.SplitHostPort(cfg.WebAddress); err != nil {
+	_, port, err := net.SplitHostPort(cfg.WebAddress)
+	if err != nil {
 		return cfg, fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q", path, cfg.WebAddress, "0.0.0.0:7777")
-	} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+	}
+
+	if n, nErr := strconv.Atoi(port); nErr != nil || n < 0 || n > 65535 {
 		return cfg, fmt.Errorf("%s: web_address is %q: the port is a number up to 65535", path, cfg.WebAddress)
 	}
 

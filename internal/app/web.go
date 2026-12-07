@@ -83,7 +83,7 @@ func (m *Model) startWeb() tea.Cmd {
 	}
 
 	m.web, m.webQR = srv, nil
-	if qr, err := ui.QR(srv.URL()); err == nil {
+	if qr, qrErr := ui.QR(srv.URL()); qrErr == nil {
 		m.webQR = qr
 	}
 	// The columns of the board need a look at the work of each session.

@@ -111,7 +111,7 @@ func colour(lexer chroma.Lexer, content string, dark bool) []string {
 
 	for _, tokens := range chroma.SplitTokensIntoLines(it.Tokens()) {
 		var b strings.Builder
-		if err := formatter.Format(&b, style, chroma.Literator(tokens...)); err != nil {
+		if err = formatter.Format(&b, style, chroma.Literator(tokens...)); err != nil {
 			return nil
 		}
 

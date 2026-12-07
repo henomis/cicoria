@@ -102,7 +102,7 @@ func LoadState(path string) (State, error) {
 		return st, err
 	}
 
-	if err := json.Unmarshal(data, &st); err != nil {
+	if err = json.Unmarshal(data, &st); err != nil {
 		return State{}, fmt.Errorf("%s: %w", path, err)
 	}
 
@@ -121,7 +121,7 @@ func SaveState(path string, st State) error {
 	}
 
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err = os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 
@@ -169,7 +169,7 @@ func Lock(dir string) (release func()) {
 		return func() {}
 	}
 
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		return func() {}
 	}
