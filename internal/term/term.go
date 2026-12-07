@@ -59,6 +59,12 @@ type Terminal struct {
 	closeOnce sync.Once
 }
 
+// winsize is the size of a PTY.
+func winsize(width, height int) *pty.Winsize {
+	// No screen has 65536 cells a side.
+	return &pty.Winsize{Cols: uint16(width), Rows: uint16(height)} //nolint:gosec // see above
+}
+
 // Start launches cmd in a PTY of the given size.
 func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 	width, height = max(width, 1), max(height, 1)
@@ -69,7 +75,7 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 
 	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor")
 
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(width), Rows: uint16(height)})
+	f, err := pty.StartWithSize(cmd, winsize(width, height))
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
@@ -311,7 +317,7 @@ func (t *Terminal) Resize(width, height int) {
 	}
 
 	t.emu.Resize(width, height)
-	_ = pty.Setsize(t.pty, &pty.Winsize{Cols: uint16(width), Rows: uint16(height)})
+	_ = pty.Setsize(t.pty, winsize(width, height))
 }
 
 // SendKey sends a key press to the command. What is typed is typed at the

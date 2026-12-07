@@ -671,6 +671,7 @@ func copyFile(src, dst string) error {
 		return err
 	}
 
+	//nolint:gosec // a directory of the worktree, as git makes them
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
