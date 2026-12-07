@@ -18,7 +18,7 @@ import "testing"
 
 // TestBoardOnTinyTerminal draws the board in every size down to nothing,
 // with no session and no card.
-func TestBoardOnTinyTerminal(t *testing.T) {
+func TestBoardOnTinyTerminal(_ *testing.T) {
 	for _, width := range []int{1, 40, 99, 100, 140} {
 		for height := 1; height <= 6; height++ {
 			m := &Model{width: width, height: height}

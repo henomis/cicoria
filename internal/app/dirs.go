@@ -64,16 +64,16 @@ func resolveDir(base, text string) (string, error) {
 
 	dir := filepath.Clean(expand(base, text))
 	// Agents see the real path, so use the same one to match what they report.
-	real, err := filepath.EvalSymlinks(dir)
+	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", fmt.Errorf("%s does not exist", tilde(dir))
 	}
 
-	if st, err := os.Stat(real); err != nil || !st.IsDir() {
+	if st, err := os.Stat(resolved); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", tilde(dir))
 	}
 
-	return real, nil
+	return resolved, nil
 }
 
 // completeDir extends a partly typed directory as far as the directories

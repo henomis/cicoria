@@ -221,7 +221,7 @@ type Model struct {
 	lastKey   time.Time
 	awayFrom  time.Time
 	// activeFrom is when the user started acting in cicoria again after a
-	// pause of breakMin or more.
+	// pause of shortestBreak or more.
 	activeFrom time.Time
 	// running says the run is recorded in the history: at once, or once
 	// the user agreed to open a workspace another cicoria has open.

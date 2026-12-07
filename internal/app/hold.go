@@ -90,8 +90,8 @@ func (m *Model) endHold() tea.Cmd {
 	m.hold = nil
 	// A hold started right on coming back from an absence continues it: the
 	// user left then, not at the hold.
-	// shortcut: activeFrom moves only after breakMin, so an absence of
-	// awayAfter to breakMin before the hold is lost; record in noteKey when
+	// shortcut: activeFrom moves only after shortestBreak, so an absence of
+	// awayAfter to shortestBreak before the hold is lost; record in noteKey when
 	// the user came back if that matters.
 	if h.away.IsZero() || !h.away.Before(h.active) || h.since.Sub(h.active) >= awayAfter {
 		m.awayFrom = h.since
