@@ -49,7 +49,7 @@ type layout struct {
 	// about is the description of a session, which takes the place of files
 	// while there is one to show: one of the two is empty.
 	about rect
-	// meter is the brain fry meter, under the files; empty when hidden.
+	// meter is the load meter, under the files; empty when hidden.
 	meter rect
 	// agentBox is the agent pane with its border; agent is the terminal
 	// inside it. Without side panels there is no border and they are equal,
@@ -60,7 +60,7 @@ type layout struct {
 	otherBox, other rect
 }
 
-// meterH is the height of the brain fry meter.
+// meterH is the height of the load meter.
 const meterH = 3
 
 // splitMin is the height below which the agent pane is not split.
@@ -705,7 +705,7 @@ func (m *Model) renderHelp() []string {
 		"    enter goes to its session, +/- a shorter or longer time.",
 		"",
 		ui.Bold.Render("  Health"),
-		"    the brain fry meter under the files says how high the risk is now:",
+		"    the load meter under the files says how high the risk is now:",
 		"    low, raised or high. Each rule raises it: a long stretch without a",
 		"    15-minute pause, 4 or more agents at once, many changes of session,",
 		"    changed files you have not opened, many hours active in a day. "+p+" y",

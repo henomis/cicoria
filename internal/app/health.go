@@ -30,15 +30,14 @@ import (
 	"github.com/henomis/cicoria/internal/ui"
 )
 
-// What the brain fry meter takes as a risk.
-// shortcut: guessed from research (BCG 2026: output falls from the 4th
-// agent; breaks under 10 minutes do not restore attention; a 3-hour cap on
-// AI-assisted coding), tune them from real ledgers.
+// What the load meter and the health view count.
+// shortcut: starting guesses, sourced only where the README says so; tune
+// them from real ledgers.
 const (
 	// breakMin is the shortest pause in what the user does that is a break.
 	breakMin = 15 * time.Minute
 	// stretchRaised and stretchHigh are how long without a break raise the
-	// risk.
+	// load.
 	stretchRaised = 90 * time.Minute
 	stretchHigh   = 3 * time.Hour
 	// crowdAgents is how many agents at once are a crowd, and crowdRaised
@@ -47,18 +46,18 @@ const (
 	crowdRaised = 10 * time.Minute
 	crowdHigh   = 30 * time.Minute
 	// switchesRaised and switchesHigh are how many changes of session in
-	// the last hour raise the risk.
+	// the last hour raise the load.
 	switchesRaised = 20
 	switchesHigh   = 40
 	// unreadRaised and unreadHigh are how many files changed by agents and
-	// not opened raise the risk.
+	// not opened raise the load.
 	unreadRaised = 10
 	unreadHigh   = 30
 	// activeRaised and activeHigh are how long of acting in the last day
-	// raise the risk, pauses of breakMin or more left out.
+	// raise the load, pauses of breakMin or more left out.
 	activeRaised = 4 * time.Hour
 	activeHigh   = 6 * time.Hour
-	// meterTicks is how many ticks pass between looks at the risk, and
+	// meterTicks is how many ticks pass between looks at the load, and
 	// meterBarMin the shortest bar the meter keeps when it names a rule.
 	meterTicks  = 4
 	meterBarMin = 4
@@ -67,7 +66,7 @@ const (
 	healthTicks = 60
 )
 
-// level is how high the risk of brain fry is.
+// level is how high the load is.
 type level int
 
 const (
@@ -85,7 +84,7 @@ func (l level) render(s string) string {
 	return [...]func(...string) string{ui.Good.Render, ui.Warn.Render, ui.Bad.Render}[l](s)
 }
 
-// rule is one of the reasons the risk can rise, with where it stands now.
+// rule is one of the reasons the load can rise, with where it stands now.
 type rule struct {
 	lvl level
 	// label names it, and short is the name the meter has room for.
@@ -478,7 +477,7 @@ func (m *Model) renderHealth() []string {
 	rules, sum := m.health.rules, m.health.sum
 	wide := w >= timelineNarrow
 
-	risk := "risk now: " + levelOf(rules).String()
+	risk := "load now: " + levelOf(rules).String()
 	if r, ok := top(rules); ok {
 		risk += " (" + r.label + ")"
 	}
@@ -604,7 +603,7 @@ func meterBar(l level, w int) string {
 	return l.render(strings.Repeat("█", n)) + ui.Dim.Render(strings.Repeat("·", w-n))
 }
 
-// renderMeter draws the brain fry meter: the level and, when there is
+// renderMeter draws the load meter: the level and, when there is
 // room, the rule that set it.
 func (m *Model) renderMeter(r rect) []string {
 	text := m.meter.render(m.meter.String())
@@ -612,5 +611,5 @@ func (m *Model) renderMeter(r rect) []string {
 		text += ui.Dim.Render(" · " + t.short)
 	}
 	barW := max(r.w-4-ansi.StringWidth(text), 1)
-	return ui.Box("Brain fry", []string{meterBar(m.meter, barW) + " " + text}, r.w, r.h, false)
+	return ui.Box("Load meter", []string{meterBar(m.meter, barW) + " " + text}, r.w, r.h, false)
 }

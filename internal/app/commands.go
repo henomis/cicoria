@@ -69,7 +69,7 @@ func init() {
 		{"0", "Board: the backlog, and every session by what it needs", (*Model).openBoard, false},
 		{"e", "Timeline: what happened, and what you did", (*Model).openTimeline, false},
 		{"i", "Stats: how your work went, over days", (*Model).openStats, false},
-		{"y", "Health: what is behind the brain fry meter", (*Model).openHealth, false},
+		{"y", "Health: what is behind the load meter", (*Model).openHealth, false},
 		{"z", "Hold: pause queues, notifications and the web cockpit", (*Model).startHold, false},
 		{"v", "Web cockpit: share sessions with a phone or a browser…", (*Model).askWeb, false},
 		{"s", "Focus sessions", func(m *Model) tea.Cmd { return m.setFocus(focusSessions) }, false},

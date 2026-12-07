@@ -180,7 +180,7 @@ type Model struct {
 	timeline timeline
 	// stats is what Stats shows.
 	stats stats
-	// health is the health view, meter the level the brain fry meter
+	// health is the health view, meter the level the load meter
 	// shows, and hold the hold, while it is on.
 	health health
 	meter  level
