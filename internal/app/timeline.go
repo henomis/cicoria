@@ -489,57 +489,18 @@ func (m *Model) timelineKey(k tea.KeyPressMsg) tea.Cmd {
 	case "s":
 		m.timeline.rng = sinceAway
 	case "a":
-		// The next session that waits for you, round the list.
-		var waits []int
-
-		for k, e := range lines {
-			if e.kind == '▲' {
-				waits = append(waits, k)
-			}
-		}
-
-		if len(waits) == 0 {
+		if next, ok := nextWaiting(lines, i); ok {
+			move(next)
+		} else {
 			m.say("no session needs you")
-			return nil
 		}
-
-		next := waits[0]
-		for _, k := range waits {
-			if k > i {
-				next = k
-				break
-			}
-		}
-
-		move(next)
 	case keyEnter:
-		if i < 0 {
-			return nil
+		if i >= 0 {
+			return m.goToLine(lines[i])
 		}
-
-		s, j := m.byID(lines[i].id)
-		if s == nil {
-			m.say(lines[i].name + " is closed")
-			return nil
-		}
-
-		m.timeline.back = modeWorkspace
-		m.closeTimeline()
-
-		return m.switchTo(j)
 	case "d", keySpace, " ":
-		if i < 0 {
-			return nil
-		}
-
-		k := slices.IndexFunc(lanes, func(l lane) bool { return l.id == lines[i].id })
-		if k < 0 {
-			return nil
-		}
-
-		m.timeline.turn = m.turnAt(lanes[k], lines[i].at, now)
-		if m.timeline.turn == nil {
-			m.say("no turn of " + lanes[k].name + " to show there")
+		if i >= 0 {
+			m.showTurn(lanes, lines[i], now)
 		}
 	case "m":
 		if i >= 0 {
@@ -690,6 +651,58 @@ func (m *Model) renderTimeline() []string {
 	}
 
 	return rows
+}
+
+// nextWaiting returns the line of the next session that waits for you after
+// line i, round the list.
+func nextWaiting(lines []entry, i int) (int, bool) {
+	var waits []int
+
+	for k, e := range lines {
+		if e.kind == '▲' {
+			waits = append(waits, k)
+		}
+	}
+
+	if len(waits) == 0 {
+		return 0, false
+	}
+
+	for _, k := range waits {
+		if k > i {
+			return k, true
+		}
+	}
+
+	return waits[0], true
+}
+
+// goToLine leaves the timeline for the session of a line.
+func (m *Model) goToLine(line entry) tea.Cmd {
+	s, j := m.byID(line.id)
+	if s == nil {
+		m.say(line.name + " is closed")
+		return nil
+	}
+
+	m.timeline.back = modeWorkspace
+	m.closeTimeline()
+
+	return m.switchTo(j)
+}
+
+// showTurn shows, over the timeline, the turn of the session of a line at
+// its time.
+func (m *Model) showTurn(lanes []lane, line entry, now time.Time) {
+	k := slices.IndexFunc(lanes, func(l lane) bool { return l.id == line.id })
+	if k < 0 {
+		return
+	}
+
+	m.timeline.turn = m.turnAt(lanes[k], line.at, now)
+	if m.timeline.turn == nil {
+		m.say("no turn of " + lanes[k].name + " to show there")
+	}
 }
 
 // timelineEmpty says the log of the timeline has nothing in it.
