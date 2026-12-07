@@ -840,8 +840,11 @@ func (m *Model) timelineLegend() string {
 			state ui.State
 			label string
 		}{
-			{ui.StateWorking, "working"}, {ui.StateWaiting, waits}, {ui.StateIdle, "idle"},
-			{ui.StateDone, "done"}, {ui.StateFailed, "failed"},
+			{ui.StateWorking, "working"},
+			{ui.StateWaiting, waits},
+			{ui.StateIdle, "idle"},
+			{ui.StateDone, "done"},
+			{ui.StateFailed, "failed"},
 		} {
 			b.WriteString(" " + ui.StateMark(s.state) + ui.Dim.Render(" "+s.label))
 		}
