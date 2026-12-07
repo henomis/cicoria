@@ -406,7 +406,6 @@ func (m *Model) logKey(key string) tea.Cmd {
 }
 
 func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
-	mouse := msg.Mouse()
 	_, isWheel := msg.(tea.MouseWheelMsg)
 	_, isClick := msg.(tea.MouseClickMsg)
 	// A click ends a hold, and does nothing else; the rest of the mouse
@@ -424,35 +423,12 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		m.noteKey(time.Now())
 	}
 
-	wheel := 0
-
-	if isWheel {
-		switch mouse.Button {
-		case tea.MouseWheelUp:
-			wheel = -wheelStep
-		case tea.MouseWheelDown:
-			wheel = wheelStep
-		}
-	}
-
 	switch m.mode {
 	case modeView:
-		m.view.pager.Scroll(wheel, m.viewHeight())
-
-		switch {
-		case isWheel && mouse.Button == tea.MouseWheelRight:
-			m.view.pager.Slide(wheelSlide)
-		case isWheel && mouse.Button == tea.MouseWheelLeft:
-			m.view.pager.Slide(-wheelSlide)
-		}
-		// The text starts under the header line.
-		if isClick && mouse.Y >= 1 && mouse.Y <= m.viewHeight() {
-			m.view.pager.SetCursor(m.view.pager.LineAt(mouse.Y-1, m.viewHeight()), m.viewHeight())
-		}
-
+		m.viewMouse(msg)
 		return nil
 	case modeHelp:
-		m.helpTop = max(m.helpTop+wheel, 0)
+		m.helpTop = max(m.helpTop+wheelOf(msg), 0)
 		return nil
 	case modeBoard:
 		return m.boardMouse(msg)
@@ -470,7 +446,58 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return m.quoteMouse(q, msg, l.agent)
 	}
 
-	x, y := mouse.X, mouse.Y
+	return m.panelMouse(msg, l)
+}
+
+// wheelOf returns how many lines a mouse event scrolls, up or down.
+func wheelOf(msg tea.MouseMsg) int {
+	if _, isWheel := msg.(tea.MouseWheelMsg); isWheel {
+		switch msg.Mouse().Button {
+		case tea.MouseWheelUp:
+			return -wheelStep
+		case tea.MouseWheelDown:
+			return wheelStep
+		}
+	}
+
+	return 0
+}
+
+// viewMouse scrolls the full-screen view, or puts its cursor where the
+// mouse clicked.
+func (m *Model) viewMouse(msg tea.MouseMsg) {
+	mouse := msg.Mouse()
+	_, isWheel := msg.(tea.MouseWheelMsg)
+	_, isClick := msg.(tea.MouseClickMsg)
+
+	m.view.pager.Scroll(wheelOf(msg), m.viewHeight())
+
+	switch {
+	case isWheel && mouse.Button == tea.MouseWheelRight:
+		m.view.pager.Slide(wheelSlide)
+	case isWheel && mouse.Button == tea.MouseWheelLeft:
+		m.view.pager.Slide(-wheelSlide)
+	}
+	// The text starts under the header line.
+	if isClick && mouse.Y >= 1 && mouse.Y <= m.viewHeight() {
+		m.view.pager.SetCursor(m.view.pager.LineAt(mouse.Y-1, m.viewHeight()), m.viewHeight())
+	}
+}
+
+// rowAt returns the row of a list of n rows, drawn in a box from top, that
+// the line y of the screen is on, if it is on one.
+func rowAt(top, y, n int, box rect) (int, bool) {
+	row := top + y - box.y - 1
+	return row, row >= 0 && row < n && y > box.y && y < box.y+box.h-1
+}
+
+// panelMouse passes the mouse to the pane or the panel it is over.
+func (m *Model) panelMouse(msg tea.MouseMsg, l layout) tea.Cmd {
+	_, isWheel := msg.(tea.MouseWheelMsg)
+	_, isClick := msg.(tea.MouseClickMsg)
+	wheel := wheelOf(msg)
+
+	x, y := msg.Mouse().X, msg.Mouse().Y
 	switch {
 	case l.agent.contains(x, y):
 		if isClick {
@@ -490,8 +517,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		}
 
 	case l.sessions.contains(x, y):
-		if row := m.sessionTop + y - l.sessions.y - 1; isClick && row >= 0 && row < len(m.sessions) &&
-			y > l.sessions.y && y < l.sessions.y+l.sessions.h-1 {
+		if row, ok := rowAt(m.sessionTop, y, len(m.sessions), l.sessions); isClick && ok {
 			cmd := m.switchTo(row)
 			m.focus = focusSessions
 
@@ -508,8 +534,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			m.focus = focusFiles
 
 			tree := m.tree()
-			if row := tree.Top + y - l.files.y - 1; row >= 0 && row < len(tree.Rows()) &&
-				y > l.files.y && y < l.files.y+l.files.h-1 {
+			if row, ok := rowAt(tree.Top, y, len(tree.Rows()), l.files); ok {
 				tree.Cursor = row
 			}
 		}
@@ -517,10 +542,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		m.tree().Move(wheel)
 
 	case l.changes.contains(x, y):
-		if isClick {
+		if row, ok := rowAt(m.changeTop, y, len(m.changes), l.changes); isClick {
 			m.focus = focusChanges
-			if row := m.changeTop + y - l.changes.y - 1; row >= 0 && row < len(m.changes) &&
-				y > l.changes.y && y < l.changes.y+l.changes.h-1 {
+			if ok {
 				m.changeCursor = row
 			}
 		}
@@ -528,9 +552,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		m.changeCursor = max(min(m.changeCursor+wheel, len(m.changes)-1), 0)
 
 	case l.log.contains(x, y):
-		if isClick {
+		if row, ok := rowAt(m.logTop, y, len(m.log), l.log); isClick {
 			m.focus = focusCommits
-			if row := m.logTop + y - l.log.y - 1; row >= 0 && row < len(m.log) && y > l.log.y && y < l.log.y+l.log.h-1 {
+			if ok {
 				m.logCursor = row
 			}
 		}
@@ -538,15 +562,14 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		m.logCursor = max(min(m.logCursor+wheel, len(m.log)-1), 0)
 
 	case l.queue.contains(x, y):
-		if s := m.current(); isClick && s != nil {
-			m.focus = focusQueue
-			if row := m.queueTop(s, l.queue.h-2) + y - l.queue.y - 1; row >= 0 && row < len(s.Queue) &&
-				y > l.queue.y && y < l.queue.y+l.queue.h-1 {
-				m.queueCursor = row
-			}
-		}
-
 		if s := m.current(); s != nil {
+			if row, ok := rowAt(m.queueTop(s, l.queue.h-2), y, len(s.Queue), l.queue); isClick {
+				m.focus = focusQueue
+				if ok {
+					m.queueCursor = row
+				}
+			}
+
 			m.queueCursor = max(min(m.queueCursor+wheel, len(s.Queue)-1), 0)
 		}
 	}
