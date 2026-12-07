@@ -181,6 +181,30 @@ func (t *Terminal) Render() string {
 	return strings.Join(lines, "\n")
 }
 
+// Snapshot returns a copy of the cells on screen, as Render shows them:
+// scrolled back, the lines that left the screen come first.
+func (t *Terminal) Snapshot() []uv.Line {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	history, width, height := t.emu.Scrollback(), t.emu.Width(), t.emu.Height()
+	lines := make([]uv.Line, 0, height)
+	for i := history.Len() - t.scrolled(); i < history.Len() && len(lines) < height; i++ {
+		line := make(uv.Line, width)
+		copy(line, history.Line(i))
+		lines = append(lines, line)
+	}
+	for y := 0; len(lines) < height; y++ {
+		line := make(uv.Line, width)
+		for x := range line {
+			if c := t.emu.CellAt(x, y); c != nil {
+				line[x] = *c
+			}
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
 // setMode records that the command showed or hid the cursor, or turned a
 // mouse mode on or off. The cursor is followed here rather than through the
 // emulator's CursorVisibility callback, which misses a hidden cursor made

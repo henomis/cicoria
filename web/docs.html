@@ -165,6 +165,7 @@ cicoria -version                     <span class="c"># which version this is</sp
           <tr><td>u</td><td>Focus the queue panel</td></tr>
           <tr><td>m</td><td>Queue a message for the agent</td></tr>
           <tr><td>k</td><td>Send a message to another session, or ask it and get the answer here</td></tr>
+          <tr><td>&gt;</td><td>Quote: select text on the agent's screen and send it back with a message</td></tr>
           <tr><td>d</td><td>Open the diff of the selected file</td></tr>
           <tr><td>t</td><td>Send your review notes to the agent</td></tr>
           <tr><td>h</td><td>Count the session's changes from the last commit</td></tr>
@@ -344,6 +345,9 @@ make this a duration</pre>
         </tbody>
       </table></div>
       <p>Only Claude Code, Copilot CLI and Codex CLI report the end of a turn. Other agents keep a queue marked manual: each message goes when you press <kbd>enter</kbd>. Queues are saved and come back paused.</p>
+      <h3>Quoting the agent</h3>
+      <p><kbd>ctrl+a</kbd> <kbd>&gt;</kbd> freezes the agent's screen: drag over the text you mean, then write what you want about it. The agent gets the text as a quote, each line after <code>&gt; </code>, then your message, through the queue. Claude Code's <code>⏺</code> and the indent the lines share are left out. <kbd>esc</kbd> in the message goes back to the selection, <kbd>esc</kbd> again stops.</p>
+      <p>It works with any agent, even one that reads the mouse itself. Only what is on screen can be selected: to quote older lines, scroll to them first. Lines the agent wrapped come as separate lines.</p>
     </section>
 
     <section id="ask">

@@ -78,6 +78,13 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	// While text is being selected, esc stops; nothing reaches the agent.
+	if m.quoting() != nil {
+		if key == "esc" {
+			m.quote = nil
+		}
+		return nil
+	}
 	// Enter ends a hold; any other key does nothing, so that one pressed to
 	// wake the screen does not end the break.
 	if m.hold != nil {
@@ -409,6 +416,12 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	}
 
 	l := m.layout()
+	if q := m.quoting(); q != nil {
+		if m.prompt != nil {
+			return nil
+		}
+		return m.quoteMouse(q, msg, l.agent)
+	}
 	x, y := mouse.X, mouse.Y
 	switch {
 	case l.agent.contains(x, y):

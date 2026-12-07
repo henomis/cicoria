@@ -124,6 +124,10 @@ func TestScrollBack(t *testing.T) {
 	if _, _, visible := tm.Cursor(); visible {
 		t.Error("the cursor shows while scrolled back")
 	}
+	// A still copy of the screen holds what Render shows.
+	if snap := tm.Snapshot(); len(snap) != 5 || snap[0].String() != "45" || snap[4].String() != "49" || len(snap[0]) != 40 {
+		t.Errorf("snapshot three lines back: %d lines, %q to %q", len(snap), snap[0].String(), snap[len(snap)-1].String())
+	}
 
 	// There is no going past either end.
 	tm.Scroll(1000)

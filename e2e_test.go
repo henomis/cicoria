@@ -662,6 +662,31 @@ func TestScrollBack(t *testing.T) {
 	w.quit()
 }
 
+// Text dragged over on the agent's screen goes back to it as a quote, with
+// a message about it.
+func TestQuote(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.line("pwd")
+	w.see("in " + w.dir)
+
+	w.prefix('>')
+	w.see("drag over the text to quote")
+	x, y := w.at("in " + w.dir)
+	end := x + len("in "+w.dir) - 1
+	w.tm.SendMouse(uv.MouseClickEvent{X: x, Y: y, Button: uv.MouseLeft})
+	w.tm.SendMouse(uv.MouseMotionEvent{X: end, Y: y, Button: uv.MouseLeft})
+	w.tm.SendMouse(uv.MouseReleaseEvent{X: end, Y: y, Button: uv.MouseLeft})
+	w.see("about the quote:")
+	w.line("why here")
+	w.see("got > in "+w.dir, "got why here")
+	w.gone("drag over the text")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+}
+
 // The settings can keep a session whose agent has exited.
 func TestSessionKeptAfterItsAgent(t *testing.T) {
 	w := newWorkspace(t)
