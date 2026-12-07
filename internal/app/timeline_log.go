@@ -176,6 +176,7 @@ func (l lane) turnResult(j int, now time.Time) result {
 		case session.KindTurnStart, session.KindSessionClose:
 			r.text = " → ran " + took
 			return r
+		default:
 		}
 	}
 
@@ -408,6 +409,7 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 	case session.KindSessionClose:
 		line.kind = '○'
 		return with("closed it", result{})
+	default:
 	}
 
 	return entry{}, false
@@ -480,6 +482,7 @@ func nowLines(lanes []lane, now time.Time) []entry {
 			}
 
 			working = append(working, line)
+		default:
 		}
 	}
 

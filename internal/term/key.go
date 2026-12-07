@@ -78,6 +78,7 @@ func encodeKey(k uv.Key) (string, bool) {
 		return k.Text, true
 	case uv.ModAlt:
 		return "\x1b" + k.Text, true
+	default:
 	}
 
 	return "", false

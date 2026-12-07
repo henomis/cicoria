@@ -121,6 +121,7 @@ func (r rule) next() (level, int, bool) {
 		return 0, 0, false
 	case levelRaised:
 		return levelHigh, r.high, true
+	default:
 	}
 
 	return levelRaised, r.raised, true
@@ -277,6 +278,7 @@ func humanAct(e session.Event) bool {
 		return true
 	case session.KindSend, session.KindQueue:
 		return e.Src == session.FromTUI || e.Src == session.FromWeb
+	default:
 	}
 
 	return false

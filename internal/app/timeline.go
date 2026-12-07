@@ -200,6 +200,7 @@ func (m *Model) sessionNames(events []session.Event) map[string]string {
 		switch e.K {
 		case session.KindSessionOpen, session.KindRename, session.KindSessionClose:
 			names[e.S] = e.V
+		default:
 		}
 	}
 
@@ -392,6 +393,7 @@ func periods(events []session.Event, runEnds []time.Time) []ui.Period {
 			out = append(out, ui.Period{From: e.T, To: e.T, State: ui.StateDone})
 		case session.KindTurnFailed:
 			out = append(out, ui.Period{From: e.T, To: e.T, State: ui.StateFailed})
+		default:
 		}
 	}
 	// An open period of a session that was closed with cicoria ends then.
