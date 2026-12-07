@@ -185,9 +185,9 @@ func TestHealthSum(t *testing.T) {
 
 func TestHealthKeys(t *testing.T) {
 	m := timelineModel(t, 100, 30)
-	key := func(k string) tea.Cmd {
+	key := func(k string) {
 		r := []rune(k)
-		return m.healthKey(tea.KeyPressMsg{Code: r[0], Text: k})
+		m.healthKey(tea.KeyPressMsg{Code: r[0], Text: k})
 	}
 
 	m.openHealth()
