@@ -118,7 +118,8 @@ func (m *Model) modeKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.helpKey(key)
 		return nil, true
 	case modeWeb:
-		return m.webKey(key), true
+		m.webKey(key)
+		return nil, true
 	case modeBoard:
 		return m.boardKey(k), true
 	case modeTimeline:
