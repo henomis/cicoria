@@ -310,7 +310,6 @@ The **load meter**, a box under the files panel, shows the load now as a bar and
 |---|---|---|---|
 | Switches in the last hour: acting in a session other than the one you acted in last | 10 | 20 | A guess from about 3 minutes to take up a session again: half the hour, then all of it. People stay about 3 minutes on one thing before they switch ([González & Mark, CHI 2004](https://www.ics.uci.edu/~gmark/CHI2004.pdf)). |
 | Four or more agents working at once, in the last hour | 10m, or four working now | 30m | Four: most developers in a study ran two to four agents at once ([Long et al., ParallelPilot, 2026, preprint](https://arxiv.org/abs/2609.33113)). The minutes are guesses. |
-| Files an agent changed that you have not read since | 10 | 20 | High: reviews of 20 or more changed files get less useful ([Czerwonka et al., Microsoft, 2015](https://www.microsoft.com/en-us/research/wp-content/uploads/2015/05/PID3556473.pdf)), measured on one review, not on a backlog. Raised is half of it. |
 
 A switch needs an act: a prompt, an answer, a card started, a message sent or queued. Going through sessions to look at them is not one. An answer given with a digit key in a menu of the agent, as `1`, is not seen, so the count can be low.
 
@@ -320,6 +319,8 @@ Two more rules count any long work, not supervision. The health view shows them 
 |---|---|---|
 | Time you act in cicoria without a pause of 15 minutes | 1h30 | 3h |
 | Time acting in cicoria in the last 24 hours, pauses of 15 minutes or more left out | 4h | 6h |
+
+The files an agent changed that you have not read since are there too, and do not move the meter either: a commit takes them out of the changes, read or not. Their rule is raised at 10 and high at 20: reviews of 20 or more changed files get less useful ([Czerwonka et al., Microsoft, 2015](https://www.microsoft.com/en-us/research/wp-content/uploads/2015/05/PID3556473.pdf)), measured on one review, not on a backlog. Raised is half of it.
 
 A click on it, or `ctrl+a y`, opens the **health view**. First, live, the rules of the load, then those of general workload, each with its level (`·` low, `◇` near when it is three quarters of the way to raised, `▲` raised, `■` high, so colour is not all that tells them apart), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days (`h`/`l`) the longest stretch without a pause and how many breaks you took, how long four or more agents worked at once, the most switches in one hour, how long you acted in all, pauses left out, and for 7 or 30 days the most of it in one day, and last, for each session, the files it changed that you have not read. `j`/`k` scroll, `z` holds, `q` or `esc` goes back. It counts keys, mouse clicks and the wheel, and what the history records: reading a diff without any of them looks like a pause.
 

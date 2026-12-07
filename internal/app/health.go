@@ -52,8 +52,10 @@ const (
 	switchesRaised = 10
 	switchesHigh   = 20
 	// unreadRaised and unreadHigh are how many files changed by agents and
-	// not read raise the load: reviews of 20 files or more find less
-	// (Czerwonka et al. 2015); raised is half of it.
+	// not read raise their rule, shown in the health view only: a commit
+	// takes files out of the changes without anyone reading them. Reviews
+	// of 20 files or more find less (Czerwonka et al. 2015); raised is half
+	// of it.
 	unreadRaised = 10
 	unreadHigh   = 20
 	// activeRaised and activeHigh are how long of acting in the last day
@@ -96,8 +98,8 @@ type rule struct {
 	// start: minutes when dur is set, else a count.
 	val, raised, high int
 	dur               bool
-	// general says it counts any long work, not supervision: the health
-	// view shows it, the load meter does not.
+	// general says the health view shows it and the load meter does not:
+	// it counts any long work, not supervision, or files not read.
 	general bool
 	// hint says what lowers it.
 	hint string
@@ -209,7 +211,7 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 			val: switches, raised: switchesRaised, high: switchesHigh,
 			hint: "stay longer on one session"}),
 		at(rule{label: "changed files not read", short: "not read",
-			val: in.unread, raised: unreadRaised, high: unreadHigh,
+			val: in.unread, raised: unreadRaised, high: unreadHigh, general: true,
 			hint: "open their diffs in the changes panel, listed below"}),
 	}
 }
