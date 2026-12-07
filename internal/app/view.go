@@ -749,7 +749,7 @@ func (m *Model) renderHelp() []string {
 		"    for a Claude Code session, the usage box over the load meter shows how",
 		"    full the context is and how much of each usage limit is used, with",
 		"    when it resets. cicoria is the agent's status line, to get the numbers,",
-		"    and runs the status line you set, if any. usage = false hides it.",
+		"    so your own is not shown. usage = false hides the box and keeps yours.",
 		"",
 		ui.Bold.Render("  Workspaces"),
 		"    sessions are saved for the directory cicoria was opened on, wherever they",

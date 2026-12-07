@@ -597,3 +597,29 @@ func TestConversationsFromHistory(t *testing.T) {
 		t.Errorf("conversations = %q, want %q", got, want)
 	}
 }
+
+// An agent that ends as soon as it was told to continue a conversation
+// could not: the next start begins a new one. One that ran a while keeps
+// it.
+func TestConversationForgottenOnEarlyExit(t *testing.T) {
+	m, s := historyModel(t)
+	m.cfg.CloseOnExit = false
+	s.Conversation, s.Started = "gone", time.Now().Add(-time.Minute)
+	m.Update(exitMsg{id: s.ID})
+	if s.Conversation != "gone" {
+		t.Errorf("conversation after a long run = %q", s.Conversation)
+	}
+
+	s.Started = time.Now()
+	m.Update(exitMsg{id: s.ID})
+	if s.Conversation != "" {
+		t.Errorf("conversation after an early exit = %q", s.Conversation)
+	}
+	st, err := session.LoadState(session.StatePath(m.dir))
+	if err != nil || len(st.Sessions) != 1 || st.Sessions[0].Conversation != "" {
+		t.Errorf("saved = %+v, %v", st.Sessions, err)
+	}
+	if !strings.Contains(m.message, "could not continue its conversation") {
+		t.Errorf("message = %q", m.message)
+	}
+}
