@@ -193,7 +193,8 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 	// The stretch on now is known from the keys: what the history has up to
 	// its start, then the whole of it.
 	since := now.Add(-in.active)
-	_, active, _, _ := stretches(humanActs(events, now.Add(-24*time.Hour), since), since)
+	before := humanActs(events, now.Add(-24*time.Hour), since)
+	_, active, _, _ := stretches(before, since) //nolint:dogsled // only the total counts here
 	active += in.active
 
 	hour := now.Add(-time.Hour)

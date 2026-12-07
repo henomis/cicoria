@@ -26,23 +26,23 @@ import (
 
 // callsModel returns a workspace with the session api of historyModel and
 // web, both Claude Code, a Copilot CLI session and a shell.
-func callsModel(t *testing.T) (m *Model, api, web, cop, sh *session.Session) {
+func callsModel(t *testing.T) (m *Model, api, web *session.Session) {
 	t.Helper()
 	m, api = historyModel(t)
 	web = session.New("s2", "web", m.dir, agent.NewClaude(nil))
-	cop = session.New("s3", "cop", m.dir, agent.NewCopilot(nil))
+	cop := session.New("s3", "cop", m.dir, agent.NewCopilot(nil))
 
-	sh = session.New("s4", "sh", m.dir, agent.NewGeneric("shell", []string{"sh"}))
+	sh := session.New("s4", "sh", m.dir, agent.NewGeneric("shell", []string{"sh"}))
 	for _, s := range []*session.Session{web, cop, sh} {
 		m.sessions = append(m.sessions, s)
 		m.track(s)
 	}
 
-	return m, api, web, cop, sh
+	return m, api, web
 }
 
 func TestCallList(t *testing.T) {
-	m, _, web, _, _ := callsModel(t)
+	m, _, web := callsModel(t)
 	r, _ := m.handleCall(web.ID, ipc.Call{Op: ipc.OpList})
 	// A shell is no session to message.
 	if !r.OK || len(r.Sessions) != 2 {
@@ -62,7 +62,7 @@ func TestCallList(t *testing.T) {
 // A message from an agent is queued for the other session, says whose it
 // is, and is recorded as such.
 func TestCallSend(t *testing.T) {
-	m, api, web, _, _ := callsModel(t)
+	m, api, web := callsModel(t)
 
 	r, _ := m.handleCall(web.ID, ipc.Call{Op: ipc.OpSend, To: "API", Text: " the port is 8080 "})
 	if !r.OK || !strings.Contains(r.Text, "Queued for api") {
@@ -90,7 +90,7 @@ func TestCallSend(t *testing.T) {
 // A question from an agent is answered back to it, as one from the user is,
 // and the answer says the agent asked.
 func TestCallAsk(t *testing.T) {
-	m, api, web, _, _ := callsModel(t)
+	m, api, web := callsModel(t)
 
 	r, _ := m.handleCall(web.ID, ipc.Call{Op: ipc.OpAsk, To: "api", Text: "which port?", Then: "use it"})
 	if !r.OK || !strings.Contains(r.Text, "Asked api") {
@@ -129,7 +129,7 @@ func TestCallAsk(t *testing.T) {
 }
 
 func TestCallRefused(t *testing.T) {
-	m, _, web, _, _ := callsModel(t)
+	m, _, web := callsModel(t)
 	for _, tc := range []struct {
 		from string
 		call ipc.Call
@@ -158,7 +158,7 @@ func TestCallRefused(t *testing.T) {
 
 // A shell would run a message as commands: an agent cannot queue one there.
 func TestCallToShellRefused(t *testing.T) {
-	m, _, web, _, _ := callsModel(t)
+	m, _, web := callsModel(t)
 	sh := session.New("s5", "box", m.dir, agent.NewGeneric("shell", []string{"sh"}))
 	m.sessions = append(m.sessions, sh)
 
@@ -171,7 +171,7 @@ func TestCallToShellRefused(t *testing.T) {
 // A call that came too late for the agent that made it, which was told it
 // failed, does nothing.
 func TestExpiredCallDropped(t *testing.T) {
-	m, api, web, _, _ := callsModel(t)
+	m, api, web := callsModel(t)
 	ev := ipc.Event{Session: web.ID, Call: &ipc.Call{Op: ipc.OpSend, To: "api", Text: "hi"}, Deadline: time.Now().Add(-time.Second)}
 	m.handleHook(ev)
 
@@ -189,7 +189,7 @@ func TestExpiredCallDropped(t *testing.T) {
 
 // The timeline says which agent sent a message or asked a question.
 func TestAgentCallLines(t *testing.T) {
-	m, api, web, _, _ := callsModel(t)
+	m, api, web := callsModel(t)
 	lines := linesOf(t, m, func(at func(int) time.Time) []session.Event {
 		return []session.Event{
 			{T: at(1), S: api.ID, K: session.KindQueue, V: fromAgent, To: web.ID, Src: session.FromAgent, X: "hi", N: 2},

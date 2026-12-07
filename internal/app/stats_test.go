@@ -157,9 +157,9 @@ func TestStatsRenders(t *testing.T) {
 
 func TestStatsKeys(t *testing.T) {
 	m := timelineModel(t, 100, 30)
-	key := func(k string) tea.Cmd {
+	key := func(k string) {
 		r := []rune(k)
-		return m.statsKey(tea.KeyPressMsg{Code: r[0], Text: k})
+		m.statsKey(tea.KeyPressMsg{Code: r[0], Text: k})
 	}
 
 	m.openStats()
