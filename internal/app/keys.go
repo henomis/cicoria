@@ -490,7 +490,8 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		}
 
 	case l.sessions.contains(x, y):
-		if row := m.sessionTop + y - l.sessions.y - 1; isClick && row >= 0 && row < len(m.sessions) && y > l.sessions.y && y < l.sessions.y+l.sessions.h-1 {
+		if row := m.sessionTop + y - l.sessions.y - 1; isClick && row >= 0 && row < len(m.sessions) &&
+			y > l.sessions.y && y < l.sessions.y+l.sessions.h-1 {
 			cmd := m.switchTo(row)
 			m.focus = focusSessions
 
@@ -507,7 +508,8 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			m.focus = focusFiles
 
 			tree := m.tree()
-			if row := tree.Top + y - l.files.y - 1; row >= 0 && row < len(tree.Rows()) && y > l.files.y && y < l.files.y+l.files.h-1 {
+			if row := tree.Top + y - l.files.y - 1; row >= 0 && row < len(tree.Rows()) &&
+				y > l.files.y && y < l.files.y+l.files.h-1 {
 				tree.Cursor = row
 			}
 		}
@@ -517,7 +519,8 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	case l.changes.contains(x, y):
 		if isClick {
 			m.focus = focusChanges
-			if row := m.changeTop + y - l.changes.y - 1; row >= 0 && row < len(m.changes) && y > l.changes.y && y < l.changes.y+l.changes.h-1 {
+			if row := m.changeTop + y - l.changes.y - 1; row >= 0 && row < len(m.changes) &&
+				y > l.changes.y && y < l.changes.y+l.changes.h-1 {
 				m.changeCursor = row
 			}
 		}
@@ -537,7 +540,8 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	case l.queue.contains(x, y):
 		if s := m.current(); isClick && s != nil {
 			m.focus = focusQueue
-			if row := m.queueTop(s, l.queue.h-2) + y - l.queue.y - 1; row >= 0 && row < len(s.Queue) && y > l.queue.y && y < l.queue.y+l.queue.h-1 {
+			if row := m.queueTop(s, l.queue.h-2) + y - l.queue.y - 1; row >= 0 && row < len(s.Queue) &&
+				y > l.queue.y && y < l.queue.y+l.queue.h-1 {
 				m.queueCursor = row
 			}
 		}

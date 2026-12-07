@@ -232,7 +232,8 @@ func (t *Terminal) setMode(mode ansi.Mode, on bool) {
 	switch mode {
 	case ansi.ModeTextCursorEnable:
 		t.cursorHidden.Store(!on)
-	case ansi.ModeMouseX10, ansi.ModeMouseNormal, ansi.ModeMouseHighlight, ansi.ModeMouseButtonEvent, ansi.ModeMouseAnyEvent:
+	case ansi.ModeMouseX10, ansi.ModeMouseNormal, ansi.ModeMouseHighlight,
+		ansi.ModeMouseButtonEvent, ansi.ModeMouseAnyEvent:
 		if on {
 			t.mouse[mode] = true
 		} else {

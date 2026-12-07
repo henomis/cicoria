@@ -28,7 +28,9 @@ import (
 
 // histBounds are the upper bounds of the buckets of the histograms of
 // times, on a log scale; the last bucket has none.
-var histBounds = []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute}
+var histBounds = []time.Duration{
+	10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 15 * time.Minute,
+}
 
 var histLabels = []string{"<10s", "10–30s", "30s–1m", "1–2m", "2–5m", "5–15m", "15m+"}
 
@@ -148,7 +150,10 @@ const turnRows = 5
 // label, rows high: values are their heights, most the height of a full
 // column, label the label left of a row, and style the style of the cell of
 // column k whose bottom is below eighths up the column.
-func dayColumns(sum summary, values []int, most, rows, w int, label func(row int) string, style func(k, below int) lipgloss.Style) []string {
+func dayColumns(
+	sum summary, values []int, most, rows, w int,
+	label func(row int) string, style func(k, below int) lipgloss.Style,
+) []string {
 	const eighths = " ▁▂▃▄▅▆▇█"
 
 	parts := []rune(eighths)
@@ -291,7 +296,8 @@ func graphStarts(sum summary, w int) []string {
 	out = append(out,
 		"  "+ui.Accent.Render(strings.Repeat("█", typed))+ui.Info.Render(strings.Repeat("█", sent)),
 		"",
-		fmt.Sprintf("  %s typed by you %d%%  %s sent by cicoria %d%%", ui.Accent.Render("█"), share(sum.typed, sum.turns), ui.Info.Render("█"), share(sum.sent, sum.turns)),
+		fmt.Sprintf("  %s typed by you %d%%  %s sent by cicoria %d%%",
+			ui.Accent.Render("█"), share(sum.typed, sum.turns), ui.Info.Render("█"), share(sum.sent, sum.turns)),
 		"",
 	)
 	cut, failed := part(sum.interrupted), part(sum.failed)
@@ -299,9 +305,14 @@ func graphStarts(sum summary, w int) []string {
 	rest := max(bw-cut-failed, 0)
 
 	return append(out,
-		"  "+ui.Warn.Render(strings.Repeat("█", cut))+ui.Bad.Render(strings.Repeat("█", failed))+ui.Dim.Render(strings.Repeat("░", rest)),
+		"  "+ui.Warn.Render(strings.Repeat("█", cut))+
+			ui.Bad.Render(strings.Repeat("█", failed))+
+			ui.Dim.Render(strings.Repeat("░", rest)),
 		"",
-		fmt.Sprintf("  %s interrupted %d%%  %s failed %d%%  %s done", ui.Warn.Render("█"), share(sum.interrupted, sum.turns), ui.Bad.Render("█"), share(sum.failed, sum.turns), ui.Dim.Render("░")),
+		fmt.Sprintf("  %s interrupted %d%%  %s failed %d%%  %s done",
+			ui.Warn.Render("█"), share(sum.interrupted, sum.turns),
+			ui.Bad.Render("█"), share(sum.failed, sum.turns),
+			ui.Dim.Render("░")),
 	)
 }
 
@@ -317,7 +328,8 @@ func graphLengths(sum summary, w int) []string {
 
 	most := slices.Max(counts)
 	for k, n := range counts {
-		out = append(out, fmt.Sprintf("  %-7s %s %s", histLabels[k], ui.Accent.Render(bar(n, most, w-16)), ui.Dim.Render(fmt.Sprint(n))))
+		out = append(out, fmt.Sprintf("  %-7s %s %s",
+			histLabels[k], ui.Accent.Render(bar(n, most, w-16)), ui.Dim.Render(fmt.Sprint(n))))
 	}
 
 	return out
@@ -342,7 +354,8 @@ func graphWaits(sum summary, w int) []string {
 		total += d
 	}
 
-	return append(out, ui.Dim.Render(fmt.Sprintf("  %d wait(s), %s in all · %d idle, median %s", len(sum.waits), span(total), len(sum.idle), span(quantile(sum.idle, 0.5)))))
+	return append(out, ui.Dim.Render(fmt.Sprintf("  %d wait(s), %s in all · %d idle, median %s",
+		len(sum.waits), span(total), len(sum.idle), span(quantile(sum.idle, 0.5)))))
 }
 
 // togetherValues returns the most agents that worked at once in each day,
@@ -414,7 +427,8 @@ func graphAgents(sum summary, w int) []string {
 	}
 
 	cell := func(b, v string) string { return ui.Fit(b+" "+ui.Dim.Render(v), bw+8) + "  " }
-	head := "  " + ui.Fit("", nameW) + " " + cell("turns", "") + cell("median turn", "") + cell("asked you", "") + cell("interrupted", "")
+	head := "  " + ui.Fit("", nameW) + " " +
+		cell("turns", "") + cell("median turn", "") + cell("asked you", "") + cell("interrupted", "")
 	out := append(make([]string, 0, 1+len(sum.agents)), ui.Dim.Render(ansi.Strip(head)))
 
 	for _, a := range sum.agents {
@@ -424,7 +438,8 @@ func graphAgents(sum summary, w int) []string {
 			cell(ui.Accent.Render(bar(a.turns, mostTurns, bw)), fmt.Sprint(a.turns)) +
 			cell(ui.Accent.Render(bar(int(med), int(mostLen), bw)), orDash(med)) +
 			cell(ui.Warn.Render(bar(perTurn(a.asks, a.turns), mostAsks, bw)), fmt.Sprintf("%d", a.asks)) +
-			cell(ui.Warn.Render(bar(share(a.interrupted, a.turns), mostCut, bw)), fmt.Sprintf("%d%%", share(a.interrupted, a.turns)))
+			cell(ui.Warn.Render(bar(share(a.interrupted, a.turns), mostCut, bw)),
+				fmt.Sprintf("%d%%", share(a.interrupted, a.turns)))
 		if a.name == notRecorded {
 			row = ui.Dim.Render(ansi.Strip(row))
 		}
@@ -458,7 +473,9 @@ func graphFiles(sum summary, w int) []string {
 
 	out := make([]string, 0, len(sum.files))
 	for _, f := range sum.files {
-		out = append(out, ui.Fit("  "+ui.Fit(f.path, pathW)+" "+ui.Accent.Render(bar(f.n, most, w-pathW-10))+" "+ui.Dim.Render(fmt.Sprint(f.n)), w))
+		row := "  " + ui.Fit(f.path, pathW) + " " +
+			ui.Accent.Render(bar(f.n, most, w-pathW-10)) + " " + ui.Dim.Render(fmt.Sprint(f.n))
+		out = append(out, ui.Fit(row, w))
 	}
 
 	return out

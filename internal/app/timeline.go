@@ -280,7 +280,10 @@ func (m *Model) timelineData(now time.Time) (ui.Timeline, []lane, []entry) {
 
 		for _, c := range m.timeline.commits[id] {
 			if !c.When.Before(from) {
-				log = append(log, entry{at: c.When, id: id, name: l.name, kind: '◆', text: "commit " + c.Short + " " + c.Subject, span: ui.Period{From: c.When, To: c.When}})
+				log = append(log, entry{
+					at: c.When, id: id, name: l.name, kind: '◆',
+					text: "commit " + c.Short + " " + c.Subject, span: ui.Period{From: c.When, To: c.When},
+				})
 				said++
 			}
 		}
@@ -836,7 +839,10 @@ func (m *Model) timelineLegend() string {
 		for _, s := range []struct {
 			state ui.State
 			label string
-		}{{ui.StateWorking, "working"}, {ui.StateWaiting, waits}, {ui.StateIdle, "idle"}, {ui.StateDone, "done"}, {ui.StateFailed, "failed"}} {
+		}{
+			{ui.StateWorking, "working"}, {ui.StateWaiting, waits}, {ui.StateIdle, "idle"},
+			{ui.StateDone, "done"}, {ui.StateFailed, "failed"},
+		} {
 			b.WriteString(" " + ui.StateMark(s.state) + ui.Dim.Render(" "+s.label))
 		}
 

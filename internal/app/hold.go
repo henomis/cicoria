@@ -150,7 +150,13 @@ func (m *Model) renderHold() []string {
 		lines = append(lines, "write down where you were, then step away.", "")
 	}
 
-	lines = append(lines, ui.Dim.Render(state), ui.Dim.Render("agents mid-turn finish their turn, then wait"), "", ui.Dim.Render("enter: back to work, as you left it"))
+	lines = append(
+		lines,
+		ui.Dim.Render(state),
+		ui.Dim.Render("agents mid-turn finish their turn, then wait"),
+		"",
+		ui.Dim.Render("enter: back to work, as you left it"),
+	)
 	for k, l := range lines {
 		lines[k] = strings.Repeat(" ", max((m.width-ansi.StringWidth(l))/2, 0)) + l
 	}

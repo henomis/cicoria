@@ -136,7 +136,24 @@ type AgentConfig struct {
 
 // Default returns the settings used when there is no config file.
 func Default() Config {
-	return Config{Prefix: "ctrl+a", DefaultAgent: "claude", Notify: true, LeftPanel: true, RightPanel: true, Changes: ChangesUncommitted, IgnoredFiles: true, CloseOnExit: true, Animations: true, AgentMessages: true, Usage: true, WebAddress: "0.0.0.0:0", PortBase: 20000, PortsPerSession: 10, Timeline: TimelineConfig{Text: "preview", KeepDays: 30}, Health: HealthConfig{Meter: true, WarnAgents: 4}}
+	return Config{
+		Prefix:          "ctrl+a",
+		DefaultAgent:    "claude",
+		Notify:          true,
+		LeftPanel:       true,
+		RightPanel:      true,
+		Changes:         ChangesUncommitted,
+		IgnoredFiles:    true,
+		CloseOnExit:     true,
+		Animations:      true,
+		AgentMessages:   true,
+		Usage:           true,
+		WebAddress:      "0.0.0.0:0",
+		PortBase:        20000,
+		PortsPerSession: 10,
+		Timeline:        TimelineConfig{Text: "preview", KeepDays: 30},
+		Health:          HealthConfig{Meter: true, WarnAgents: 4},
+	}
 }
 
 // Path returns where the config file is looked for: under $XDG_CONFIG_HOME
@@ -194,7 +211,8 @@ func Load(path string) (Config, error) {
 
 	_, port, err := net.SplitHostPort(cfg.WebAddress)
 	if err != nil {
-		return cfg, fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q", path, cfg.WebAddress, "0.0.0.0:7777")
+		return cfg, fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q",
+			path, cfg.WebAddress, "0.0.0.0:7777")
 	}
 
 	if n, nErr := strconv.Atoi(port); nErr != nil || n < 0 || n > 65535 {
@@ -224,13 +242,15 @@ func Load(path string) (Config, error) {
 	}
 
 	if cfg.PortBase != 0 && (cfg.PortBase < 1024 || cfg.PortBase+cfg.PortsPerSession-1 > 65535) {
-		return cfg, fmt.Errorf("%s: port_base is %d: it is 0, or a port from 1024 that leaves room for ports_per_session", path, cfg.PortBase)
+		return cfg, fmt.Errorf("%s: port_base is %d: it is 0, or a port from 1024 that leaves room for ports_per_session",
+			path, cfg.PortBase)
 	}
 
 	if cfg.WorktreeDir != "" {
 		cfg.WorktreeDir = expandHome(cfg.WorktreeDir)
 		if !filepath.IsAbs(cfg.WorktreeDir) {
-			return cfg, fmt.Errorf("%s: worktree_dir is %q: it is an absolute path, or one that starts with ~", path, cfg.WorktreeDir)
+			return cfg, fmt.Errorf("%s: worktree_dir is %q: it is an absolute path, or one that starts with ~",
+				path, cfg.WorktreeDir)
 		}
 
 		cfg.WorktreeDir = filepath.Clean(cfg.WorktreeDir)
