@@ -186,7 +186,7 @@ func (m *Model) windowTitle() string {
 		parts = append(parts, s.Name, status)
 	}
 
-	return strings.Join(append(parts, "cicoria"), " · ")
+	return strings.Join(append(parts, appName), " · ")
 }
 
 // View implements tea.Model.
@@ -1037,7 +1037,7 @@ func (m *Model) renderStatus() string {
 		}
 
 		if m.mode == modePalette {
-			right = "esc back"
+			right = hintEscBack
 		}
 	case modeHelp:
 		right = "j/k space b g G scroll · any other key closes"
@@ -1046,17 +1046,17 @@ func (m *Model) renderStatus() string {
 	case modeTimeline:
 		right = m.timelineHint()
 		if m.mode == modePalette {
-			right = "esc back"
+			right = hintEscBack
 		}
 	case modeStats:
 		right = m.statsHint()
 		if m.mode == modePalette {
-			right = "esc back"
+			right = hintEscBack
 		}
 	case modeHealth:
 		right = m.healthHint()
 		if m.mode == modePalette {
-			right = "esc back"
+			right = hintEscBack
 		}
 	case modeBoard:
 		right = m.boardHint()
@@ -1065,7 +1065,7 @@ func (m *Model) renderStatus() string {
 		}
 
 		if m.mode == modePalette {
-			right = "esc back"
+			right = hintEscBack
 		}
 	default:
 		if s := m.current(); s != nil {
@@ -1096,3 +1096,9 @@ func (m *Model) renderStatus() string {
 
 	return text + strings.Repeat(" ", gap) + right
 }
+
+// appName is the name cicoria shows for itself.
+const appName = "cicoria"
+
+// hintEscBack is the status line hint of a view that esc leaves.
+const hintEscBack = "esc back"

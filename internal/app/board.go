@@ -280,19 +280,19 @@ func (m *Model) boardKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 
 	switch key {
-	case "esc", "q":
+	case keyEsc, "q":
 		m.closeBoard()
-	case "h", "left":
+	case "h", keyLeft:
 		m.stepColumn(-1)
-	case "l", "right":
+	case "l", keyRight:
 		m.stepColumn(1)
-	case "j", "down":
+	case "j", keyDown:
 		m.moveBoard(1)
-	case "k", "up":
+	case "k", keyUp:
 		m.moveBoard(-1)
-	case "g", "home":
+	case "g", keyHome:
 		m.board.row = 0
-	case "G", "end":
+	case "G", keyEnd:
 		m.board.row = len(m.boardColumns()[m.board.col]) - 1
 	case "a":
 		if len(m.boardColumns()[1]) == 0 {
@@ -330,7 +330,7 @@ func (m *Model) boardItemKey(key string) tea.Cmd {
 // cardKey handles the keys for a card of the backlog.
 func (m *Model) cardKey(key string, it boardEntry) tea.Cmd {
 	switch key {
-	case "enter":
+	case keyEnter:
 		return m.startCard(*it.card)
 	case "e":
 		return m.editCard(it.card)
@@ -365,10 +365,10 @@ func (m *Model) cardKey(key string, it boardEntry) tea.Cmd {
 // commands are those of the workspace, for the session under the cursor.
 func (m *Model) boardSessionKey(key string, it boardEntry) tea.Cmd {
 	switch key {
-	case "enter":
+	case keyEnter:
 		m.closeBoard()
 		return m.switchTo(it.i)
-	case "space", " ":
+	case keySpace, " ":
 		m.board.peek = true
 	case "m":
 		return m.askQueueFor(it.s)

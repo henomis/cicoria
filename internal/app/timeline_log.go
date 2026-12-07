@@ -277,7 +277,7 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 		// How long the agent waited for it.
 		for j := k - 1; j >= 0; j-- {
 			if p := l.events[j]; p.K == session.KindStatus {
-				if p.V == "needs input" {
+				if p.V == agent.NeedsInput.String() {
 					line.span.From = p.T
 					if e.T.Sub(p.T) >= time.Minute {
 						text += " · it waited " + span(e.T.Sub(p.T))
@@ -292,7 +292,7 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 	case session.KindPromptTyped:
 		text := "typed a prompt"
 		if e.X != "" {
-			text = "typed" + quoted(e)
+			text = turnTyped + quoted(e)
 		} else if e.N > 0 {
 			text += " (its text is not kept)"
 		}

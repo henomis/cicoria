@@ -515,25 +515,25 @@ func (m *Model) healthKey(k tea.KeyPressMsg) tea.Cmd {
 	page := max(m.height-2, 1)
 
 	switch key {
-	case "esc", "q":
+	case keyEsc, "q":
 		m.closeHealth()
-	case "h", "left":
+	case "h", keyLeft:
 		m.health.rng = max(m.health.rng-1, 0)
 		m.countHealth(time.Now())
-	case "l", "right":
+	case "l", keyRight:
 		m.health.rng = min(m.health.rng+1, len(statsRanges)-1)
 		m.countHealth(time.Now())
-	case "j", "down":
+	case "j", keyDown:
 		m.health.top++
-	case "k", "up":
+	case "k", keyUp:
 		m.health.top = max(m.health.top-1, 0)
-	case "space", " ", "f", "pgdown":
+	case keySpace, " ", "f", keyPgDown:
 		m.health.top += page
-	case "b", "pgup":
+	case "b", keyPgUp:
 		m.health.top = max(m.health.top-page, 0)
-	case "g", "home":
+	case "g", keyHome:
 		m.health.top = 0
-	case "G", "end":
+	case "G", keyEnd:
 		m.health.top = math.MaxInt / 2
 	case "z":
 		m.closeHealth()

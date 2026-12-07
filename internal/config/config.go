@@ -138,7 +138,7 @@ type AgentConfig struct {
 func Default() Config {
 	return Config{
 		Prefix:          "ctrl+a",
-		DefaultAgent:    "claude",
+		DefaultAgent:    agent.NameClaude,
 		Notify:          true,
 		LeftPanel:       true,
 		RightPanel:      true,
@@ -318,14 +318,14 @@ const Shell = "shell"
 func (c Config) Adapters() []agent.Adapter {
 	// A nil command line is the agent's own.
 	adapters := []agent.Adapter{
-		agent.NewClaude(c.Agents["claude"].Command),
-		agent.NewCopilot(c.Agents["copilot"].Command),
-		agent.NewCodex(c.Agents["codex"].Command),
+		agent.NewClaude(c.Agents[agent.NameClaude].Command),
+		agent.NewCopilot(c.Agents[agent.NameCopilot].Command),
+		agent.NewCodex(c.Agents[agent.NameCodex].Command),
 	}
 
 	names := make([]string, 0, len(c.Agents))
 	for name := range c.Agents {
-		if name != "claude" && name != "copilot" && name != "codex" && name != Shell {
+		if name != agent.NameClaude && name != agent.NameCopilot && name != agent.NameCodex && name != Shell {
 			names = append(names, name)
 		}
 	}
