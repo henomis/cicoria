@@ -281,6 +281,17 @@ func TestHold(t *testing.T) {
 	if m.hold != nil || m.mode != modeWorkspace {
 		t.Errorf("a click did not end the hold: hold %v, mode %d", m.hold, m.mode)
 	}
+
+	// Out of a hold, the wheel counts as acting; a moved mouse does not.
+	m.lastKey = time.Time{}
+	m.handleMouse(tea.MouseMotionMsg{X: 1, Y: 1})
+	if !m.lastKey.IsZero() {
+		t.Error("a moved mouse counted as acting")
+	}
+	m.handleMouse(tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelDown})
+	if m.lastKey.IsZero() {
+		t.Error("the wheel did not count as acting")
+	}
 }
 
 func TestWarnAgents(t *testing.T) {

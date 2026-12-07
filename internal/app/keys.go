@@ -369,6 +369,11 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		}
 		return nil
 	}
+	// Scrolling or clicking is acting, as a key is; a moved mouse may be a
+	// hand on the desk.
+	if isWheel || isClick {
+		m.noteKey(time.Now())
+	}
 
 	wheel := 0
 	if isWheel {

@@ -583,7 +583,7 @@ func (m *Model) renderHealth() []string {
 	} else {
 		rows = append(rows, ui.Dim.Render(ui.Fit("  "+m.cfg.Prefix+" g opens the changes panel of the session on screen", w)))
 	}
-	rows = append(rows, "", ui.Dim.Render(ui.Fit("  Counted from keys and the history: reading with no key pressed looks like a pause.", w)))
+	rows = append(rows, "", ui.Dim.Render(ui.Fit("  Counted from keys, the mouse and the history: reading without them looks like a pause.", w)))
 
 	room := height - 1
 	m.health.top = max(min(m.health.top, len(rows)-1-room), 0)
