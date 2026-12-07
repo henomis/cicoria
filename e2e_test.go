@@ -297,9 +297,11 @@ func (w *workspace) at(text string) (int, int) {
 	return 0, 0
 }
 
-// openFile opens the file found by name in the full-screen view.
-func (w *workspace) openFile(name string) {
+// openMain opens the file main in the full-screen view.
+func (w *workspace) openMain() {
 	w.t.Helper()
+
+	const name = "main"
 	w.prefix('/')
 	w.see("file ›")
 	w.typeText(name)
@@ -1821,7 +1823,7 @@ func TestSplit(t *testing.T) {
 	w.tm.SendKey(uv.Key{Code: 'a', Mod: uv.ModCtrl})
 	w.tm.SendKey(uv.Key{Code: uv.KeyTab})
 	// Closed from a full-screen file, the file goes with it.
-	w.openFile("main")
+	w.openMain()
 	w.prefix('x')
 	w.see("close claude-1 and stop its agent?", "file  main.go")
 	w.typeText("y")
@@ -1829,7 +1831,7 @@ func TestSplit(t *testing.T) {
 	w.gone("file  main.go")
 	w.see("claude-2 · claude · working")
 	// Quitting asks over the file.
-	w.openFile("main")
+	w.openMain()
 	w.prefix('q')
 	w.see("still working", "file  main.go")
 	w.typeText("y")
@@ -2075,7 +2077,7 @@ func TestKeptCommandsInView(t *testing.T) {
 	w.newShell()
 	w.line("exit")
 	w.see("shell-1 exited")
-	w.openFile("main")
+	w.openMain()
 	w.prefix('r')
 	w.see("restarting shell-1", "file  main.go")
 	w.typeText("q")
@@ -2085,7 +2087,7 @@ func TestKeptCommandsInView(t *testing.T) {
 	// To an idle agent a message queued from the file goes at once.
 	w.prefix('1')
 	w.see("claude-1 · claude · idle")
-	w.openFile("main")
+	w.openMain()
 	w.prefix('m')
 	w.see("queue for claude-1:")
 	w.line("now")
@@ -2097,7 +2099,7 @@ func TestKeptCommandsInView(t *testing.T) {
 
 	w.line("work")
 	w.see("claude-1 · claude · working")
-	w.openFile("main")
+	w.openMain()
 	w.prefix('m')
 	w.see("queue for claude-1:")
 	w.line("later")
