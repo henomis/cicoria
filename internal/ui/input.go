@@ -15,6 +15,8 @@
 package ui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -108,12 +110,19 @@ func (in *Input) Key(k tea.KeyPressMsg) bool {
 		return in.cut(in.wordLeft(), in.pos)
 	}
 	if k.Text != "" && k.Mod&^tea.ModShift == 0 {
-		text := []rune(k.Text)
-		in.value = append(in.value[:in.pos:in.pos], append(text, in.value[in.pos:]...)...)
-		in.pos += len(text)
+		in.Insert(k.Text)
 		return true
 	}
 	return false
+}
+
+// Insert puts text at the cursor, as pasted. The field is one line: line
+// breaks and tabs become spaces.
+func (in *Input) Insert(s string) {
+	in.pos = max(min(in.pos, len(in.value)), 0)
+	text := []rune(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
+	in.value = append(in.value[:in.pos:in.pos], append(text, in.value[in.pos:]...)...)
+	in.pos += len(text)
 }
 
 // View renders the field with a block cursor where the next character goes.

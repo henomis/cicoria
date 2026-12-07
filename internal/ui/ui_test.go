@@ -640,3 +640,15 @@ func TestPagerHang(t *testing.T) {
 		t.Errorf("the row under a wrapped item = %q", got)
 	}
 }
+
+func TestInputPaste(t *testing.T) {
+	var in Input
+	in.Set("fix it")
+	in.Key(tea.KeyPressMsg{Code: tea.KeyLeft})
+	in.Key(tea.KeyPressMsg{Code: tea.KeyLeft})
+	// A paste goes where the cursor is, on one line.
+	in.Insert("the bug\r\nin\tparse ")
+	if in.Value() != "fix the bug in parse it" {
+		t.Errorf("after a paste: %q", in.Value())
+	}
+}

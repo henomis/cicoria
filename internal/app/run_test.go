@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/henomis/cicoria/internal/session"
 )
 
@@ -155,6 +157,15 @@ func TestPromptHistory(t *testing.T) {
 	q.step(true)
 	if q.input.Value() != "y" {
 		t.Errorf("got %q", q.input.Value())
+	}
+}
+
+func TestPasteIntoPrompt(t *testing.T) {
+	m, _ := historyModel(t)
+	m.askRun()
+	m.Update(tea.PasteMsg{Content: "go test\n"})
+	if got := m.prompt.input.Value(); got != "go test " {
+		t.Errorf("prompt after a paste = %q", got)
 	}
 }
 
