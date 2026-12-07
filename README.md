@@ -169,12 +169,12 @@ A session closes when its agent or shell exits. It is kept, marked `✕`, when t
 
 ### Usage
 
-For a Claude Code session, a **Usage** box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with the time it resets:
+For a Claude Code session, a **Usage** box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with how long until it resets:
 
 ```
 ctx  ██████········· 62% · 124k/200k
-5h   █████·········· 31% · 14:20
-week ██············· 12% · Thu 09:00
+5h   █████·········· 31% · 2h5m
+week ██············· 12% · 4d7h
 ```
 
 A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and a limit leaves the box when its time to reset comes. Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. `usage = false` in the settings hides the box and keeps your own status line. Other agents show no box.
