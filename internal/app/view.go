@@ -961,27 +961,8 @@ func (m *Model) panelHint() string {
 }
 
 func (m *Model) renderStatus() string {
-	switch {
-	case m.confirm != nil:
-		answers := " [y/N]"
-		if m.confirm.yesFirst {
-			answers = " [Y/n]"
-		}
-
-		return ui.Fit(ui.Warn.Render(" "+m.confirm.question)+answers, m.width)
-	case m.prompt != nil:
-		// When the text outgrows the line, keep its end, where the typing is.
-		text := " " + m.prompt.input.View()
-		if over := ansi.StringWidth(text) - m.width; over > 0 {
-			text = ansi.TruncateLeft(text, over+1, "…")
-		}
-
-		return ui.Fit(text, m.width)
-	case m.mode == modeView && m.view.search != nil:
-		return ui.Fit(" "+m.view.search.View(), m.width)
-	case m.hold != nil:
-		text, right := ui.Warn.Render(" on hold"), ui.Dim.Render("enter back to work ")
-		return text + strings.Repeat(" ", max(m.width-ansi.StringWidth(text)-ansi.StringWidth(right), 1)) + right
+	if line, ok := m.statusAsk(); ok {
+		return line
 	}
 
 	// A palette over the full-screen view leaves its status on screen.
@@ -990,6 +971,55 @@ func (m *Model) renderStatus() string {
 		under = m.paletteFrom
 	}
 
+	right, more := m.statusHint(under)
+	text := " " + strings.Join(append(m.statusLeft(under), more...), ui.Dim.Render(" · "))
+	right = ui.Dim.Render(right) + " "
+
+	gap := m.width - ansi.StringWidth(text) - ansi.StringWidth(right)
+	if gap < 1 && m.mode == modeHelp {
+		// The keys of help stay in sight.
+		return ui.Fit(text, m.width-ansi.StringWidth(right)) + right
+	}
+
+	if gap < 1 {
+		return ui.Fit(text, m.width)
+	}
+
+	return text + strings.Repeat(" ", gap) + right
+}
+
+// statusAsk returns the status line when it is taken by a question, a text
+// field, a search or a hold.
+func (m *Model) statusAsk() (string, bool) {
+	switch {
+	case m.confirm != nil:
+		answers := " [y/N]"
+		if m.confirm.yesFirst {
+			answers = " [Y/n]"
+		}
+
+		return ui.Fit(ui.Warn.Render(" "+m.confirm.question)+answers, m.width), true
+	case m.prompt != nil:
+		// When the text outgrows the line, keep its end, where the typing is.
+		text := " " + m.prompt.input.View()
+		if over := ansi.StringWidth(text) - m.width; over > 0 {
+			text = ansi.TruncateLeft(text, over+1, "…")
+		}
+
+		return ui.Fit(text, m.width), true
+	case m.mode == modeView && m.view.search != nil:
+		return ui.Fit(" "+m.view.search.View(), m.width), true
+	case m.hold != nil:
+		text, right := ui.Warn.Render(" on hold"), ui.Dim.Render("enter back to work ")
+		return text + strings.Repeat(" ", max(m.width-ansi.StringWidth(text)-ansi.StringWidth(right), 1)) + right, true
+	}
+
+	return "", false
+}
+
+// statusLeft returns what the left of the status line says whatever is on
+// screen under it.
+func (m *Model) statusLeft(under mode) []string {
 	var left []string
 	if m.web != nil {
 		left = append(left, ui.Info.Render("web"))
@@ -1018,7 +1048,16 @@ func (m *Model) renderStatus() string {
 		}
 	}
 
-	var right string
+	return left
+}
+
+// statusHint returns the keys the right of the status line names for what
+// is on screen, and what the left says of it.
+func (m *Model) statusHint(under mode) (string, []string) {
+	var (
+		right string
+		left  []string
+	)
 
 	switch under {
 	case modeView:
@@ -1035,37 +1074,20 @@ func (m *Model) renderStatus() string {
 		if m.view.output != nil {
 			right = "q back · / search · w wrap · " + m.cfg.Prefix + " ! run again"
 		}
-
-		if m.mode == modePalette {
-			right = hintEscBack
-		}
 	case modeHelp:
-		right = "j/k space b g G scroll · any other key closes"
+		return "j/k space b g G scroll · any other key closes", nil
 	case modeWeb:
-		right = "j/k move · space share ⇄ stop sharing · x stop · esc back"
+		return "j/k move · space share ⇄ stop sharing · x stop · esc back", nil
 	case modeTimeline:
 		right = m.timelineHint()
-		if m.mode == modePalette {
-			right = hintEscBack
-		}
 	case modeStats:
 		right = m.statsHint()
-		if m.mode == modePalette {
-			right = hintEscBack
-		}
 	case modeHealth:
 		right = m.healthHint()
-		if m.mode == modePalette {
-			right = hintEscBack
-		}
 	case modeBoard:
 		right = m.boardHint()
 		if m.board.peek {
 			right = "any key closes"
-		}
-
-		if m.mode == modePalette {
-			right = hintEscBack
 		}
 	default:
 		if s := m.current(); s != nil {
@@ -1078,23 +1100,14 @@ func (m *Model) renderStatus() string {
 			}
 		}
 
-		right += m.panelHint()
+		return right + m.panelHint(), left
+	}
+	// The palette over a screen is left with esc.
+	if m.mode == modePalette {
+		right = hintEscBack
 	}
 
-	text := " " + strings.Join(left, ui.Dim.Render(" · "))
-	right = ui.Dim.Render(right) + " "
-
-	gap := m.width - ansi.StringWidth(text) - ansi.StringWidth(right)
-	if gap < 1 && m.mode == modeHelp {
-		// The keys of help stay in sight.
-		return ui.Fit(text, m.width-ansi.StringWidth(right)) + right
-	}
-
-	if gap < 1 {
-		return ui.Fit(text, m.width)
-	}
-
-	return text + strings.Repeat(" ", gap) + right
+	return right, left
 }
 
 // appName is the name cicoria shows for itself.
