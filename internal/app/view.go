@@ -447,6 +447,7 @@ func badge(s *session.Session) string {
 		}
 
 		return ui.Dim.Render("○")
+	default:
 	}
 
 	return ui.Dim.Render("◌")
@@ -950,6 +951,7 @@ func (m *Model) panelHint() string {
 		return "enter narrow · d diff · @ mention · esc back"
 	case focusQueue:
 		return "enter send · p pause · e edit · x delete · J/K move · m add"
+	default:
 	}
 
 	return m.cfg.Prefix + " ? help"

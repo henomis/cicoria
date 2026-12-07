@@ -285,12 +285,14 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 				case session.KindInterrupted:
 					sum.interrupted++
 					interrupted++
+				default:
 				}
 
 				for _, f := range e.Files {
 					files[f]++
 					touched[f] = true
 				}
+			default:
 			}
 		}
 
@@ -314,6 +316,7 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 				ss.waited += span
 				sum.waits = append(sum.waits, span)
 				asks++
+			default:
 			}
 		}
 

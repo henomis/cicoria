@@ -159,6 +159,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 
 		return m.viewKey(k)
+	default:
 	}
 
 	if m.prefix {
@@ -182,6 +183,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.logKey(key)
 	case focusQueue:
 		return m.queueKey(key)
+	default:
 	}
 
 	m.send(k)
@@ -456,6 +458,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return m.boardMouse(msg)
 	case modePalette, modeWeb, modeTimeline, modeStats, modeHealth:
 		return nil
+	default:
 	}
 
 	l := m.layout()
