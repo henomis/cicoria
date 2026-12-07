@@ -202,61 +202,76 @@ func (m *Model) View() tea.View {
 		return v
 	}
 
-	var rows []string
-
-	switch m.mode {
-	case modeView:
-		rows = m.renderView()
-	case modeHelp:
-		rows = m.renderHelp()
-	case modeBoard:
-		rows = m.renderBoard()
-	case modeTimeline:
-		rows = m.renderTimeline()
-	case modeStats:
-		rows = m.renderStats()
-	case modeHealth:
-		rows = m.renderHealth()
-	default:
+	rows, full := m.renderScreen(m.mode)
+	if !full {
 		l := m.layout()
-		if m.hold != nil {
+
+		switch {
+		case m.hold != nil:
 			// The agents are out of sight while the user takes a break.
 			rows = m.renderHold()
-		} else if m.mode == modePalette && m.paletteFrom == modeView {
-			rows = m.renderView()
-		} else if m.mode == modePalette && m.paletteFrom == modeBoard {
-			rows = m.renderBoard()
-		} else if m.mode == modePalette && m.paletteFrom == modeTimeline {
-			rows = m.renderTimeline()
-		} else if m.mode == modePalette && m.paletteFrom == modeStats {
-			rows = m.renderStats()
-		} else if m.mode == modePalette && m.paletteFrom == modeHealth {
-			rows = m.renderHealth()
-		} else {
+		case m.mode == modePalette && m.paletteFrom != modeHelp:
+			if rows, full = m.renderScreen(m.paletteFrom); !full {
+				rows = m.renderWorkspace(l)
+			}
+		default:
 			rows = m.renderWorkspace(l)
 		}
 
-		if m.mode == modeWeb {
-			box := m.renderWeb(m.width-2, l.body.h)
-			w, h := ansi.StringWidth(box[0]), len(box)
-			rows = ui.Overlay(rows, box, (m.width-w)/2, max((l.body.h-h)/2, 0))
-		} else if m.mode == modePalette {
-			w := min(m.width-4, 72)
-			h := min(l.body.h-2, 18)
-			box := m.palette.View("", w, h)
-			rows = ui.Overlay(rows, box, (m.width-w)/2, max((l.body.h-h)/3, 0))
-		} else if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
-			m.typing() && m.anim == nil && m.hold == nil {
-			if x, y, visible := s.Term.Cursor(); visible && s.Status != agent.Exited {
-				v.Cursor = tea.NewCursor(l.agent.x+x, l.agent.y+y)
-			}
-		}
+		rows = m.overWorkspace(rows, l, &v)
 	}
 
 	rows = append(rows[:min(len(rows), m.height-1)], m.renderStatus())
 	v.SetContent(strings.Join(rows, "\n"))
 
 	return v
+}
+
+// renderScreen draws a screen that covers the workspace, and reports
+// whether mode is one.
+func (m *Model) renderScreen(mode mode) ([]string, bool) {
+	switch mode {
+	case modeView:
+		return m.renderView(), true
+	case modeHelp:
+		return m.renderHelp(), true
+	case modeBoard:
+		return m.renderBoard(), true
+	case modeTimeline:
+		return m.renderTimeline(), true
+	case modeStats:
+		return m.renderStats(), true
+	case modeHealth:
+		return m.renderHealth(), true
+	default:
+		return nil, false
+	}
+}
+
+// overWorkspace draws what goes over the workspace: the box of the web
+// cockpit or the palette, or else the cursor of the agent that has the
+// keys.
+func (m *Model) overWorkspace(rows []string, l layout, v *tea.View) []string {
+	switch s := m.current(); {
+	case m.mode == modeWeb:
+		box := m.renderWeb(m.width-2, l.body.h)
+		w, h := ansi.StringWidth(box[0]), len(box)
+
+		return ui.Overlay(rows, box, (m.width-w)/2, max((l.body.h-h)/2, 0))
+	case m.mode == modePalette:
+		w := min(m.width-4, 72)
+		h := min(l.body.h-2, 18)
+		box := m.palette.View("", w, h)
+
+		return ui.Overlay(rows, box, (m.width-w)/2, max((l.body.h-h)/3, 0))
+	case s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
+		m.typing() && m.anim == nil && m.hold == nil:
+		if x, y, visible := s.Term.Cursor(); visible && s.Status != agent.Exited {
+			v.Cursor = tea.NewCursor(l.agent.x+x, l.agent.y+y)
+		}
+	}
+
+	return rows
 }
 
 // typing reports whether keys go straight to the agent.
