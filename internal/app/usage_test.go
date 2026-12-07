@@ -15,6 +15,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +91,15 @@ func TestUsageLimits(t *testing.T) {
 	m.cfg.Usage = false
 	if m.usage() != nil {
 		t.Error("a box with usage off")
+	}
+}
+
+// TestUsagePercentPadding pads a one-digit percent with a space, not a zero.
+func TestUsagePercentPadding(t *testing.T) {
+	u := &agent.Usage{Context: 5, Window: 1000}
+
+	rows := renderUsage(u, rect{0, 0, 30, usageH(u)}, time.Now())
+	if got := ansi.Strip(rows[1]); !strings.Contains(got, "  5% · 50/1k") {
+		t.Errorf("ctx row = %q", got)
 	}
 }

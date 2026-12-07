@@ -60,11 +60,11 @@ func usageH(u *agent.Usage) int { return max(len(u.Limits), 2) + 3 }
 func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	labels := []string{"ctx"}
 	percents := []float64{u.Context}
-	texts := []string{fmt.Sprintf("%02.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window))}
+	texts := []string{fmt.Sprintf("%2.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window))}
 	for _, l := range u.Limits {
 		labels = append(labels, l.Label)
 		percents = append(percents, l.Percent)
-		texts = append(texts, fmt.Sprintf("%02.0f%% · %s", l.Percent, resets(l.Resets, now)))
+		texts = append(texts, fmt.Sprintf("%2.0f%% · %s", l.Percent, resets(l.Resets, now)))
 	}
 	textW := 0
 	for _, t := range texts {
