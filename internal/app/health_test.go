@@ -73,8 +73,8 @@ func TestHealthRules(t *testing.T) {
 		rules  int
 	}{
 		{"nothing", nil, with(func(l *live) { l.active = 30 * time.Minute }), now, levelLow, 0},
-		// The time rules are general workload: up in the health view, not in
-		// the load.
+		// The time rules and unread files are general: up in the health
+		// view, not in the load.
 		{"long stretch", nil, with(func(l *live) { l.active = 2 * time.Hour }), now, levelLow, 1},
 		{"longer stretch", nil, with(func(l *live) { l.active = 3 * time.Hour }), now, levelLow, 1},
 		{"crowd for long", working(at(14, 20), "a", "b", "c", "d"), day, now, levelHigh, 1},
@@ -82,7 +82,7 @@ func TestHealthRules(t *testing.T) {
 		{"crowd right now", nil, with(func(l *live) { l.working = 4 }), now, levelRaised, 1},
 		{"switches", switches(12), day, now, levelRaised, 1},
 		{"many switches", switches(25), day, now, levelHigh, 1},
-		{"unread", nil, with(func(l *live) { l.unread = 12 }), now, levelRaised, 1},
+		{"unread", nil, with(func(l *live) { l.unread = 12 }), now, levelLow, 1},
 		{"active for long", prompts(at(5, 0), 5), day, now, levelLow, 1},
 		{"active for longer", prompts(at(6, 0), 7), day, at(16, 0), levelLow, 1},
 		// A 6-hour day with two agents and every diff read leaves the load low.
