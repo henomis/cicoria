@@ -45,13 +45,13 @@ type Change struct {
 	Added, Deleted int
 }
 
-// Untracked reports whether the file is new and not yet added.
 // head is the commit checked out; cmdDiff the git command that compares.
 const (
 	head    = "HEAD"
 	cmdDiff = "diff"
 )
 
+// Untracked reports whether the file is new and not yet added.
 func (c Change) Untracked() bool { return c.Code == "??" }
 
 // Mark is the single letter shown for the change.
@@ -173,14 +173,23 @@ func Log(dir, base string) ([]Commit, error) {
 	return parseLog(out), nil
 }
 
+// The shape of what git prints: the fields of a commit in the log, the
+// shortest line of "status --porcelain" (two marks, a space and a path),
+// and the fields of a line of "diff --numstat".
+const (
+	logFields     = 4
+	minStatusLine = 4
+	numstatFields = 3
+)
+
 // parseLog reads the output of Log's "git log": one record per commit, its
 // fields apart by a unit separator.
 func parseLog(out []byte) []Commit {
 	var commits []Commit
 
 	for _, rec := range strings.Split(string(out), "\x00") {
-		f := strings.SplitN(strings.TrimPrefix(rec, "\n"), "\x1f", 4)
-		if len(f) != 4 {
+		f := strings.SplitN(strings.TrimPrefix(rec, "\n"), "\x1f", logFields)
+		if len(f) != logFields {
 			continue
 		}
 
@@ -309,7 +318,7 @@ func parseStatus(out []byte) []Change {
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i < len(fields); i++ {
 		f := fields[i]
-		if len(f) < 4 {
+		if len(f) < minStatusLine {
 			continue
 		}
 
@@ -346,8 +355,8 @@ func parseNumstat(out []byte) map[string][2]int {
 
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i < len(fields); i++ {
-		parts := strings.SplitN(fields[i], "\t", 3)
-		if len(parts) != 3 {
+		parts := strings.SplitN(fields[i], "\t", numstatFields)
+		if len(parts) != numstatFields {
 			continue
 		}
 

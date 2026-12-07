@@ -115,9 +115,12 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 	return t, nil
 }
 
+// readBuffer is how much of the output is read at once.
+const readBuffer = 32 << 10
+
 // readOutput feeds the command's output to the emulator until the PTY closes.
 func (t *Terminal) readOutput() {
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, readBuffer)
 
 	var control stringFilter
 

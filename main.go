@@ -52,8 +52,8 @@ func main() {
 		// A hook must never get in the agent's way: report what can be
 		// reported and always succeed.
 		name := ""
-		if len(os.Args) > 2 {
-			name = os.Args[2]
+		if rest := os.Args[2:]; len(rest) > 0 {
+			name = rest[0]
 		}
 
 		_ = ipc.Forward(name, os.Stdin)

@@ -155,7 +155,10 @@ func Listen() (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{path: path, ln: ln, events: make(chan Event, 64), closed: make(chan struct{}), callTimeout: callTimeout}
+	s := &Server{
+		path: path, ln: ln, callTimeout: callTimeout,
+		events: make(chan Event, eventBuffer), closed: make(chan struct{}),
+	}
 	go s.accept()
 
 	return s, nil
@@ -176,10 +179,20 @@ func (s *Server) accept() {
 	}
 }
 
+const (
+	// eventBuffer is how many events wait for the app before a hook does.
+	eventBuffer = 64
+	// readTimeout is how long a hook or a call has to send its event.
+	readTimeout = 5 * time.Second
+	// replyRoom leaves a part of the time of a call, one in so many, for
+	// the reply to get back.
+	replyRoom = 4
+)
+
 func (s *Server) read(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(readTimeout))
 
 	var ev Event
 	if err := json.NewDecoder(io.LimitReader(conn, maxEvent)).Decode(&ev); err != nil {
@@ -190,7 +203,7 @@ func (s *Server) read(conn net.Conn) {
 		ev.reply = make(chan Reply, 1)
 		// The app must be done before the caller gives up, with room for
 		// the reply to get back.
-		ev.Deadline = time.Now().Add(s.callTimeout * 3 / 4)
+		ev.Deadline = time.Now().Add(s.callTimeout - s.callTimeout/replyRoom)
 	}
 	// Nobody takes the events of a server that is closed.
 	select {
