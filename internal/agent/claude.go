@@ -84,7 +84,7 @@ func hookSettings(command string, usage bool) string {
 		settings["statusLine"] = hook{Type: "command", Command: command + " " + StatusLineEvent}
 	}
 
-	b, _ := json.Marshal(settings)
+	b, _ := json.Marshal(settings) //nolint:errchkjson // strings only
 
 	return string(b)
 }
