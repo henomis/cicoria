@@ -106,6 +106,12 @@ func TestCallAsk(t *testing.T) {
 	if got := web.Queue[0]; got.Text != want || got.From != fromAnswer {
 		t.Errorf("answer = %+v\nwant text %q", got, want)
 	}
+	// The agent answered, not the user: it is no act of theirs.
+	for _, e := range eventsOf(m, session.KindQueue) {
+		if e.S == web.ID && e.V == fromAnswer && humanAct(e) {
+			t.Errorf("the answer is recorded as the user's: %+v", e)
+		}
+	}
 }
 
 func TestCallRefused(t *testing.T) {

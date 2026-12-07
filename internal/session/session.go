@@ -350,7 +350,7 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	}
 }
 
-// MarkRead records that the user opened the diff of a file.
+// MarkRead records that the user read the diff of a file.
 func (s *Session) MarkRead(path string, now time.Time) {
 	if s.Read == nil {
 		s.Read = map[string]time.Time{}
@@ -359,7 +359,7 @@ func (s *Session) MarkRead(path string, now time.Time) {
 }
 
 // Unread reports whether the agent changed a file after the user last
-// opened its diff. A file the agent has not changed in this run is not
+// read its diff. A file the agent has not changed in this run is not
 // unread.
 func (s *Session) Unread(path string) bool {
 	at, ok := s.Touched[path]
@@ -367,7 +367,7 @@ func (s *Session) Unread(path string) bool {
 }
 
 // UnreadCount is how many of the files the agent changed in this run the
-// user has not opened since.
+// user has not read since.
 // shortcut: a file committed or reverted stops counting only once the
 // session is on screen and its changes are read again; look at every
 // session's changes if the meter misleads.
