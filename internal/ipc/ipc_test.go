@@ -89,7 +89,7 @@ func TestCloseWhileEventsArrive(t *testing.T) {
 		closed := make(chan struct{})
 
 		go func() {
-			for range srv.Events() {
+			for range srv.Events() { //nolint:revive // drain until the server closes
 			}
 
 			close(closed)
@@ -155,7 +155,7 @@ func TestCallWithoutReplyFails(t *testing.T) {
 }
 
 // Answering an event that carries no call does nothing.
-func TestAnswerWithoutCall(t *testing.T) {
+func TestAnswerWithoutCall(_ *testing.T) {
 	Event{Session: "s1"}.Answer(Reply{OK: true})
 }
 

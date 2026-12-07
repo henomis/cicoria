@@ -161,7 +161,7 @@ func (m *Model) noteKey(now time.Time) {
 		m.awayFrom = m.lastKey
 	}
 
-	if m.lastKey.IsZero() || now.Sub(m.lastKey) >= breakMin {
+	if m.lastKey.IsZero() || now.Sub(m.lastKey) >= shortestBreak {
 		m.activeFrom = now
 	}
 
