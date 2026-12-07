@@ -135,7 +135,7 @@ type live struct {
 	// 0 when they are on one.
 	active time.Duration
 	// working is how many agents work now, unread how many files they
-	// changed that the user has not opened.
+	// changed that the user has not read.
 	working, unread int
 	shells          []string
 }
@@ -208,7 +208,7 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 		at(rule{label: "acts in another session, last hour", short: "switches, 1 h",
 			val: switches, raised: switchesRaised, high: switchesHigh,
 			hint: "stay longer on one session"}),
-		at(rule{label: "changed files not opened", short: "not opened",
+		at(rule{label: "changed files not read", short: "not read",
 			val: in.unread, raised: unreadRaised, high: unreadHigh,
 			hint: "open their diffs in the changes panel, listed below"}),
 	}
@@ -570,7 +570,7 @@ func (m *Model) renderHealth() []string {
 		line("most switches in one hour", fmt.Sprint(sum.switchPeak), switchNote),
 	)
 
-	rows = append(rows, "", section("review · files changed and not opened", w))
+	rows = append(rows, "", section("review · files changed and not read", w))
 	reviewed := true
 	for _, s := range m.sessions {
 		if n := s.UnreadCount(); n > 0 && !isShell(s.Adapter) {

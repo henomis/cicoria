@@ -157,7 +157,7 @@ cicoria -version                     <span class="c"># which version this is</sp
           <tr><td>0</td><td>Board: the backlog, and every session by what it needs</td></tr>
           <tr><td>e</td><td>Timeline: what happened, and what you did</td></tr>
           <tr><td>i</td><td>Stats: how your work went, over days</td></tr>
-          <tr><td>y</td><td>Health: what is behind the brain fry meter</td></tr>
+          <tr><td>y</td><td>Health: what is behind the load meter</td></tr>
           <tr><td>z</td><td>Hold: pause queues, notifications and the web cockpit for a break</td></tr>
           <tr><td>v</td><td>Web cockpit: share sessions with a phone or a browser</td></tr>
           <tr><td>s f g</td><td>Focus the sessions, files, changes panel</td></tr>
@@ -281,7 +281,7 @@ cicoria -version                     <span class="c"># which version this is</sp
       </ul>
       <p>Outside a git repository the panel says so and the file tree lists the directory as it is.</p>
       <h3>Unread changes</h3>
-      <p>A <code>•</code> between the mark and the name, as in <code>M•api.go</code>, marks a file the agent changed since you last opened its diff, and the panel's title counts them. It counts what the agent wrote with its edit tools and, once its turn ends, the changed files written during the turn, as through <code>sed</code> in the shell; a file you or another session in the same directory wrote meanwhile counts too. Opening the diff clears the dot, the agent changing the file again brings it back, and a file that leaves the panel, as one committed, stops counting. It is kept only while cicoria runs: after a restart no file is marked until the agent changes it again. A diff narrowed to a commit marks nothing.</p>
+      <p>A <code>•</code> between the mark and the name, as in <code>M•api.go</code>, marks a file the agent changed since you last read its diff, and the panel's title counts them. It counts what the agent wrote with its edit tools and, once its turn ends, the changed files written during the turn, as through <code>sed</code> in the shell; a file you or another session in the same directory wrote meanwhile counts too. A diff on screen for 5 seconds, or scrolled, clears the dot; one opened and closed at once does not; the agent changing the file again brings it back, and a file that leaves the panel, as one committed, stops counting. It is kept only while cicoria runs: after a restart no file is marked until the agent changes it again. A diff narrowed to a commit marks nothing.</p>
       <p>A diff opens on the turn that last changed the file: when it started, what it was for, your prompt or the message cicoria sent, what the agent said at its end, and how many turns changed it before.</p>
       <h3>Commits</h3>
       <p>In either view, the commits panel under the changes lists the commits made since the base, newest first: short hash, subject and age. It is there only once there is one, and takes at most a quarter of the column. It reads <code>git log base..HEAD</code>, up to 200 commits, and is not a history browser: other branches and older commits are not listed.</p>
@@ -471,20 +471,27 @@ and add a test for it.</pre>
 
     <section id="health">
       <h2>Health</h2>
-      <p>Supervising several agents at once tires in a way of its own, called <q>AI brain fry</q>: a study of 1,488 workers (BCG, in Harvard Business Review, March 2026) found it in 17.8% of software engineers, with more mistakes, and output that grows with a second agent and falls from about the fourth. How it feels is a poor guide, so cicoria counts what you do. It never sends an agent anything for it.</p>
-      <p>The <strong>brain fry meter</strong>, a box under the files panel, shows the risk now: empty and <code>low</code> in green, half full and <code>raised</code> in yellow, full and <code>high</code> in red, with the rule behind it when there is room. It is the highest level of these rules, looked at every two seconds:</p>
+      <p>Supervising several agents at once tires in a way of its own. A survey of 1,488 US workers by BCG (<a href="https://hbr.org/2026/03/when-using-ai-leads-to-brain-fry">Bedard et al., <q>When Using AI Leads to 'Brain Fry'</q>, Harvard Business Review, March 2026</a>) calls it <q>AI brain fry</q>. It is a survey of what people say, not a measure of it, and no study gives limits for the rules below. So cicoria counts what you do, and every number is either a guess or taken from a source, as the table says. It measures load, not whether you lose skills. It never sends an agent anything for it.</p>
+      <p>The <strong>load meter</strong>, a box under the files panel, shows the load now: empty and <code>low</code> in green, half full and <code>raised</code> in yellow, full and <code>high</code> in red, with the rule behind it when there is room. It is the highest level of these rules, looked at every two seconds:</p>
+      <div class="table"><table>
+        <thead><tr><th>Rule</th><th>Raised</th><th>High</th><th>Where the numbers come from</th></tr></thead>
+        <tbody>
+          <tr><td>Switches in the last hour: acting in a session other than the one you acted in last</td><td>10</td><td>20</td><td>A guess from about 3 minutes to take up a session again: half the hour, then all of it. People stay about 3 minutes on one thing before they switch (<a href="https://www.ics.uci.edu/~gmark/CHI2004.pdf">González &amp; Mark, CHI 2004</a>).</td></tr>
+          <tr><td>Four or more agents working at once, in the last hour</td><td>10m, or four working now</td><td>30m</td><td>Four: most developers in a study ran two to four agents at once (<a href="https://arxiv.org/abs/2609.33113">Long et al., ParallelPilot, 2026, preprint</a>). The minutes are guesses.</td></tr>
+          <tr><td>Files an agent changed that you have not read since</td><td>10</td><td>20</td><td>High: reviews of 20 or more changed files get less useful (<a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2015/05/PID3556473.pdf">Czerwonka et al., Microsoft, 2015</a>), measured on one review, not on a backlog. Raised is half of it.</td></tr>
+        </tbody>
+      </table></div>
+      <p>A switch needs an act: a prompt, an answer, a card started, a message sent or queued. Going through sessions to look at them is not one. An answer given with a digit key in a menu of the agent, as <kbd>1</kbd>, is not seen, so the count can be low.</p>
+      <p>Two more rules count any long work, not supervision. The health view shows them as <strong>general workload</strong>, and they do not move the meter. Their numbers are guesses:</p>
       <div class="table"><table>
         <thead><tr><th>Rule</th><th>Raised</th><th>High</th></tr></thead>
         <tbody>
           <tr><td>Time acting in cicoria without a pause of 15 minutes</td><td>1h30</td><td>3h</td></tr>
           <tr><td>Time acting in cicoria in the last 24 hours, pauses of 15 minutes or more left out</td><td>4h</td><td>6h</td></tr>
-          <tr><td>Four or more agents working at once, in the last hour</td><td>10m, or four working now</td><td>30m</td></tr>
-          <tr><td>Changes of session in the last hour</td><td>20</td><td>40</td></tr>
-          <tr><td>Files an agent changed that you have not opened since</td><td>10</td><td>30</td></tr>
         </tbody>
       </table></div>
-      <p>Acting counts your keys and what the history records: prompts, answers, messages you send or queue, cards you start and changes of session. Reading with no key pressed looks like a pause. Brain fry comes from how much you supervise, not from the time of day, so no rule knows your working hours. The thresholds come from research, not from your days, and may change.</p>
-      <p>A click on the meter, or <kbd>ctrl+a</kbd> <kbd>y</kbd>, opens the <strong>health view</strong>. First, live, every rule: its level (<code>·</code> low, <code>◇</code> near when it is three quarters of the way to raised, <code>▲</code> raised, <code>■</code> high), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days: the longest stretch without a pause and the breaks you took, your active time and the most of it in one day, how long four or more agents worked at once, and the most changes of session in one hour. Last, for each session, the files it changed that you have not opened.</p>
+      <p>Acting counts your keys, mouse clicks and the wheel, and what the history records: prompts, answers, messages you send or queue and cards you start. Reading without any of them looks like a pause. Load comes from how much you supervise, not from the time of day, so no rule knows your working hours. The numbers are starting guesses, to be tuned, and may change.</p>
+      <p>A click on the meter, or <kbd>ctrl+a</kbd> <kbd>y</kbd>, opens the <strong>health view</strong>. First, live, the rules of the load, then those of general workload, each with its level (<code>·</code> low, <code>◇</code> near when it is three quarters of the way to raised, <code>▲</code> raised, <code>■</code> high), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days: the longest stretch without a pause and the breaks you took, your active time and the most of it in one day, how long four or more agents worked at once, and the most switches in one hour. Last, for each session, the files it changed that you have not read.</p>
       <div class="table"><table>
         <thead><tr><th>Key, in the health view</th><th>What it does</th></tr></thead>
         <tbody>
@@ -495,7 +502,7 @@ and add a test for it.</pre>
         </tbody>
       </table></div>
       <h3>Hold</h3>
-      <p><kbd>ctrl+a</kbd> <kbd>z</kbd>, or <kbd>z</kbd> in the health view, holds everything for a break of at least 15 minutes, the time a break needs to restore attention:</p>
+      <p><kbd>ctrl+a</kbd> <kbd>z</kbd>, or <kbd>z</kbd> in the health view, holds everything for a break of at least 15 minutes. Short breaks lower fatigue a little (<a href="https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0272460">Albulescu et al., PLOS ONE, 2022</a>); 15 minutes is a guess, longer than the breaks of that study. While the hold lasts, the agents do not work:</p>
       <ul>
         <li>Every queue is paused, no desktop notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.</li>
         <li>The agents go out of sight: the screen shows the hold, how long it has lasted against the 15 minutes, and what is paused.</li>
@@ -597,7 +604,7 @@ and add a test for it.</pre>
           <tr><td>ports_per_session</td><td><code>10</code></td><td>How many ports each session has to itself, from <code>CICORIA_PORT</code> up</td></tr>
           <tr><td>timeline.text</td><td><code>"preview"</code></td><td>What the <a href="#timeline">timeline</a>'s history keeps of the messages and prompts you send, and of what agents answer: <code>"none"</code>, <code>"preview"</code>, the first 120 characters, or <code>"full"</code></td></tr>
           <tr><td>timeline.keep_days</td><td><code>30</code></td><td>How many days of history are kept</td></tr>
-          <tr><td>health.meter</td><td><code>true</code></td><td>Show the brain fry meter under the files panel</td></tr>
+          <tr><td>health.meter</td><td><code>true</code></td><td>Show the load meter under the files panel</td></tr>
           <tr><td>health.warn_agents</td><td><code>4</code></td><td>How many agents working at once a new session is warned of; <code>0</code> never warns</td></tr>
           <tr><td>worktree_dir</td><td><code>""</code></td><td>Where <a href="#worktrees">worktrees</a> go, as <code>&lt;worktree_dir&gt;/&lt;repository&gt;/&lt;session&gt;</code>: an absolute path, or one that starts with <code>~</code>. <code>""</code> puts them next to the repository</td></tr>
         </tbody>
