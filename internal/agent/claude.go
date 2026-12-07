@@ -170,7 +170,8 @@ type claudeStatus struct {
 	} `json:"context_window"`
 	Limits map[string]*struct {
 		Percent float64 `json:"used_percentage"`
-		Resets  int64   `json:"resets_at"`
+		// Resets is Unix seconds or an RFC 3339 time: both are read.
+		Resets json.RawMessage `json:"resets_at"`
 	} `json:"rate_limits"`
 	Workspace struct {
 		ProjectDir string `json:"project_dir"`
@@ -193,14 +194,26 @@ func statusUsage(payload []byte) (Update, bool) {
 	}
 	for _, l := range claudeLimits {
 		if w := st.Limits[l.key]; w != nil {
-			lim := Limit{Label: l.label, Percent: w.Percent}
-			if w.Resets > 0 {
-				lim.Resets = time.Unix(w.Resets, 0)
-			}
+			lim := Limit{Label: l.label, Percent: w.Percent, Resets: resetsAt(w.Resets)}
 			u.Limits = append(u.Limits, lim)
 		}
 	}
 	return Update{Usage: u}, true
+}
+
+// resetsAt reads when a limit resets, given as Unix seconds or as an
+// RFC 3339 time; zero when it is neither.
+func resetsAt(raw json.RawMessage) time.Time {
+	var secs float64
+	var text string
+	switch {
+	case json.Unmarshal(raw, &secs) == nil && secs > 0:
+		return time.Unix(int64(secs), 0)
+	case json.Unmarshal(raw, &text) == nil:
+		t, _ := time.Parse(time.RFC3339, text)
+		return t
+	}
+	return time.Time{}
 }
 
 // UserStatusLine returns the status line command the user set for Claude
