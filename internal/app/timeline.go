@@ -617,53 +617,7 @@ func (m *Model) renderTimeline() []string {
 	rows := []string{ui.Reverse.Render(ui.Fit(m.timelineHeader(t, lanes, now), m.width))}
 
 	if m.width >= timelineNarrow && len(lanes) > 0 {
-		// The bars take at most half of the screen; those that wait for
-		// you and the one of the line under the cursor stay.
-		fits := max((height-6)/2, 1)
-
-		var shown []lane
-		for _, l := range lanes {
-			if len(shown) < fits-1 || l.waiting() || sel != nil && l.id == sel.id {
-				shown = append(shown, l)
-			}
-		}
-
-		if len(shown) == len(lanes)-1 && len(shown) < fits {
-			shown = lanes
-		}
-
-		var from, to time.Time
-		if sel != nil {
-			from, to = sel.span.From, sel.span.To
-			if from.IsZero() {
-				from, to = sel.at, sel.at
-			}
-		}
-
-		rows = append(rows, t.AxisSpan(from, to))
-
-		bars := make([]ui.Bar, len(shown))
-		for k, l := range shown {
-			label := l.name
-			if l.s != nil {
-				mark := " "
-				if !l.s.Adapter.ReportsStatus() {
-					mark = "~"
-				}
-
-				label = ui.Fit(l.name, t.LabelWidth-5) + " " + statusGlyph(l.s) + mark
-			}
-
-			bars[k] = ui.Bar{Label: label, Periods: l.periods, Dim: l.s == nil}
-			if sel != nil && l.id == sel.id {
-				bars[k].Selected, bars[k].Span = true, sel.span
-			}
-		}
-
-		rows = append(rows, t.Render(bars)...)
-		if more := len(lanes) - len(shown); more > 0 {
-			rows = append(rows, ui.Dim.Render(ui.Fit(fmt.Sprintf(" +%d more, quiet or not in sight", more), m.width)))
-		}
+		rows = append(rows, m.timelineBars(t, lanes, sel, height)...)
 	}
 
 	rule := ui.Dim.Render(strings.Repeat("─", max(m.width, 0)))
@@ -674,41 +628,7 @@ func (m *Model) renderTimeline() []string {
 		nameW = max(nameW, min(ansi.StringWidth(e.name), 16))
 	}
 
-	draw := func(k int) string {
-		e := lines[k]
-
-		when := e.at.Format("15:04")
-		switch {
-		case e.now:
-			when = "now  "
-		case now.Sub(e.at) > 20*time.Hour:
-			when = e.at.Format("Mon 15:04")
-		}
-
-		kind, text, outcome := string(e.kind), e.text, e.outcome
-
-		if k != i {
-			switch {
-			case e.kind == '▲':
-				kind, text = ui.Warn.Render(kind), ui.Warn.Render(text)
-			case e.kind == '✕':
-				kind, text = ui.Bad.Render(kind), ui.Bad.Render(text)
-			case e.bad:
-				outcome = ui.Bad.Render(outcome)
-			case e.kind == '◆' || e.kind == '●':
-				kind, text = ui.Dim.Render(kind), ui.Dim.Render(text)
-			default:
-				kind = ui.Accent.Render(kind)
-			}
-		}
-
-		lead := " "
-		if k == i {
-			lead = "▸"
-		}
-
-		return ui.Selected(lead+when+" "+ui.Fit(e.name, nameW)+" "+kind+" "+text+outcome, m.width, k == i, true)
-	}
+	draw := func(k int) string { return m.timelineLine(lines[k], nameW, now, k == i) }
 
 	// What needs you or works now stays in sight.
 	first := slices.IndexFunc(lines, func(e entry) bool { return !e.now })
@@ -739,15 +659,8 @@ func (m *Model) renderTimeline() []string {
 	log := lines[first:]
 
 	var out []string
-
 	if len(log) == 0 {
-		// "the last 30m", or "since you left at 15:04".
-		when := m.timelineTitle(now)
-		if strings.HasPrefix(when, "the last") {
-			when = "in " + when
-		}
-
-		out = append(out, ui.Dim.Render(ui.Fit("  Nothing from you "+when+". - shows a longer time.", m.width)))
+		out = append(out, m.timelineEmpty(now))
 	}
 
 	cur := max(i-first, 0)
@@ -777,6 +690,105 @@ func (m *Model) renderTimeline() []string {
 	}
 
 	return rows
+}
+
+// timelineEmpty says the log of the timeline has nothing in it.
+func (m *Model) timelineEmpty(now time.Time) string {
+	// "the last 30m", or "since you left at 15:04".
+	when := m.timelineTitle(now)
+	if strings.HasPrefix(when, "the last") {
+		when = "in " + when
+	}
+
+	return ui.Dim.Render(ui.Fit("  Nothing from you "+when+". - shows a longer time.", m.width))
+}
+
+// timelineBars draws the axis and the bars of the sessions. The bars take
+// at most half of the screen; those that wait for you and the one of the
+// line under the cursor stay.
+func (m *Model) timelineBars(t ui.Timeline, lanes []lane, sel *entry, height int) []string {
+	fits := max((height-6)/2, 1)
+
+	var shown []lane
+	for _, l := range lanes {
+		if len(shown) < fits-1 || l.waiting() || sel != nil && l.id == sel.id {
+			shown = append(shown, l)
+		}
+	}
+
+	if len(shown) == len(lanes)-1 && len(shown) < fits {
+		shown = lanes
+	}
+
+	var from, to time.Time
+	if sel != nil {
+		from, to = sel.span.From, sel.span.To
+		if from.IsZero() {
+			from, to = sel.at, sel.at
+		}
+	}
+
+	rows := []string{t.AxisSpan(from, to)}
+
+	bars := make([]ui.Bar, len(shown))
+	for k, l := range shown {
+		label := l.name
+		if l.s != nil {
+			mark := " "
+			if !l.s.Adapter.ReportsStatus() {
+				mark = "~"
+			}
+
+			label = ui.Fit(l.name, t.LabelWidth-5) + " " + statusGlyph(l.s) + mark
+		}
+
+		bars[k] = ui.Bar{Label: label, Periods: l.periods, Dim: l.s == nil}
+		if sel != nil && l.id == sel.id {
+			bars[k].Selected, bars[k].Span = true, sel.span
+		}
+	}
+
+	rows = append(rows, t.Render(bars)...)
+	if more := len(lanes) - len(shown); more > 0 {
+		rows = append(rows, ui.Dim.Render(ui.Fit(fmt.Sprintf(" +%d more, quiet or not in sight", more), m.width)))
+	}
+
+	return rows
+}
+
+// timelineLine draws a line of the log of the timeline.
+func (m *Model) timelineLine(e entry, nameW int, now time.Time, selected bool) string {
+	when := e.at.Format("15:04")
+	switch {
+	case e.now:
+		when = "now  "
+	case now.Sub(e.at) > 20*time.Hour:
+		when = e.at.Format("Mon 15:04")
+	}
+
+	kind, text, outcome := string(e.kind), e.text, e.outcome
+
+	if !selected {
+		switch {
+		case e.kind == '▲':
+			kind, text = ui.Warn.Render(kind), ui.Warn.Render(text)
+		case e.kind == '✕':
+			kind, text = ui.Bad.Render(kind), ui.Bad.Render(text)
+		case e.bad:
+			outcome = ui.Bad.Render(outcome)
+		case e.kind == '◆' || e.kind == '●':
+			kind, text = ui.Dim.Render(kind), ui.Dim.Render(text)
+		default:
+			kind = ui.Accent.Render(kind)
+		}
+	}
+
+	lead := " "
+	if selected {
+		lead = "▸"
+	}
+
+	return ui.Selected(lead+when+" "+ui.Fit(e.name, nameW)+" "+kind+" "+text+outcome, m.width, selected, true)
 }
 
 // timelineHeader says what time the timeline shows, how long agents waited
