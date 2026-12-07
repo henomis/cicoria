@@ -15,6 +15,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -250,11 +251,7 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 	e := l.events[k]
 	line := entry{at: e.T, id: l.id, name: l.name, kind: '›', span: ui.Period{From: e.T, To: e.T}}
 
-	web := ""
-	if e.Src == session.FromWeb {
-		web = " from the web"
-	}
-
+	web := fromWeb(e)
 	with := func(text string, r result) (entry, bool) {
 		line.text, line.outcome, line.said, line.bad = text, r.text, r.said, line.bad || r.bad
 		if !r.from.IsZero() {
@@ -268,91 +265,23 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 	case session.KindAnswer:
 		line.kind = '↵'
 
-		text := "answered"
-		if e.V != "" {
-			text += " “" + e.V + "”"
-		}
-
-		text += web
-		// How long the agent waited for it.
-		for j := k - 1; j >= 0; j-- {
-			if p := l.events[j]; p.K == session.KindStatus {
-				if p.V == agent.NeedsInput.String() {
-					line.span.From = p.T
-					if e.T.Sub(p.T) >= time.Minute {
-						text += " · it waited " + span(e.T.Sub(p.T))
-					}
-				}
-
-				break
-			}
+		text, waited := l.answered(k, web)
+		if !waited.IsZero() {
+			line.span.From = waited
 		}
 
 		return with(text, result{})
 	case session.KindPromptTyped:
-		text := "typed a prompt"
-		if e.X != "" {
-			text = turnTyped + quoted(e)
-		} else if e.N > 0 {
-			text += " (its text is not kept)"
-		}
-
-		return with(text, l.outcome(k, now))
+		return with(typed(e), l.outcome(k, now))
 	case session.KindQueue, session.KindSend:
-		// What the queue sends was said when it was queued.
-		if e.K == session.KindSend && e.Src == "" {
+		// What the queue sends was said when it was queued, and what a card
+		// sends is said by the card's line.
+		if e.K == session.KindSend && e.Src == "" || e.V == fromCard {
 			return entry{}, false
 		}
 
-		verb := "queued"
-		if e.K == session.KindSend {
-			verb = "sent"
-		}
-
-		var text string
-
-		switch e.V {
-		case fromCard:
-			// The card's line says it.
-			return entry{}, false
-		case fromNotes:
-			text = verb + " review notes" + web
-		case fromAsk:
-			line.kind = '?'
-
-			if e.To != "" {
-				text = "asked" + quoted(e) + " from " + name(e.To)
-			} else {
-				text = "got" + quoted(e) + " from another session"
-			}
-		case fromAnswer:
-			line.kind = '‹'
-			text = "got the answer it asked another session for"
-		case fromAgent, fromAgentAsk:
-			// Agents send messages and questions on their own: the line says
-			// whose it was.
-			sender := "another session"
-			if e.To != "" {
-				sender = name(e.To)
-			}
-
-			text = "got" + quoted(e) + " from the agent of " + sender
-			if e.V == fromAgentAsk {
-				line.kind = '?'
-				text = "was asked" + quoted(e) + " by the agent of " + sender
-			}
-		default:
-			what := quoted(e)
-			if what == "" {
-				what = " a message"
-			}
-
-			if e.To != "" {
-				what += ", for " + name(e.To) + " to answer"
-			}
-
-			text = verb + what + web
-		}
+		text, kind := message(e, name, web)
+		line.kind = cmp.Or(kind, line.kind)
 
 		return with(text, l.outcome(k, now))
 	case session.KindInterrupted:
@@ -373,39 +302,16 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 	case session.KindCardStart:
 		line.kind = '□'
 
-		text := "started the card “" + e.V + "”"
-		if w := l.near(k, session.KindWorktreeAdd, nil); w >= 0 {
-			text += " in " + tilde(l.events[w].V)
-		}
-		// Its prompt goes out through the queue once the agent is ready:
-		// the first one sent after it is what came of it.
-		var r result
-
-		for j := k + 1; j < len(l.events); j++ {
-			if f := l.events[j]; f.K == session.KindSend && f.V == fromCard {
-				r = l.outcome(j, now)
-				break
-			}
-		}
-
-		return with(text, r)
+		return with(l.cardStarted(k, now))
 	case session.KindTurnFailed:
-		// A turn a message of yours started fails on that message's line.
-		for j := k - 1; j >= 0; j-- {
-			if l.events[j].K == session.KindTurnStart {
-				if l.causeOf(j) >= 0 {
-					return entry{}, false
-				}
-
-				line.kind, line.bad = '✕', true
-
-				return with("a turn failed after "+span(e.T.Sub(l.events[j].T)), result{from: l.events[j].T, to: e.T})
-			}
+		text, r, ok := l.failed(k)
+		if !ok {
+			return entry{}, false
 		}
 
 		line.kind, line.bad = '✕', true
 
-		return with("a turn failed", result{})
+		return with(text, r)
 	case session.KindSessionClose:
 		line.kind = '○'
 		return with("closed it", result{})
@@ -413,6 +319,139 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 	}
 
 	return entry{}, false
+}
+
+// fromWeb is what a line adds when its event came from the web cockpit.
+func fromWeb(e session.Event) string {
+	if e.Src == session.FromWeb {
+		return " from the web"
+	}
+
+	return ""
+}
+
+// typed says what a prompt the user typed was.
+func typed(e session.Event) string {
+	switch {
+	case e.X != "":
+		return "typed" + quoted(e)
+	case e.N > 0:
+		return "typed a prompt (its text is not kept)"
+	default:
+		return "typed a prompt"
+	}
+}
+
+// answered says what event k, an answer, was, from the web or not, and when the agent started
+// to wait for it, if it did.
+func (l lane) answered(k int, web string) (string, time.Time) {
+	e := l.events[k]
+
+	text := "answered"
+	if e.V != "" {
+		text += " “" + e.V + "”"
+	}
+
+	text += web
+	// How long the agent waited for it.
+	for j := k - 1; j >= 0; j-- {
+		if p := l.events[j]; p.K == session.KindStatus {
+			if p.V != agent.NeedsInput.String() {
+				return text, time.Time{}
+			}
+
+			if e.T.Sub(p.T) >= time.Minute {
+				text += " · it waited " + span(e.T.Sub(p.T))
+			}
+
+			return text, p.T
+		}
+	}
+
+	return text, time.Time{}
+}
+
+// message says what a message queued or sent was, and the mark of its line
+// when it is not the usual one.
+func message(e session.Event, name func(id string) string, web string) (string, rune) {
+	verb := "queued"
+	if e.K == session.KindSend {
+		verb = "sent"
+	}
+
+	switch e.V {
+	case fromNotes:
+		return verb + " review notes" + web, 0
+	case fromAsk:
+		if e.To != "" {
+			return "asked" + quoted(e) + " from " + name(e.To), '?'
+		}
+
+		return "got" + quoted(e) + " from another session", '?'
+	case fromAnswer:
+		return "got the answer it asked another session for", '‹'
+	case fromAgent, fromAgentAsk:
+		// Agents send messages and questions on their own: the line says
+		// whose it was.
+		sender := "another session"
+		if e.To != "" {
+			sender = name(e.To)
+		}
+
+		if e.V == fromAgentAsk {
+			return "was asked" + quoted(e) + " by the agent of " + sender, '?'
+		}
+
+		return "got" + quoted(e) + " from the agent of " + sender, 0
+	default:
+	}
+
+	what := quoted(e)
+	if what == "" {
+		what = " a message"
+	}
+
+	if e.To != "" {
+		what += ", for " + name(e.To) + " to answer"
+	}
+
+	return verb + what + web, 0
+}
+
+// cardStarted says what event k, a card that started, was, and what came
+// of it.
+func (l lane) cardStarted(k int, now time.Time) (string, result) {
+	text := "started the card “" + l.events[k].V + "”"
+	if w := l.near(k, session.KindWorktreeAdd, nil); w >= 0 {
+		text += " in " + tilde(l.events[w].V)
+	}
+	// Its prompt goes out through the queue once the agent is ready: the
+	// first one sent after it is what came of it.
+	for j := k + 1; j < len(l.events); j++ {
+		if f := l.events[j]; f.K == session.KindSend && f.V == fromCard {
+			return text, l.outcome(j, now)
+		}
+	}
+
+	return text, result{}
+}
+
+// failed says what event k, a turn that failed, was. A turn a message of
+// yours started fails on that message's line: it reports false then.
+func (l lane) failed(k int) (string, result, bool) {
+	for j := k - 1; j >= 0; j-- {
+		if l.events[j].K == session.KindTurnStart {
+			if l.causeOf(j) >= 0 {
+				return "", result{}, false
+			}
+
+			from := l.events[j].T
+
+			return "a turn failed after " + span(l.events[k].T.Sub(from)), result{from: from, to: l.events[k].T}, true
+		}
+	}
+
+	return "a turn failed", result{}, true
 }
 
 // question returns what a session that needs you asks, as far as it is
