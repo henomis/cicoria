@@ -104,7 +104,7 @@ func (m *Model) stopWeb() {
 	}
 }
 
-func (m *Model) webKey(key string) tea.Cmd {
+func (m *Model) webKey(key string) {
 	switch key {
 	case "j", keyDown:
 		m.webCursor = min(m.webCursor+1, len(m.sessions)-1)
@@ -134,8 +134,6 @@ func (m *Model) webKey(key string) tea.Cmd {
 	}
 
 	m.publish()
-
-	return nil
 }
 
 // publish hands the web cockpit what it shows: the shared sessions, with
