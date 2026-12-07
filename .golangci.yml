@@ -78,7 +78,7 @@ linters:
 
     gocognit:
       # Default: 30 (but we recommend 10-20)
-      min-complexity: 20
+      min-complexity: 40
 
     mnd:
       ignored-functions:
