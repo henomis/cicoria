@@ -480,6 +480,7 @@ func (s *Session) Tick(active bool, now time.Time) {
 		}
 	case agent.Starting:
 		s.become(agent.Idle)
+	default:
 	}
 }
 

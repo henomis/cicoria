@@ -327,6 +327,7 @@ func (r *markdown) table(n *east.Table) {
 				case east.AlignCenter:
 					left = right / 2
 					right -= left
+				default:
 				}
 			}
 

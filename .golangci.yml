@@ -49,6 +49,10 @@ linters:
       min-len: 2
       min-occurrences: 2
 
+    exhaustive:
+      # A default case handles the values a switch leaves out.
+      default-signifies-exhaustive: true
+
     errcheck:
       check-type-assertions: true
 
