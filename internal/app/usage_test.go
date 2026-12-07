@@ -112,6 +112,9 @@ func TestResets(t *testing.T) {
 		2*time.Hour + 5*time.Minute:  "2h5m",
 		4*24*time.Hour + 7*time.Hour: "4d7h",
 		-time.Minute:                 "0m",
+		// Rounding up to the minute moves to the next unit.
+		59*time.Minute + 30*time.Second:                "1h0m",
+		23*time.Hour + 59*time.Minute + 30*time.Second: "1d0h",
 	} {
 		if got := resets(now.Add(d), now); got != want {
 			t.Errorf("resets(%v) = %q, want %q", d, got, want)
