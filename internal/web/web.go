@@ -191,7 +191,13 @@ func Start(addr string) (*Server, error) {
 		data:     []byte(`{"workspace":"","sessions":[]}`),
 		watching: map[string]int{},
 	}
-	tcp := ln.Addr().(*net.TCPAddr)
+	tcp, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		_ = ln.Close()
+
+		return nil, fmt.Errorf("listener address %v is not TCP", ln.Addr())
+	}
+
 	s.url = fmt.Sprintf("http://%s/?t=%s", reachable(tcp), s.token)
 	s.local = tcp.IP.IsLoopback()
 
@@ -427,7 +433,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
+	_ = json.NewEncoder(w).Encode(out) //nolint:errchkjson // the page may be gone
 }
 
 // diff gives the diff of one changed file. Only a file git lists as

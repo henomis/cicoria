@@ -32,8 +32,9 @@ import (
 
 // bearer is a client that sends the token of the link.
 type bearer struct {
-	token string
 	http.Client
+
+	token string
 }
 
 func (b *bearer) Do(req *http.Request) (*http.Response, error) {
