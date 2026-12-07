@@ -61,6 +61,7 @@ func TestClaudeMapEvent(t *testing.T) {
 		{`{"hook_event_name":"SubagentStop"}`, Update{}, false},
 		{`garbage`, Update{}, false},
 	}
+
 	c := NewClaude(nil)
 	for _, tt := range tests {
 		got, ok := c.MapEvent(ipc.Event{Payload: json.RawMessage(tt.payload)})
@@ -72,6 +73,7 @@ func TestClaudeMapEvent(t *testing.T) {
 
 func TestClaudeCommand(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+
 	c := NewClaude(nil)
 	o := LaunchOpts{SessionID: "abc", Dir: "/work/my.repo", Self: "/bin/cicoria", Socket: "/run/c.sock"}
 
@@ -79,9 +81,11 @@ func TestClaudeCommand(t *testing.T) {
 	if got := cmd.Args[:3]; !slices.Equal(got, []string{"claude", "--session-id", "abc"}) {
 		t.Errorf("new session args = %v", got)
 	}
+
 	if cmd.Dir != o.Dir {
 		t.Errorf("Dir = %q", cmd.Dir)
 	}
+
 	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") || !slices.Contains(cmd.Env, "CICORIA_SOCK=/run/c.sock") {
 		t.Error("session environment not set")
 	}
@@ -95,6 +99,7 @@ func TestClaudeCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(cmd.Args[len(cmd.Args)-1]), &settings); err != nil {
 		t.Fatalf("settings are not JSON: %v", err)
 	}
+
 	for _, name := range claudeHookEvents {
 		h := settings.Hooks[name]
 		if len(h) != 1 || len(h[0].Hooks) != 1 || h[0].Hooks[0].Command != `"/bin/cicoria" hook` {
@@ -105,10 +110,12 @@ func TestClaudeCommand(t *testing.T) {
 	// A conversation the user sent a message in is resumed, under its own
 	// ID.
 	o.Resume = "later"
+
 	cmd = c.Command(o)
 	if got := cmd.Args[:3]; !slices.Equal(got, []string{"claude", "--resume", "later"}) {
 		t.Errorf("args with a conversation = %v", got)
 	}
+
 	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") {
 		t.Error("the session lost its own ID")
 	}
@@ -119,12 +126,14 @@ func TestClaudeStatusLine(t *testing.T) {
 	for _, usage := range []bool{false, true} {
 		o := LaunchOpts{SessionID: "abc", Dir: "/w", Self: "/bin/cicoria", Socket: "/run/c.sock", Usage: usage}
 		args := NewClaude(nil).Command(o).Args
+
 		var settings struct {
 			StatusLine *struct{ Type, Command string }
 		}
 		if err := json.Unmarshal([]byte(args[len(args)-1]), &settings); err != nil {
 			t.Fatal(err)
 		}
+
 		switch {
 		case !usage && settings.StatusLine != nil:
 			t.Errorf("status line without usage: %+v", settings.StatusLine)
@@ -141,6 +150,7 @@ func TestClaudeUsage(t *testing.T) {
 	payload := `{"context_window":{"context_window_size":200000,"used_percentage":62},
 		"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":1796640000},"seven_day":{"used_percentage":12.5,"resets_at":"2026-12-12T09:00:00Z"}}}`
 	got, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(payload)})
+
 	want := &Usage{Context: 62, Window: 200000, Limits: []Limit{
 		{Label: "5h", Percent: 31, Resets: time.Unix(1796640000, 0)},
 		{Label: "week", Percent: 12.5, Resets: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)},
@@ -155,6 +165,7 @@ func TestClaudeUsage(t *testing.T) {
 	if !ok || !reflect.DeepEqual(got.Usage, &Usage{Window: 1000000}) {
 		t.Errorf("MapEvent before an answer = %+v, %v", got.Usage, ok)
 	}
+
 	for _, p := range []string{`{}`, `garbage`} {
 		if _, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(p)}); ok {
 			t.Errorf("MapEvent(%s) reported usage", p)
@@ -166,6 +177,7 @@ func TestClaudeUsage(t *testing.T) {
 // file it writes, a string input as it is, and a long one cut.
 func TestToolOf(t *testing.T) {
 	long := strings.Repeat("x", maxToolDetail+10)
+
 	tests := []struct {
 		name, input string
 		want        Tool

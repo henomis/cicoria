@@ -34,10 +34,12 @@ type canvas struct {
 
 func newCanvas(w, h int) *canvas {
 	w, h = max(w, 0), max(h, 0)
+
 	c := &canvas{w: w, h: h, cells: make([]rune, w*h), styles: make([]*lipgloss.Style, w*h)}
 	for i := range c.cells {
 		c.cells[i] = ' '
 	}
+
 	return c
 }
 
@@ -46,6 +48,7 @@ func (c *canvas) put(x, y int, r rune, st *lipgloss.Style) {
 	if x < 0 || x >= c.w || y < 0 || y >= c.h {
 		return
 	}
+
 	c.cells[y*c.w+x], c.styles[y*c.w+x] = r, st
 }
 
@@ -65,21 +68,28 @@ func (c *canvas) rows() []string {
 	out := make([]string, c.h)
 	for y := range out {
 		var b strings.Builder
+
 		for x := 0; x < c.w; {
 			st := c.styles[y*c.w+x]
+
 			end := x
 			for end < c.w && c.styles[y*c.w+end] == st {
 				end++
 			}
+
 			run := string(c.cells[y*c.w+x : y*c.w+end])
 			if st != nil {
 				run = st.Render(run)
 			}
+
 			b.WriteString(run)
+
 			x = end
 		}
+
 		out[y] = b.String()
 	}
+
 	return out
 }
 
@@ -89,6 +99,7 @@ func scatter(x, y int) int {
 	n := uint32(x)*73856093 ^ uint32(y)*19349663
 	n ^= n >> 13
 	n *= 0x5bd1e995
+
 	return int((n ^ n>>15) % 1000)
 }
 
@@ -132,8 +143,10 @@ func Liftoff(p float64, width, height int) []string {
 	for y := top + len(rocket) + len(flames[0]); y < pad; y++ {
 		c.put(x+3+scatter(1, y)%2, y, []rune(".:'")[scatter(2, y)%3], &Dim)
 	}
+
 	c.draw(x, top, rocket, &Bold)
 	c.draw(x, top+len(rocket), flames[int(p*16)%2], &Warn)
+
 	return c.rows()
 }
 
@@ -143,6 +156,7 @@ func Burst(p float64, width, height int) []string {
 	cx, cy := width/2, height/2
 
 	spark, st := '#', &Warn
+
 	switch {
 	case p > 0.75:
 		spark, st = '.', &Dim
@@ -163,9 +177,11 @@ func Burst(p float64, width, height int) []string {
 			c.put(x, y, spark, st)
 		}
 	}
+
 	if p < 0.5 {
 		c.draw(cx-3, cy, []string{"*poof*"}, &Bold)
 	}
+
 	return c.rows()
 }
 
@@ -216,7 +232,9 @@ var plant = []struct{ flower, stem []string }{
 // grown draws the plant at a stage of its growth, with words under it.
 func grown(stage int, words string, width, height int) []string {
 	c := newCanvas(width, height)
+
 	const artW, tallest = 13, 8
+
 	x := (width - artW) / 2
 	// The ground stays where the full plant, with the words, is centred.
 	ground := (height-tallest-3)/2 + tallest
@@ -226,6 +244,7 @@ func grown(stage int, words string, width, height int) []string {
 	c.draw(x, ground-len(st.stem)-len(st.flower), st.flower, &Info)
 	c.draw(x, ground, []string{strings.Repeat("~", artW)}, &Dim)
 	c.draw((width-len(words))/2, ground+2, []string{words}, &Bold)
+
 	return c.rows()
 }
 
@@ -236,6 +255,7 @@ func Bloom(p float64, width, height int) []string {
 	// while it grows.
 	stage := int(p * 1.25 * float64(len(plant)))
 	letters := min(int(p*1.4*float64(len(name))), len(name))
+
 	return grown(stage, name[:letters], width, height)
 }
 

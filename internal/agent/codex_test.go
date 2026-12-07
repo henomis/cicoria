@@ -41,11 +41,13 @@ func TestCodexMapEvent(t *testing.T) {
 		// A patch names its files from the directory the agent works in.
 		{
 			`{"hook_event_name":"PostToolUse","cwd":"/p","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: api/a.go\n@@\n-a\n+b\n*** End Patch"}}`,
-			Update{Status: Working, HasStatus: true, File: "/p/api/a.go"}, true,
+			Update{Status: Working, HasStatus: true, File: "/p/api/a.go"},
+			true,
 		},
 		{
 			`{"hook_event_name":"PostToolUse","cwd":"/p","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: /q/b.go\n+b\n*** End Patch"}}`,
-			Update{Status: Working, HasStatus: true, File: "/q/b.go"}, true,
+			Update{Status: Working, HasStatus: true, File: "/q/b.go"},
+			true,
 		},
 		{`{"hook_event_name":"PostToolUse","tool_name":"apply_patch","tool_input":"*** Begin Patch"}`, working, true},
 		// A turn the user stopped is over, with no answer to follow up on.
@@ -55,6 +57,7 @@ func TestCodexMapEvent(t *testing.T) {
 		{`{"hook_event_name":"SessionEnd","reason":"other"}`, Update{}, false},
 		{`garbage`, Update{}, false},
 	}
+
 	c := NewCodex(nil)
 	for _, tt := range tests {
 		got, ok := c.MapEvent(ipc.Event{Payload: json.RawMessage(tt.payload)})
@@ -69,10 +72,12 @@ func TestCodexCommand(t *testing.T) {
 	// "--" and pass the rest on.
 	c := NewCodex([]string{"ollama", "launch", "codex", "--"})
 	o := LaunchOpts{SessionID: "abc", Dir: "/proj", Self: "/bin/cicoria", Socket: "/run/s.sock"}
+
 	cmd := c.Command(o)
 	if got := cmd.Args[:4]; !slices.Equal(got, []string{"ollama", "launch", "codex", "--"}) {
 		t.Errorf("args = %v", got)
 	}
+
 	for _, env := range []string{"CICORIA_SOCK=/run/s.sock", "CICORIA_SESSION=abc", "CICORIA_BIN=/bin/cicoria"} {
 		if !slices.Contains(cmd.Env, env) {
 			t.Errorf("env lacks %s", env)
@@ -84,11 +89,13 @@ func TestCodexCommand(t *testing.T) {
 	if len(cmd.Args) != 4+2*len(codexHookEvents) {
 		t.Fatalf("args = %v", cmd.Args)
 	}
+
 	for i, name := range codexHookEvents {
 		opt, value := cmd.Args[4+2*i], cmd.Args[5+2*i]
 		if opt != "-c" || !strings.HasPrefix(value, "hooks."+name+"=") || !strings.Contains(value, `'"$CICORIA_BIN" hook'`) {
 			t.Errorf("hook %s is set with %s %s", name, opt, value)
 		}
+
 		if strings.Contains(value, "/bin/cicoria") {
 			t.Errorf("hook %s names the binary: %s", name, value)
 		}

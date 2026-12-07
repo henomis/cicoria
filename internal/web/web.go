@@ -180,6 +180,7 @@ func Start(addr string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	s := &Server{
@@ -205,6 +206,7 @@ func Start(addr string) (*Server, error) {
 
 	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
+
 	return s, nil
 }
 
@@ -216,6 +218,7 @@ func reachable(addr *net.TCPAddr) string {
 	if ip.IsUnspecified() {
 		ip = outbound()
 	}
+
 	return net.JoinHostPort(ip.String(), strconv.Itoa(addr.Port))
 }
 
@@ -226,10 +229,12 @@ func reachable(addr *net.TCPAddr) string {
 func outbound() net.IP {
 	if conn, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {
 		defer func() { _ = conn.Close() }()
+
 		if a, ok := conn.LocalAddr().(*net.UDPAddr); ok && !a.IP.IsLoopback() {
 			return a.IP
 		}
 	}
+
 	return net.IPv4(127, 0, 0, 1)
 }
 
@@ -252,7 +257,9 @@ func (s *Server) Close() error {
 		return nil
 	default:
 	}
+
 	close(s.done)
+
 	return s.srv.Close()
 }
 
@@ -263,12 +270,15 @@ func (s *Server) Publish(snap Snapshot) {
 	if err != nil {
 		return
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.snap = snap
 	if bytes.Equal(data, s.data) {
 		return
 	}
+
 	s.data = data
 	close(s.changed)
 	s.changed = make(chan struct{})
@@ -278,12 +288,15 @@ func (s *Server) Publish(snap Snapshot) {
 func (s *Server) Watching() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	var ids []string
+
 	for id, n := range s.watching {
 		if n > 0 {
 			ids = append(ids, id)
 		}
 	}
+
 	return ids
 }
 
@@ -297,10 +310,12 @@ func (s *Server) guard(next http.HandlerFunc) http.Handler {
 		if h, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			token = h
 		}
+
 		if subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
 			http.Error(w, "this link is not valid any more: open the one cicoria shows", http.StatusUnauthorized)
 			return
 		}
+
 		next(w, r)
 	}))
 }
@@ -320,9 +335,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming is not supported", http.StatusInternalServerError)
 		return
 	}
+
 	if id := r.URL.Query().Get("watch"); id != "" {
 		s.mu.Lock()
 		s.watching[id]++
+
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()
@@ -334,15 +351,19 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
+
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
+
 	for {
 		s.mu.Lock()
 		data, changed := s.data, s.changed
 		s.mu.Unlock()
+
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 			return
 		}
+
 		flusher.Flush()
 
 		for waiting := true; waiting; {
@@ -353,6 +374,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 				if _, err := fmt.Fprint(w, ": beat\n\n"); err != nil {
 					return
 				}
+
 				flusher.Flush()
 			case <-r.Context().Done():
 				return
@@ -366,12 +388,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 // shared returns the session of the request, if it is shared.
 func (s *Server) shared(r *http.Request) (Session, bool) {
 	id := r.PathValue("id")
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	i := slices.IndexFunc(s.snap.Sessions, func(ss Session) bool { return ss.ID == id })
 	if i < 0 {
 		return Session{}, false
 	}
+
 	return s.snap.Sessions[i], true
 }
 
@@ -389,15 +414,18 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
 	list, err := git.Status(ss.Dir, ss.Base)
 	if err != nil {
 		http.Error(w, "not a git repository", http.StatusNotFound)
 		return
 	}
+
 	out := []change{}
 	for _, c := range list {
 		out = append(out, change{c.Path, c.Mark(), c.Added, c.Deleted})
 	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 }
@@ -410,18 +438,22 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
 	list, err := git.Status(ss.Dir, ss.Base)
 	path := r.URL.Query().Get("path")
+
 	i := slices.IndexFunc(list, func(c git.Change) bool { return c.Path == path })
 	if err != nil || i < 0 {
 		http.NotFound(w, r)
 		return
 	}
+
 	text, err := git.Diff(ss.Dir, list[i], ss.Base)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(text))
 }
@@ -433,6 +465,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
 	var body struct {
 		Text  string `json:"text"`
 		Index int    `json:"index"`
@@ -441,6 +474,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+
 	a := Action{Session: r.PathValue("id"), Kind: r.PathValue("kind"), Text: body.Text, Index: body.Index, Done: make(chan error, 1)}
 	switch a.Kind {
 	case ActSend, ActQueue, ActUnqueue, ActChoose, ActInterrupt:
@@ -448,6 +482,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
 	if a.Text == "" && a.Kind != ActInterrupt {
 		http.Error(w, "nothing to send", http.StatusBadRequest)
 		return
@@ -459,10 +494,12 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this session is shared to watch: queue the message instead", http.StatusForbidden)
 		return
 	}
+
 	if direct && !ss.Running {
 		http.Error(w, "the agent is not running: queue the message instead", http.StatusConflict)
 		return
 	}
+
 	select {
 	case s.actions <- a:
 	case <-r.Context().Done():
@@ -471,12 +508,14 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cicoria stopped the cockpit", http.StatusServiceUnavailable)
 		return
 	}
+
 	select {
 	case err := <-a.Done:
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
+
 		w.WriteHeader(http.StatusNoContent)
 	case <-time.After(replyWithin):
 		http.Error(w, "cicoria did not answer in time: look at the session before trying again", http.StatusGatewayTimeout)

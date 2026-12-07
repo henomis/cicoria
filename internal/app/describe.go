@@ -38,33 +38,40 @@ func (m *Model) askDescribe() tea.Cmd {
 		m.say(errNoSession.Error())
 		return nil
 	}
+
 	path, err := tempText("cicoria-description-*.md", session.DescriptionText(s.Description))
 	if err != nil {
 		m.say("could not write the description: " + err.Error())
 		return nil
 	}
+
 	id := s.ID
+
 	return tea.ExecProcess(m.editor(path), func(err error) tea.Msg { return describedMsg{id, path, err} })
 }
 
 // described takes the description written in the editor.
 func (m *Model) described(msg describedMsg) {
 	data, err := os.ReadFile(msg.path)
+
 	_ = os.Remove(msg.path)
 	if msg.err != nil {
 		m.say("editor: " + msg.err.Error())
 		return
 	}
+
 	if err != nil {
 		m.say("could not read the description: " + err.Error())
 		return
 	}
+
 	s, _ := m.byID(msg.id)
 	if s == nil {
 		// It was closed while its description was written.
 		m.say("the session is gone: what was written is lost")
 		return
 	}
+
 	s.Description = session.ParseDescription(string(data))
 	if s.Description == "" {
 		m.say(s.Name + " has no description")
@@ -90,38 +97,46 @@ func renderAbout(s *session.Session, r rect) []string {
 	if s == nil {
 		return ui.Box("", nil, r.w, r.h, false)
 	}
+
 	text, style := printable(s.Description), func(line string) string { return line }
 	if text == "" {
 		text, style = "no description · e adds one", func(line string) string { return ui.Dim.Render(line) }
 	}
 	// Inside the frame, with a cell on both sides of the text.
 	w, h := max(r.w-4, 1), max(r.h-2, 1)
+
 	lines := strings.Split(ansi.Wrap(text, w, ""), "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(line, " ")
 	}
+
 	if len(lines) > h {
 		lines = lines[:h]
 		// What says the text goes on follows text, not an empty line.
 		for len(lines) > 1 && lines[len(lines)-1] == "" {
 			lines = lines[:len(lines)-1]
 		}
+
 		last := len(lines) - 1
 		lines[last] = ansi.Truncate(lines[last], w-1, "") + "…"
 	}
+
 	for i := range lines {
 		lines[i] = " " + style(lines[i])
 	}
+
 	return ui.Box(s.Name, lines, r.w, r.h, false)
 }
 
 // printable is a text with nothing in it that would act on the terminal.
 func printable(text string) string {
 	text = strings.ReplaceAll(ansi.Strip(text), "\t", "    ")
+
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return -1
 		}
+
 		return r
 	}, text)
 }

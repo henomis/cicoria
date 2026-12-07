@@ -38,6 +38,7 @@ func TestTokens(t *testing.T) {
 // and drops the bars when there is no room.
 func TestRenderUsage(t *testing.T) {
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
+
 	u := &agent.Usage{Context: 62, Window: 200000, Limits: []agent.Limit{
 		{Label: "5h", Percent: 31, Resets: now.Add(2 * time.Hour)},
 		{Label: "week", Percent: 95, Resets: now.Add(72 * time.Hour)},
@@ -47,22 +48,26 @@ func TestRenderUsage(t *testing.T) {
 		if len(rows) != usageH(u) {
 			t.Fatalf("width %d: %d rows", w, len(rows))
 		}
+
 		for _, r := range rows {
 			if ansi.StringWidth(r) != w {
 				t.Errorf("width %d: row %q is %d wide", w, ansi.Strip(r), ansi.StringWidth(r))
 			}
 		}
 	}
+
 	rows := renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
 	if got := ansi.Strip(rows[2]); got != "│5h    █████··········· 31% · 2h0m     │" {
 		t.Errorf("5h row = %q", got)
 	}
+
 	if got := ansi.Strip(rows[3]); got != "│week  ███████████████· 95% · 3d0h     │" {
 		t.Errorf("week row = %q", got)
 	}
 
 	// The longest label still leaves its text whole.
 	u.Limits = append(u.Limits, agent.Limit{Label: "spend", Percent: 42, Resets: now.Add(72 * time.Hour)})
+
 	rows = renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
 	if got := ansi.Strip(rows[4]); got != "│spend ███████········· 42% · 3d0h     │" {
 		t.Errorf("spend row = %q", got)
@@ -73,14 +78,18 @@ func TestRenderUsage(t *testing.T) {
 // leaving out the ones that reset since, and drops nothing for the height.
 func TestUsageLimits(t *testing.T) {
 	s := session.New("1", "s", "/p", agent.NewClaude(nil))
+
 	m := &Model{cfg: config.Config{Usage: true}, sessions: []*session.Session{s}}
 	if m.usage() != nil {
 		t.Error("a box before the agent reported")
 	}
+
 	s.Usage = &agent.Usage{Context: 5, Window: 1000}
+
 	if u := m.usage(); u == nil || len(u.Limits) != 0 || usageH(u) != 5 {
 		t.Errorf("before any limits: %+v", u)
 	}
+
 	m.limits = []agent.Limit{
 		{Label: "5h", Percent: 40, Resets: time.Now().Add(-time.Minute)},
 		{Label: "week", Percent: 20, Resets: time.Now().Add(time.Hour)},
@@ -88,6 +97,7 @@ func TestUsageLimits(t *testing.T) {
 	if u := m.usage(); u == nil || len(u.Limits) != 1 || u.Limits[0].Label != "week" || u.Context != 5 || usageH(u) != 5 {
 		t.Errorf("with limits: %+v", u)
 	}
+
 	m.cfg.Usage = false
 	if m.usage() != nil {
 		t.Error("a box with usage off")

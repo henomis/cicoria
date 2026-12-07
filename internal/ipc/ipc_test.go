@@ -23,14 +23,17 @@ import (
 
 func TestForwardReachesServer(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
 	srv, err := Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = srv.Close() }()
 
 	t.Setenv(EnvSocket, srv.Path())
 	t.Setenv(EnvSession, "s1")
+
 	if err := Forward("stop", strings.NewReader(`{"hook_event_name":"Stop"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +51,7 @@ func TestForwardReachesServer(t *testing.T) {
 func TestForwardOutsideSessionIsNoop(t *testing.T) {
 	t.Setenv(EnvSocket, "")
 	t.Setenv(EnvSession, "")
+
 	if err := Forward("", strings.NewReader(`{}`)); err != nil {
 		t.Errorf("Forward = %v, want nil", err)
 	}
@@ -56,6 +60,7 @@ func TestForwardOutsideSessionIsNoop(t *testing.T) {
 func TestForwardRejectsNonJSON(t *testing.T) {
 	t.Setenv(EnvSocket, "/nonexistent.sock")
 	t.Setenv(EnvSession, "s1")
+
 	if err := Forward("", strings.NewReader(`not json`)); err == nil {
 		t.Error("Forward accepted a non-JSON payload")
 	}
@@ -65,6 +70,7 @@ func TestForwardRejectsNonJSON(t *testing.T) {
 // nothing worse.
 func TestCloseWhileEventsArrive(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
 	for range 50 {
 		srv, err := Listen()
 		if err != nil {
@@ -75,15 +81,20 @@ func TestCloseWhileEventsArrive(t *testing.T) {
 		for range 2 * cap(srv.events) {
 			senders.Go(func() { _ = Send(srv.Path(), Event{Session: "s1", Payload: []byte(`{}`)}) })
 		}
+
 		_ = srv.Close()
+
 		senders.Wait()
 
 		closed := make(chan struct{})
+
 		go func() {
 			for range srv.Events() {
 			}
+
 			close(closed)
 		}()
+
 		select {
 		case <-closed:
 		case <-time.After(2 * time.Second):
@@ -96,10 +107,12 @@ func TestCloseWhileEventsArrive(t *testing.T) {
 // to the caller.
 func TestCallGetsReply(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
 	srv, err := Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = srv.Close() }()
 
 	go func() {
@@ -108,6 +121,7 @@ func TestCallGetsReply(t *testing.T) {
 			ev.Answer(Reply{Text: "bad call"})
 			return
 		}
+
 		ev.Answer(Reply{OK: true, Text: "queued", Sessions: []SessionInfo{{Name: "api"}}})
 	}()
 
@@ -115,6 +129,7 @@ func TestCallGetsReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !r.OK || r.Text != "queued" || len(r.Sessions) != 1 || r.Sessions[0].Name != "api" {
 		t.Errorf("got %+v", r)
 	}
@@ -123,11 +138,14 @@ func TestCallGetsReply(t *testing.T) {
 // A call the app does not answer fails, rather than hanging the agent.
 func TestCallWithoutReplyFails(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
 	srv, err := Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = srv.Close() }()
+
 	srv.callTimeout = 100 * time.Millisecond
 	go func() { <-srv.Events() }()
 
@@ -145,22 +163,28 @@ func TestAnswerWithoutCall(t *testing.T) {
 // time does not.
 func TestCallExpires(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
 	srv, err := Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = srv.Close() }()
+
 	srv.callTimeout = 50 * time.Millisecond
 
 	if _, err := Request(srv.Path(), Event{Session: "s1", Call: &Call{Op: OpSend}}); err == nil {
 		t.Fatal("Request succeeded with no reply")
 	}
+
 	if ev := <-srv.Events(); !ev.Expired(time.Now()) {
 		t.Error("a call whose caller gave up has not expired")
 	}
+
 	if (Event{Call: &Call{Op: OpSend}, Deadline: time.Now().Add(time.Minute)}).Expired(time.Now()) {
 		t.Error("a call in time has expired")
 	}
+
 	if (Event{Session: "s1"}).Expired(time.Now()) {
 		t.Error("a hook event has expired")
 	}

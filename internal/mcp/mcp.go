@@ -39,14 +39,18 @@ type Caller func(ipc.Event) (ipc.Reply, error)
 func Serve(ctx context.Context, args []string, version string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	session := fs.String("session", "", "the session the agent runs in")
+
 	socket := fs.String("socket", "", "the socket of the running cicoria")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+
 	if *session == "" || *socket == "" {
 		return errors.New("mcp: -session and -socket are required")
 	}
+
 	call := func(ev ipc.Event) (ipc.Reply, error) { return ipc.Request(*socket, ev) }
+
 	return New(*session, version, call).Run(ctx, &sdk.StdioTransport{})
 }
 
@@ -80,6 +84,7 @@ func New(session, version string, call Caller) *sdk.Server {
 		case !r.OK:
 			return r, errors.New(r.Text)
 		}
+
 		return r, nil
 	}
 
@@ -91,6 +96,7 @@ func New(session, version string, call Caller) *sdk.Server {
 		if err != nil {
 			return nil, nil, err
 		}
+
 		return text(listText(r.Sessions)), nil, nil
 	})
 
@@ -103,6 +109,7 @@ func New(session, version string, call Caller) *sdk.Server {
 		if err != nil {
 			return nil, nil, err
 		}
+
 		return text(r.Text), nil, nil
 	})
 
@@ -116,8 +123,10 @@ func New(session, version string, call Caller) *sdk.Server {
 		if err != nil {
 			return nil, nil, err
 		}
+
 		return text(r.Text), nil, nil
 	})
+
 	return s
 }
 
@@ -130,13 +139,17 @@ func listText(sessions []ipc.SessionInfo) string {
 	if len(sessions) == 0 {
 		return "There is no other cicoria session."
 	}
+
 	var b strings.Builder
+
 	for _, s := range sessions {
 		ask := "can be asked"
 		if !s.Askable {
 			ask = "can only be sent messages"
 		}
+
 		fmt.Fprintf(&b, "%s: %s, %s, in %s; %s\n", s.Name, s.Agent, s.Status, s.Dir, ask)
 	}
+
 	return strings.TrimRight(b.String(), "\n")
 }

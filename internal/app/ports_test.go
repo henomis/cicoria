@@ -24,8 +24,10 @@ import (
 
 // A range is skipped when a session has it, or a program listens in it.
 func TestFreePorts(t *testing.T) {
-	var l net.Listener
-	var busy int
+	var (
+		l    net.Listener
+		busy int
+	)
 	// Other tests run alongside and open sockets too, so the 3 ports after
 	// the one in use may be taken: pick another until they are free.
 	for range 20 {
@@ -33,12 +35,15 @@ func TestFreePorts(t *testing.T) {
 		if l, err = net.Listen("tcp", ":0"); err != nil {
 			t.Fatal(err)
 		}
+
 		if busy = l.Addr().(*net.TCPAddr).Port; portsFree(busy+1, 3) {
 			break
 		}
+
 		_ = l.Close()
 		l = nil
 	}
+
 	if l == nil {
 		t.Skip("no busy port found with the 3 ports after it free")
 	}
@@ -46,10 +51,12 @@ func TestFreePorts(t *testing.T) {
 	// The range of 3 ports from base holds the one in use, as its last.
 	base := busy - 5
 	m := &Model{cfg: config.Config{PortBase: base, PortsPerSession: 3}}
+
 	m.sessions = []*session.Session{{Port: base}}
 	if got := m.freePorts(); got != base+6 {
 		t.Errorf("free ports from %d = %d, want %d", base, got, base+6)
 	}
+
 	m.cfg.PortBase = 0
 	if got := m.freePorts(); got != 0 {
 		t.Errorf("free ports with none given = %d", got)
@@ -60,12 +67,14 @@ func TestFreePorts(t *testing.T) {
 // and no other session has it.
 func TestOwnPorts(t *testing.T) {
 	m := &Model{cfg: config.Config{PortBase: 20000, PortsPerSession: 10}}
+
 	m.sessions = []*session.Session{{Port: 20010}}
 	for port, want := range map[int]bool{20000: true, 20020: true, 20010: false, 20005: false, 19990: false, 0: false} {
 		if got := m.ownPorts(port); got != want {
 			t.Errorf("own ports from %d = %v, want %v", port, got, want)
 		}
 	}
+
 	m.cfg.PortBase = 0
 	if m.ownPorts(20000) {
 		t.Error("ports kept with none given")

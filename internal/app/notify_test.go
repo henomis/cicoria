@@ -28,13 +28,16 @@ func TestNotifier(t *testing.T) {
 		if argv[len(argv)-1] != text {
 			t.Errorf("%s: the text is not the last argument: %q", goos, argv)
 		}
+
 		if i := slices.IndexFunc(argv[:len(argv)-1], func(a string) bool { return strings.Contains(a, "shell script") }); i >= 0 {
 			t.Errorf("%s: the text is part of argument %d: %q", goos, i, argv)
 		}
 	}
+
 	if got := notifier("darwin", text)[0]; got != "osascript" {
 		t.Errorf("darwin notifies with %q", got)
 	}
+
 	if got := notifier("linux", text)[0]; got != "notify-send" {
 		t.Errorf("linux notifies with %q", got)
 	}

@@ -27,6 +27,7 @@ import (
 
 func TestCopilotMapEvent(t *testing.T) {
 	t.Setenv("COPILOT_HOME", t.TempDir())
+
 	working := Update{Status: Working, HasStatus: true}
 	tests := []struct {
 		name, payload string
@@ -59,6 +60,7 @@ func TestCopilotMapEvent(t *testing.T) {
 		{"", `{"hook_event_name":"Stop"}`, Update{}, false},
 		{"agentStop", `garbage`, Update{}, false},
 	}
+
 	c := NewCopilot(nil)
 	for _, tt := range tests {
 		got, ok := c.MapEvent(ipc.Event{Name: tt.name, Payload: json.RawMessage(tt.payload)})
@@ -78,10 +80,12 @@ func TestCopilotCommand(t *testing.T) {
 	// "--" and pass the rest on.
 	c := NewCopilot([]string{"ollama", "launch", "copilot", "--"})
 	o := LaunchOpts{SessionID: "abc", Dir: "/proj", Self: "/bin/cicoria", Socket: "/run/s.sock"}
+
 	cmd := c.Command(o)
 	if got := cmd.Args[:6]; !slices.Equal(got, []string{"ollama", "launch", "copilot", "--", "--session-id", "abc"}) {
 		t.Errorf("args = %v", got)
 	}
+
 	for _, env := range []string{"CICORIA_SOCK=/run/s.sock", "CICORIA_SESSION=abc", "CICORIA_BIN=/bin/cicoria"} {
 		if !slices.Contains(cmd.Env, env) {
 			t.Errorf("env lacks %s", env)
@@ -92,14 +96,17 @@ func TestCopilotCommand(t *testing.T) {
 	if len(cmd.Args) != 8 || cmd.Args[6] != "--plugin-dir" {
 		t.Fatalf("args = %v", cmd.Args)
 	}
+
 	plugin := cmd.Args[7]
 	if _, err := os.Stat(filepath.Join(plugin, "plugin.json")); err != nil {
 		t.Error(err)
 	}
+
 	hooks, err := os.ReadFile(filepath.Join(plugin, "hooks", "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, name := range copilotHookEvents {
 		if !strings.Contains(string(hooks), `\"$CICORIA_BIN\" hook `+name+`"`) {
 			t.Errorf("no hook for %s in %s", name, hooks)

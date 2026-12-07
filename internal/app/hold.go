@@ -60,10 +60,12 @@ func (m *Model) startHold() tea.Cmd {
 			s.Paused = true
 			h.paused = append(h.paused, s.ID)
 		}
+
 		if s.Web {
 			h.shared = append(h.shared, s.ID)
 		}
 	}
+
 	m.stopWeb()
 	m.hold = h
 	// The hold screen is drawn only on the workspace, wherever it started.
@@ -76,6 +78,7 @@ func (m *Model) startHold() tea.Cmd {
 			return nil
 		},
 	}
+
 	return nil
 }
 
@@ -95,7 +98,9 @@ func (m *Model) endHold() tea.Cmd {
 	} else {
 		m.awayFrom = h.away
 	}
+
 	var cmds []tea.Cmd
+
 	for _, id := range h.paused {
 		if s, _ := m.byID(id); s != nil {
 			s.Paused = false
@@ -106,15 +111,19 @@ func (m *Model) endHold() tea.Cmd {
 	if h.web {
 		cmds = append(cmds, m.startWeb())
 	}
+
 	if h.web && m.web != nil {
 		for _, id := range h.shared {
 			if s, _ := m.byID(id); s != nil {
 				s.Web = true
 			}
 		}
+
 		m.publish()
 	}
+
 	m.save()
+
 	return tea.Batch(cmds...)
 }
 
@@ -123,23 +132,28 @@ func (m *Model) endHold() tea.Cmd {
 func (m *Model) renderHold() []string {
 	height := max(m.height-1, 2)
 	gone := time.Since(m.hold.since).Truncate(time.Minute)
+
 	took := span(gone) + " of " + span(holdTarget)
 	if gone >= holdTarget {
 		took = span(gone)
 	}
+
 	state := fmt.Sprintf("%d queue(s) paused · no notifications", len(m.hold.paused))
 	if m.hold.web {
 		state += " · web cockpit stopped"
 	}
+
 	lines := []string{"", "", ui.Bold.Render("on hold since " + m.hold.since.Format("15:04") + " · " + took), ""}
 	if m.hold.note != "" {
 		lines = append(lines, "you wrote: "+m.hold.note, "")
 	} else {
 		lines = append(lines, "write down where you were, then step away.", "")
 	}
+
 	lines = append(lines, ui.Dim.Render(state), ui.Dim.Render("agents mid-turn finish their turn, then wait"), "", ui.Dim.Render("enter: back to work, as you left it"))
 	for k, l := range lines {
 		lines[k] = strings.Repeat(" ", max((m.width-ansi.StringWidth(l))/2, 0)) + l
 	}
+
 	return ui.Block(lines, m.width, height)
 }

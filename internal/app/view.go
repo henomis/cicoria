@@ -79,14 +79,18 @@ func (m *Model) divide(l layout) layout {
 	if m.splitWith() == nil || l.agentBox.h < splitMin {
 		return l
 	}
+
 	box := l.agentBox
 	upper := rect{box.x, box.y, box.w, (box.h + 1) / 2}
 	lower := rect{box.x, box.y + upper.h, box.w, box.h - upper.h}
+
 	l.agentBox, l.otherBox = upper, lower
 	if m.below {
 		l.agentBox, l.otherBox = lower, upper
 	}
+
 	l.agent, l.other = l.agentBox.inside(), l.otherBox.inside()
+
 	return l
 }
 
@@ -98,53 +102,66 @@ func (m *Model) layout() layout {
 	if m.width < 120 {
 		left, right = 26, 26
 	}
+
 	if m.hideLeft {
 		left = 0
 	}
+
 	if m.hideRight {
 		right = 0
 	}
+
 	if left+right == 0 || m.width < left+right+30 || l.body.h < 8 {
 		return m.divide(l)
 	}
+
 	l.left, l.right, l.panels = left > 0, right > 0, true
 
 	if l.left {
 		sessionsH := max(min(len(m.sessions)+2, l.body.h/2), 3)
 		l.sessions = rect{0, 0, left, sessionsH}
 		l.files = rect{0, sessionsH, left, l.body.h - sessionsH}
+
 		bottom := l.body.h
 		if m.cfg.Health.Meter && l.files.h >= meterH+3 {
 			l.files.h -= meterH
 			bottom -= meterH
 			l.meter = rect{0, bottom, left, meterH}
 		}
+
 		if u := m.usage(); u != nil && l.files.h >= usageH(u)+3 {
 			l.files.h -= usageH(u)
 			l.usage = rect{0, bottom - usageH(u), left, usageH(u)}
 		}
+
 		if m.describing() {
 			l.about, l.files = l.files, rect{}
 		}
 	}
+
 	if l.right {
 		l.changes = rect{m.width - right, 0, right, l.body.h}
+
 		queueH := 0
 		if s := m.current(); s != nil && len(s.Queue) > 0 {
 			queueH = max(min(len(s.Queue)+2, l.body.h/3), 3)
 			l.changes.h -= queueH
 		}
+
 		if m.showsLog() {
 			logH := max(min(len(m.log)+2, l.body.h/4), 3)
 			l.changes.h -= logH
 			l.log = rect{l.changes.x, l.changes.h, right, logH}
 		}
+
 		if queueH > 0 {
 			l.queue = rect{l.changes.x, l.body.h - queueH, right, queueH}
 		}
 	}
+
 	l.agentBox = rect{left, 0, m.width - left - right, l.body.h}
 	l.agent = l.agentBox.inside()
+
 	return m.divide(l)
 }
 
@@ -153,33 +170,40 @@ func (m *Model) layout() layout {
 // the background tells when one needs you.
 func (m *Model) windowTitle() string {
 	var parts []string
+
 	for i, s := range m.sessions {
 		if s.Status == agent.NeedsInput && i != m.active {
 			parts = append(parts, "▲ "+s.Name)
 		}
 	}
+
 	if s := m.current(); s != nil {
 		status := s.Status.String()
 		if s.Stalled(time.Now()) {
 			status += "?"
 		}
+
 		parts = append(parts, s.Name, status)
 	}
+
 	return strings.Join(append(parts, "cicoria"), " · ")
 }
 
 // View implements tea.Model.
 func (m *Model) View() tea.View {
 	var v tea.View
+
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.ReportFocus = true
+
 	v.WindowTitle = m.windowTitle()
 	if m.width == 0 || m.height == 0 {
 		return v
 	}
 
 	var rows []string
+
 	switch m.mode {
 	case modeView:
 		rows = m.renderView()
@@ -211,6 +235,7 @@ func (m *Model) View() tea.View {
 		} else {
 			rows = m.renderWorkspace(l)
 		}
+
 		if m.mode == modeWeb {
 			box := m.renderWeb(m.width-2, l.body.h)
 			w, h := ansi.StringWidth(box[0]), len(box)
@@ -229,6 +254,7 @@ func (m *Model) View() tea.View {
 
 	rows = append(rows[:min(len(rows), m.height-1)], m.renderStatus())
 	v.SetContent(strings.Join(rows, "\n"))
+
 	return v
 }
 
@@ -247,10 +273,13 @@ func (m *Model) renderWorkspace(l layout) []string {
 			agentRows = append(agentRows, otherRows...)
 		}
 	}
+
 	if !l.panels {
 		return agentRows
 	}
+
 	rows := agentRows
+
 	if l.left {
 		left := m.renderSessions(l.sessions)
 		if l.about.h > 0 {
@@ -258,24 +287,31 @@ func (m *Model) renderWorkspace(l layout) []string {
 		} else {
 			left = append(left, m.renderFiles(l.files)...)
 		}
+
 		if l.usage.h > 0 {
 			left = append(left, renderUsage(m.usage(), l.usage, time.Now())...)
 		}
+
 		if l.meter.h > 0 {
 			left = append(left, m.renderMeter(l.meter)...)
 		}
+
 		rows = ui.JoinColumns(left, rows)
 	}
+
 	if l.right {
 		right := m.renderChanges(l.changes)
 		if l.log.h > 0 {
 			right = append(right, m.renderLog(l.log)...)
 		}
+
 		if l.queue.h > 0 {
 			right = append(right, m.renderQueue(l.queue)...)
 		}
+
 		rows = ui.JoinColumns(rows, right)
 	}
+
 	return rows
 }
 
@@ -283,7 +319,9 @@ func (m *Model) renderAgent(l layout) []string {
 	s := m.current()
 
 	var lines []string
+
 	title := ""
+
 	switch {
 	case m.anim != nil:
 		title = m.anim.title
@@ -298,6 +336,7 @@ func (m *Model) renderAgent(l layout) []string {
 	if l.agent == l.agentBox {
 		return ui.Block(lines, l.agent.w, l.agent.h)
 	}
+
 	return ui.Box(title, lines, l.agentBox.w, l.agentBox.h, m.focus == focusAgent)
 }
 
@@ -309,19 +348,24 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		if s.Err != nil {
 			lines = append(lines, ui.Bad.Render("  could not start: "+s.Err.Error()))
 		}
+
 		if inner == box {
 			return ui.Block(lines, inner.w, inner.h)
 		}
+
 		return ui.Box(s.Name, lines, box.w, box.h, focused)
 	}
+
 	screen := s.Term.Render()
 	if q := m.quote; q != nil && q.id == s.ID {
 		screen = q.render()
 	}
+
 	lines := strings.Split(screen, "\n")
 	if inner == box {
 		return ui.Block(lines, inner.w, inner.h)
 	}
+
 	status := s.Status.String()
 	if s.Stalled(time.Now()) {
 		status += "?"
@@ -330,12 +374,14 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 	if back := s.Term.Scrolled(); back > 0 {
 		status = fmt.Sprintf("%s · %d lines back", status, back)
 	}
+
 	head := fmt.Sprintf("%s · %s · %s", s.Name, s.Adapter.Name(), status)
 	// The branch that is known is that of the project in the side panels.
 	branch := ""
 	if s.Dir == m.shown {
 		branch = m.branch
 	}
+
 	return ui.Box(paneTitle(head, tilde(s.Dir), branch, box.w-6), lines, box.w, box.h, focused)
 }
 
@@ -347,17 +393,21 @@ func paneTitle(head, dir, branch string, room int) string {
 	if branch == "" {
 		return head + " · " + dir
 	}
+
 	free := room - ansi.StringWidth(head+" ·  · ")
 	if w := ansi.StringWidth(dir); w+ansi.StringWidth(branch) > free {
 		// The end of a path says more than its start.
 		if keep := max(free-ansi.StringWidth(branch), min(w, minPart)); keep < w {
 			dir = "…" + ansi.TruncateLeft(dir, w-keep+1, "")
 		}
+
 		branch = middle(branch, max(free-ansi.StringWidth(dir), minPart))
 	}
+
 	if ansi.StringWidth(dir)+ansi.StringWidth(branch) > free {
 		return head + " · " + branch
 	}
+
 	return head + " · " + dir + " · " + branch
 }
 
@@ -372,7 +422,9 @@ func middle(s string, width int) string {
 	if w <= width {
 		return s
 	}
+
 	tail := (width - 1) / 2
+
 	return ansi.Truncate(s, width-tail, "…") + ansi.TruncateLeft(s, w-tail, "")
 }
 
@@ -383,6 +435,7 @@ func badge(s *session.Session) string {
 		if s.Stalled(time.Now()) {
 			return ui.Dim.Render("●")
 		}
+
 		return ui.Good.Render("●")
 	case agent.NeedsInput:
 		return ui.Warn.Render("▲")
@@ -392,8 +445,10 @@ func badge(s *session.Session) string {
 		if s.Unseen {
 			return ui.Good.Render("✓")
 		}
+
 		return ui.Dim.Render("○")
 	}
+
 	return ui.Dim.Render("◌")
 }
 
@@ -413,6 +468,7 @@ func ago(t time.Time) string {
 	case d < 100*time.Hour:
 		return fmt.Sprintf("%dh", int(d.Hours()))
 	}
+
 	return fmt.Sprintf("%dd", int(d.Hours())/24)
 }
 
@@ -424,10 +480,14 @@ func (m *Model) renderSessions(r rect) []string {
 	if focused {
 		cursor = m.sessionCursor
 	}
+
 	m.sessionTop = ui.Window(cursor, m.sessionTop, r.h-2, len(m.sessions))
+
 	var lines []string
+
 	for i := m.sessionTop; i < len(m.sessions); i++ {
 		s := m.sessions[i]
+
 		num := " "
 		if i < 9 {
 			num = fmt.Sprint(i + 1)
@@ -437,10 +497,12 @@ func (m *Model) renderSessions(r rect) []string {
 		if i == m.active || s == m.other() {
 			lead, name = ui.Accent.Render("▸"), ui.Accent.Bold(true).Render(name)
 		}
+
 		row := fmt.Sprintf("%s%s %s %s", lead, ui.Dim.Render(num), badge(s), name)
 		if n := len(s.Queue); n > 0 {
 			row += ui.Dim.Render(fmt.Sprintf(" ⋯%d", n))
 		}
+
 		if s.Web {
 			row += ui.Info.Render(" ↗")
 		}
@@ -452,8 +514,10 @@ func (m *Model) renderSessions(r rect) []string {
 				break
 			}
 		}
+
 		lines = append(lines, ui.Selected(row, r.w-2, focused && i == m.sessionCursor, true))
 	}
+
 	return ui.Box("Sessions", lines, r.w, r.h, focused)
 }
 
@@ -467,6 +531,7 @@ func mark(letter string) string {
 	case "D", "U":
 		return ui.Bad.Render(letter)
 	}
+
 	return letter
 }
 
@@ -475,18 +540,22 @@ func (m *Model) renderFiles(r rect) []string {
 	inner, height := r.w-2, r.h-2
 	tree := m.tree()
 	rows := tree.Rows()
+
 	total, cursor := len(rows), tree.Cursor
 	if m.filesMore {
 		// Room for the "… more" row, in view when the cursor is on the last row.
 		total++
+
 		if cursor == len(rows)-1 && height > 1 {
 			cursor++
 		}
 	}
+
 	tree.Top = ui.Window(cursor, tree.Top, height, total)
 
 	marks := map[string]string{}
 	dirty := map[string]bool{}
+
 	for _, c := range m.changes {
 		marks[c.Path] = c.Mark()
 		for dir := c.Path; strings.Contains(dir, "/"); {
@@ -494,6 +563,7 @@ func (m *Model) renderFiles(r rect) []string {
 			dirty[dir] = true
 		}
 	}
+
 	var touched map[string]bool
 	if s := m.current(); s != nil {
 		touched = map[string]bool{}
@@ -503,10 +573,12 @@ func (m *Model) renderFiles(r rect) []string {
 	}
 
 	var lines []string
+
 	for i := tree.Top; i < min(tree.Top+height, len(rows)); i++ {
 		row := rows[i]
 		name := row.Name
 		tail := ""
+
 		switch {
 		case row.Dir && row.Open:
 			name = "▾ " + name + "/"
@@ -515,17 +587,20 @@ func (m *Model) renderFiles(r rect) []string {
 		default:
 			name = "  " + name
 		}
+
 		switch {
 		case row.Ignored:
 			name = ui.Dim.Render(name)
 		case row.Dir:
 			name = ui.Info.Render(name)
 		}
+
 		if row.Dir && dirty[row.Path] {
 			tail = ui.Dim.Render("•")
 		} else if mk, ok := marks[row.Path]; ok {
 			tail = mark(mk)
 		}
+
 		if touched[row.Path] {
 			name = ui.Accent.Render(name)
 		}
@@ -534,14 +609,18 @@ func (m *Model) renderFiles(r rect) []string {
 		if tail != "" {
 			text = ui.Fit(text, inner-2) + " " + tail
 		}
+
 		lines = append(lines, ui.Selected(text, inner, i == tree.Cursor, focused))
 	}
+
 	if m.filesMore && len(lines) < height {
 		lines = append(lines, ui.Dim.Render("  … more"))
 	}
+
 	if len(rows) == 0 && !m.loading {
 		lines = []string{ui.Dim.Render(" no files")}
 	}
+
 	return ui.Box("Files · "+filepath.Base(m.project()), lines, r.w, r.h, focused)
 }
 
@@ -551,12 +630,15 @@ func (m *Model) renderChanges(r rect) []string {
 	m.changeTop = ui.Window(m.changeCursor, m.changeTop, height, len(m.changes))
 
 	var lines []string
+
 	for i := m.changeTop; i < min(m.changeTop+height, len(m.changes)); i++ {
 		c := m.changes[i]
+
 		stat := ""
 		if c.Added > 0 {
 			stat += ui.Good.Render(fmt.Sprintf(" +%d", c.Added))
 		}
+
 		if c.Deleted > 0 {
 			stat += ui.Bad.Render(fmt.Sprintf(" -%d", c.Deleted))
 		}
@@ -571,11 +653,13 @@ func (m *Model) renderChanges(r rect) []string {
 		if room := inner - 2 - ansi.StringWidth(stat); ansi.StringWidth(path) > room && room > 1 {
 			path = ansi.TruncateLeft(path, ansi.StringWidth(path)-room+1, "…")
 		}
+
 		text := mark(c.Mark()) + gap + ui.Fit(path, max(inner-2-ansi.StringWidth(stat), 1)) + stat
 		lines = append(lines, ui.Selected(text, inner, i == m.changeCursor, focused))
 	}
 
 	title := "Changes"
+
 	switch {
 	case m.loading:
 		lines = nil
@@ -598,16 +682,20 @@ func (m *Model) renderChanges(r rect) []string {
 			title += fmt.Sprintf(" · %d commits", m.commits)
 		}
 	}
+
 	unread := 0
+
 	for _, c := range m.changes {
 		// Narrowed to a commit, a diff marks nothing read: no file is unread.
 		if s := m.current(); s != nil && !m.loading && m.commit == "" && s.Unread(c.Path) {
 			unread++
 		}
 	}
+
 	if unread > 0 {
 		title += fmt.Sprintf(" · %d unread", unread)
 	}
+
 	return ui.Box(title, lines, r.w, r.h, focused)
 }
 
@@ -625,6 +713,7 @@ func (m *Model) shortCommit() string {
 			return c.Short
 		}
 	}
+
 	return m.commit[:min(len(m.commit), 7)]
 }
 
@@ -634,40 +723,50 @@ func (m *Model) renderLog(r rect) []string {
 	m.logTop = ui.Window(m.logCursor, m.logTop, height, len(m.log))
 
 	var lines []string
+
 	for i := m.logTop; i < min(m.logTop+height, len(m.log)); i++ {
 		c := m.log[i]
+
 		age := ""
 		if a := ago(c.When); a != "" {
 			age = " " + a
 		}
+
 		mark := " "
 		if c.Hash == m.commit {
 			mark = "▸"
 		}
+
 		head := mark + ui.Dim.Render(c.Short) + " "
 		room := max(inner-ansi.StringWidth(head)-ansi.StringWidth(age), 1)
 		text := head + ui.Fit(c.Subject, room) + ui.Dim.Render(age)
 		lines = append(lines, ui.Selected(text, inner, i == m.logCursor, focused))
 	}
+
 	return ui.Box(fmt.Sprintf("Commits (%d)", len(m.log)), lines, r.w, r.h, focused)
 }
 
 func (m *Model) renderView() []string {
 	kind := "file"
+
 	switch {
 	case m.view.diff:
 		kind = "diff"
 	case m.view.rendered:
 		kind = "rendered"
 	}
+
 	header := fmt.Sprintf(" %s  %s", kind, m.view.path)
 	if c := m.view.commit; c != nil {
 		header = fmt.Sprintf(" commit  %s %s", c.Short, c.Subject)
 	}
+
 	if where := ui.Dim.Render(tilde(m.view.dir)) + " "; ansi.StringWidth(header)+ansi.StringWidth(where) < m.width {
 		header = ui.Fit(header, m.width-ansi.StringWidth(where)) + where
 	}
+
 	header = ui.Reverse.Render(ansi.Strip(ui.Fit(header, m.width)))
+
 	return append([]string{header}, m.view.pager.View(m.width, m.viewHeight())...)
 }
 
@@ -678,12 +777,15 @@ func (m *Model) renderHelp() []string {
 		ui.Bold.Render("  Everything you type goes to the agent. " + p + " starts a command:"),
 		"",
 	}
+
 	for _, c := range commands {
 		if c.key == "" {
 			continue
 		}
+
 		lines = append(lines, fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", c.key)), c.name))
 	}
+
 	lines = append(lines,
 		fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", "1-9")), "Go to session by number"),
 		fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", p)), "Send "+p+" to the agent"),
@@ -829,6 +931,7 @@ func (m *Model) renderHelp() []string {
 	// The text scrolls when it is longer than the screen.
 	height := max(m.height-1, 2)
 	m.helpTop = max(min(m.helpTop, len(lines)-(height-2)), 0)
+
 	return ui.Box("Help", lines[m.helpTop:], m.width, height, true)
 }
 
@@ -848,6 +951,7 @@ func (m *Model) panelHint() string {
 	case focusQueue:
 		return "enter send · p pause · e edit · x delete · J/K move · m add"
 	}
+
 	return m.cfg.Prefix + " ? help"
 }
 
@@ -858,6 +962,7 @@ func (m *Model) renderStatus() string {
 		if m.confirm.yesFirst {
 			answers = " [Y/n]"
 		}
+
 		return ui.Fit(ui.Warn.Render(" "+m.confirm.question)+answers, m.width)
 	case m.prompt != nil:
 		// When the text outgrows the line, keep its end, where the typing is.
@@ -865,6 +970,7 @@ func (m *Model) renderStatus() string {
 		if over := ansi.StringWidth(text) - m.width; over > 0 {
 			text = ansi.TruncateLeft(text, over+1, "…")
 		}
+
 		return ui.Fit(text, m.width)
 	case m.mode == modeView && m.view.search != nil:
 		return ui.Fit(" "+m.view.search.View(), m.width)
@@ -883,18 +989,23 @@ func (m *Model) renderStatus() string {
 	if m.web != nil {
 		left = append(left, ui.Info.Render("web"))
 	}
+
 	if m.prefix {
 		left = append(left, ui.Reverse.Render(" "+m.cfg.Prefix+" "))
 	}
+
 	if m.quote != nil {
 		left = append(left, ui.Reverse.Render(" quote ")+" drag over the text to quote · esc stops")
 	}
+
 	if r := m.runningStatus(); r != "" {
 		left = append(left, r)
 	}
+
 	if m.message != "" {
 		left = append(left, m.message)
 	}
+
 	for i, s := range m.sessions {
 		// The timeline says it under its bars.
 		if s.Status == agent.NeedsInput && (i != m.active || under != modeWorkspace) && under != modeTimeline {
@@ -903,19 +1014,23 @@ func (m *Model) renderStatus() string {
 	}
 
 	var right string
+
 	switch under {
 	case modeView:
 		left = append(left, m.view.pager.Status(m.viewHeight()))
 		if s := m.current(); s != nil && len(s.Notes) > 0 {
 			left = append(left, ui.Warn.Render(fmt.Sprintf("%d note(s)", len(s.Notes))))
 		}
+
 		right = "q back · / search · [ ] hunks · tab file · d diff · v select · c note · t send"
 		if m.view.commit != nil {
 			right = "q back · / search · [ ] hunks · tab next file · @ mention"
 		}
+
 		if m.view.output != nil {
 			right = "q back · / search · w wrap · " + m.cfg.Prefix + " ! run again"
 		}
+
 		if m.mode == modePalette {
 			right = "esc back"
 		}
@@ -943,6 +1058,7 @@ func (m *Model) renderStatus() string {
 		if m.board.peek {
 			right = "any key closes"
 		}
+
 		if m.mode == modePalette {
 			right = "esc back"
 		}
@@ -951,22 +1067,27 @@ func (m *Model) renderStatus() string {
 			if s.Status == agent.Exited {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
+
 			if n := len(s.Queue); n > 0 {
 				right = fmt.Sprintf("queue %d%s · ", n, map[bool]string{true: " paused"}[s.Paused])
 			}
 		}
+
 		right += m.panelHint()
 	}
 
 	text := " " + strings.Join(left, ui.Dim.Render(" · "))
 	right = ui.Dim.Render(right) + " "
+
 	gap := m.width - ansi.StringWidth(text) - ansi.StringWidth(right)
 	if gap < 1 && m.mode == modeHelp {
 		// The keys of help stay in sight.
 		return ui.Fit(text, m.width-ansi.StringWidth(right)) + right
 	}
+
 	if gap < 1 {
 		return ui.Fit(text, m.width)
 	}
+
 	return text + strings.Repeat(" ", gap) + right
 }

@@ -95,6 +95,7 @@ func (m *Model) openDiff(c git.Change) {
 	if m.commit != "" {
 		diff, err = git.CommitDiff(m.view.dir, m.commit, c.Path)
 	}
+
 	switch {
 	case err != nil:
 		m.view.pager.SetContent([]string{ui.Bad.Render(err.Error())}, nil)
@@ -106,6 +107,7 @@ func (m *Model) openDiff(c git.Change) {
 		if s := m.current(); s != nil && m.commit == "" {
 			diff = strings.Join(m.fileIntent(s.ID, c.Path, s.Touched[c.Path]), "") + diff
 		}
+
 		m.view.pager.SetContent(ui.DiffLines(diff))
 		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
 		m.view.refs = ui.DiffRefs(diff)
@@ -116,6 +118,7 @@ func (m *Model) openDiff(c git.Change) {
 	if s := m.current(); s != nil && m.commit == "" && (m.view.readID != s.ID || m.view.readPath != c.Path) {
 		m.view.readID, m.view.readPath, m.view.readAt, m.view.readTop = s.ID, c.Path, time.Now(), m.view.pager.Top
 	}
+
 	m.markNotes()
 }
 
@@ -125,11 +128,13 @@ func (m *Model) checkRead(now time.Time) {
 	if m.view.readID == "" {
 		return
 	}
+
 	s, _ := m.byID(m.view.readID)
 	if s == nil || m.mode != modeView || !m.view.diff || m.view.commit != nil || m.view.path != m.view.readPath {
 		m.view.readID = ""
 		return
 	}
+
 	if now.Sub(m.view.readAt) >= readFor || m.view.pager.Top != m.view.readTop {
 		s.MarkRead(m.view.readPath, m.view.readAt)
 		m.view.readID = ""
@@ -167,9 +172,11 @@ func (m *Model) stepCommitFile(dir int) {
 		if strings.HasPrefix(m.view.plain[i], "diff --git ") {
 			p.Top = i
 			p.SetCursor(i, m.viewHeight())
+
 			return
 		}
 	}
+
 	m.say("no more files in this commit")
 }
 
@@ -184,6 +191,7 @@ func (m *Model) commitViewKey(key string) bool {
 	case "@":
 		c := m.view.commit
 		m.closeView()
+
 		if s := m.current(); s != nil && s.Term != nil && s.Status != agent.Exited {
 			s.Term.Type(c.Short + " ")
 		}
@@ -192,6 +200,7 @@ func (m *Model) commitViewKey(key string) bool {
 	default:
 		return false
 	}
+
 	return true
 }
 
@@ -209,11 +218,13 @@ func (m *Model) showFile(path string) {
 // that cannot be read whole is shown as text.
 func (m *Model) openRendered(path string) {
 	m.view.dir = m.project()
+
 	text, size, problem := m.fileText(path)
 	if problem != "" || size > maxFile {
 		m.openFile(path)
 		return
 	}
+
 	m.view.path, m.view.diff, m.view.rendered, m.view.commit = path, false, true, nil
 	m.view.output = nil
 	m.view.plain, m.view.refs = nil, nil
@@ -238,14 +249,17 @@ func (m *Model) openFile(path string) {
 
 	lines, source := m.fileLines(path)
 	m.view.pager.SetContent(lines, nil)
+
 	if source != nil {
 		// The numbers stay when the text scrolls sideways.
 		m.view.pager.Fixed = ui.NumberWidth(len(source))
 	}
+
 	m.view.plain, m.view.refs = source, make([]ui.LineRef, len(source))
 	for i := range source {
 		m.view.refs[i] = ui.LineRef{Old: i + 1, New: i + 1}
 	}
+
 	m.markNotes()
 }
 
@@ -256,14 +270,18 @@ func (m *Model) fileLines(path string) (lines, source []string) {
 	if problem != "" {
 		return []string{problem}, nil
 	}
+
 	lines = ui.FileLines(path, text, m.dark)
+
 	source = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	if len(source) != len(lines) {
 		source = nil
 	}
+
 	if size > maxFile {
 		lines = append(lines, ui.Warn.Render(fmt.Sprintf("… only the first %d MB are shown", maxFile>>20)))
 	}
+
 	return lines, source
 }
 
@@ -272,10 +290,12 @@ func (m *Model) fileLines(path string) (lines, source []string) {
 // is the line to show in its place.
 func (m *Model) fileText(path string) (text string, size int64, problem string) {
 	full := filepath.Join(m.view.dir, path)
+
 	st, err := os.Stat(full)
 	if err != nil {
 		return "", 0, ui.Bad.Render(err.Error())
 	}
+
 	if st.IsDir() {
 		return "", 0, ui.Dim.Render("a directory")
 	}
@@ -285,6 +305,7 @@ func (m *Model) fileText(path string) (text string, size int64, problem string) 
 		return "", 0, ui.Bad.Render(err.Error())
 	}
 	defer func() { _ = f.Close() }()
+
 	data := make([]byte, min(st.Size(), maxFile))
 	n, _ := f.Read(data)
 	data = data[:n]
@@ -292,6 +313,7 @@ func (m *Model) fileText(path string) (text string, size int64, problem string) 
 	if ui.IsBinary(data) {
 		return "", 0, ui.Dim.Render(fmt.Sprintf("binary file, %d bytes: o opens it outside cicoria", st.Size()))
 	}
+
 	return string(data), st.Size(), ""
 }
 
@@ -303,6 +325,7 @@ func (m *Model) ref(i int) (ui.LineRef, bool) {
 	if i < 0 || i >= len(m.view.refs) || m.view.refs[i] == (ui.LineRef{}) {
 		return ui.LineRef{}, false
 	}
+
 	return m.view.refs[i], true
 }
 
@@ -310,21 +333,25 @@ func (m *Model) ref(i int) (ui.LineRef, bool) {
 // the view, or -1.
 func (m *Model) noteAt(i int) int {
 	s := m.current()
+
 	r, ok := m.ref(i)
 	if s == nil || !ok {
 		return -1
 	}
+
 	for j, n := range s.Notes {
 		if n.Covers(m.view.path, r.Old, r.New) {
 			return j
 		}
 	}
+
 	return -1
 }
 
 // markNotes puts a mark in the gutter of the lines that carry a note.
 func (m *Model) markNotes() {
 	noted := map[int]bool{}
+
 	for i := range m.view.refs {
 		if m.noteAt(i) >= 0 {
 			noted[i] = true
@@ -340,6 +367,7 @@ func (m *Model) markNotes() {
 			}
 		}
 	}
+
 	m.view.pager.Noted = noted
 }
 
@@ -348,17 +376,21 @@ func (m *Model) markNotes() {
 func (m *Model) selected() (session.Note, bool) {
 	from, to := m.view.pager.Selection()
 	note := session.Note{Path: m.view.path, Removed: true}
+
 	var olds, news []int
+
 	for i := from; i <= to; i++ {
 		r, ok := m.ref(i)
 		if !ok {
 			continue
 		}
+
 		if r.New > 0 {
 			news = append(news, r.New)
 		} else {
 			olds = append(olds, r.Old)
 		}
+
 		if len(note.Quote) < maxQuote {
 			note.Quote = append(note.Quote, m.view.plain[i])
 		} else if len(note.Quote) == maxQuote {
@@ -371,10 +403,13 @@ func (m *Model) selected() (session.Note, bool) {
 	if len(news) > 0 {
 		lines, note.Removed = news, false
 	}
+
 	if len(lines) == 0 {
 		return note, false
 	}
+
 	note.From, note.To = slices.Min(lines), slices.Max(lines)
+
 	return note, true
 }
 
@@ -389,31 +424,37 @@ func (m *Model) askNote() {
 		m.say(errNoSession.Error())
 		return
 	}
+
 	if m.view.rendered {
 		m.say(notesOnText)
 		return
 	}
+
 	note, ok := m.selected()
 	if !ok {
 		m.say("there is no line of the file here to write a note on")
 		return
 	}
+
 	id, old := s.ID, -1
 	if !m.view.pager.Selecting() {
 		old = m.noteAt(m.view.pager.Cursor)
 	}
+
 	p := &prompt{input: ui.Input{Prompt: "note on " + note.Where() + ": "}}
 	if old >= 0 {
 		note = s.Notes[old]
 		p.input.Prompt = "note on " + note.Where() + ": "
 		p.input.Set(note.Text)
 	}
+
 	before := note
 	p.done = func(text string) tea.Cmd {
 		s, _ := m.byID(id)
 		if s == nil || text == "" {
 			return nil
 		}
+
 		note.Text = text
 		// The notes may have changed while this one was being written.
 		if i := slices.IndexFunc(s.Notes, func(n session.Note) bool { return reflect.DeepEqual(n, before) }); old >= 0 && i >= 0 {
@@ -421,9 +462,11 @@ func (m *Model) askNote() {
 		} else {
 			s.Notes = append(s.Notes, note)
 		}
+
 		m.view.pager.Unselect()
 		m.markNotes()
 		m.save()
+
 		return nil
 	}
 	m.prompt = p
@@ -435,13 +478,17 @@ func (m *Model) dropNote() {
 		m.say(notesOnText)
 		return
 	}
+
 	s := m.current()
+
 	i := m.noteAt(m.view.pager.Cursor)
 	if s == nil || i < 0 {
 		m.say("no note on this line")
 		return
 	}
+
 	s.Notes = slices.Delete(s.Notes, i, i+1)
+
 	m.markNotes()
 	m.save()
 }
@@ -454,10 +501,12 @@ func (m *Model) askSendNotes() tea.Cmd {
 		m.say("no notes to send: c writes one on a line of a file or diff")
 		return nil
 	}
+
 	m.openPalette(fmt.Sprintf("send %d note(s) to %s › ", len(s.Notes), s.Name), []ui.Item{
 		{Label: "Send to the agent now", Value: sendNotes{queue: false}},
 		{Label: "Add to the queue", Hint: "goes when the agent ends its turn", Value: sendNotes{queue: true}},
 	})
+
 	return nil
 }
 
@@ -471,25 +520,32 @@ func (m *Model) sendReview(queue bool) tea.Cmd {
 	if s == nil || len(s.Notes) == 0 {
 		return nil
 	}
+
 	text := session.Review(s.Notes)
 	// A question on the agent's screen would take the message for its
 	// answer.
 	if !queue && s.Status == agent.NeedsInput {
 		queue = true
+
 		m.say(s.Name + " is waiting for an answer: the notes are in the queue")
 	}
+
 	if !queue && (s.Term == nil || s.Status == agent.Exited) {
 		m.say(s.Name + " is not running")
 		return nil
 	}
+
 	s.Notes = nil
+
 	m.markNotes()
 	// The review is over: back to the agent it went to.
 	m.focus = focusAgent
 	if queue {
 		return m.enqueue(s, session.Message{Text: text, From: fromNotes})
 	}
+
 	m.save()
+
 	return m.deliver(s, text, fromNotes, session.FromTUI)
 }
 
@@ -500,6 +556,7 @@ func (m *Model) reloadView() {
 		m.showOutput(r)
 		return
 	}
+
 	if c := m.view.commit; c != nil {
 		m.openCommit(*c)
 	} else if c, ok := m.change(m.view.path); m.view.diff && ok {
@@ -509,6 +566,7 @@ func (m *Model) reloadView() {
 	} else {
 		m.openFile(m.view.path)
 	}
+
 	m.view.pager.Top, m.view.pager.Wrap = top, wrap
 	m.view.pager.Slide(left)
 	m.view.pager.SetCursor(cursor, m.viewHeight())
@@ -522,6 +580,7 @@ func (m *Model) toggleView() {
 		m.openFile(m.view.path)
 		return
 	}
+
 	if c, ok := m.change(m.view.path); ok {
 		m.openDiff(c)
 	} else {
@@ -536,7 +595,9 @@ func (m *Model) toggleRendered() {
 		m.say(m.view.path + " is not a Markdown file")
 		return
 	}
+
 	line := m.fileLine()
+
 	m.view.raw = m.view.rendered
 	if m.view.rendered {
 		m.openFile(m.view.path)
@@ -547,12 +608,14 @@ func (m *Model) toggleRendered() {
 	at := line - 1
 	if m.view.rendered {
 		at = 0
+
 		for i, span := range m.view.spans {
 			if span.From > 0 && span.From <= line {
 				at = i
 			}
 		}
 	}
+
 	if line > 0 {
 		m.view.pager.Top = at
 		m.view.pager.SetCursor(at, m.viewHeight())
@@ -566,10 +629,12 @@ func (m *Model) fileLine() int {
 		if i < len(m.view.spans) && m.view.spans[i].From > 0 {
 			return m.view.spans[i].From
 		}
+
 		if r, ok := m.ref(i); ok && r.New > 0 {
 			return r.New
 		}
 	}
+
 	return 0
 }
 
@@ -578,17 +643,21 @@ func (m *Model) stepView(dir int) {
 	if len(m.changes) == 0 {
 		return
 	}
+
 	i := -1
+
 	for j, c := range m.changes {
 		if c.Path == m.view.path {
 			i = j
 		}
 	}
+
 	i += dir
 	if i < 0 || i >= len(m.changes) {
 		m.say("no more changed files")
 		return
 	}
+
 	m.changeCursor = i
 	if m.view.diff {
 		m.openDiff(m.changes[i])
@@ -610,18 +679,21 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		switch k.String() {
 		case "enter":
 			p.Search(in.Value())
+
 			m.view.search = nil
 		case "esc":
 			m.view.search = nil
 		default:
 			in.Key(k)
 		}
+
 		return nil
 	}
 
 	if m.view.commit != nil && m.commitViewKey(k.String()) {
 		return nil
 	}
+
 	if m.view.output != nil && m.outputViewKey(k.String()) {
 		return nil
 	}
@@ -632,12 +704,14 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 			p.Unselect()
 			return nil
 		}
+
 		fallthrough
 	case "q":
 		if m.view.back == modeTimeline {
 			m.view.back, m.mode = modeWorkspace, modeTimeline
 			return nil
 		}
+
 		m.closeView()
 	case "j", "down":
 		p.Move(1, h)
@@ -668,6 +742,7 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		if k.String() == "[" {
 			dir = -1
 		}
+
 		if !p.Mark(dir) {
 			if m.view.rendered {
 				m.say("no more headings")
@@ -696,6 +771,7 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		if !m.view.rendered {
 			m.view.wrap = p.Wrap
 		}
+
 		p.Slide(0)
 		p.SetCursor(p.Cursor, h)
 	case "e":
@@ -706,5 +782,6 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		m.closeView()
 		m.mention(m.view.path)
 	}
+
 	return nil
 }

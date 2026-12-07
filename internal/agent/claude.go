@@ -36,6 +36,7 @@ func NewClaude(argv []string) *Claude {
 	if len(argv) == 0 {
 		argv = []string{"claude"}
 	}
+
 	return &Claude{argv: argv}
 }
 
@@ -68,6 +69,7 @@ func hookSettings(command string, usage bool) string {
 		Type    string `json:"type"`
 		Command string `json:"command"`
 	}
+
 	type matcher struct {
 		Hooks []hook `json:"hooks"`
 	}
@@ -76,11 +78,14 @@ func hookSettings(command string, usage bool) string {
 	for _, name := range claudeHookEvents {
 		hooks[name] = []matcher{{Hooks: []hook{{Type: "command", Command: command}}}}
 	}
+
 	settings := map[string]any{"hooks": hooks}
 	if usage {
 		settings["statusLine"] = hook{Type: "command", Command: command + " " + StatusLineEvent}
 	}
+
 	b, _ := json.Marshal(settings)
+
 	return string(b)
 }
 
@@ -102,9 +107,11 @@ func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 	if command, args, ok := mcpServer(o); ok {
 		argv = append(argv, "--mcp-config="+mcpJSON(command, args, nil))
 	}
+
 	if o.Self != "" && o.Socket != "" {
 		argv = append(argv, "--settings", hookSettings(strconv.Quote(o.Self)+" hook", o.Usage))
 	}
+
 	return baseCommand(o, argv)
 }
 
@@ -150,24 +157,29 @@ func statusUsage(payload []byte) (Update, bool) {
 	if err := json.Unmarshal(payload, &st); err != nil || st.Context.Size == 0 {
 		return Update{}, false
 	}
+
 	u := &Usage{Window: st.Context.Size}
 	if st.Context.Percent != nil {
 		u.Context = *st.Context.Percent
 	}
+
 	for _, l := range claudeLimits {
 		if w := st.Limits[l.key]; w != nil {
 			lim := Limit{Label: l.label, Percent: w.Percent, Resets: resetsAt(w.Resets)}
 			u.Limits = append(u.Limits, lim)
 		}
 	}
+
 	return Update{Usage: u}, true
 }
 
 // resetsAt reads when a limit resets, given as Unix seconds or as an
 // RFC 3339 time; zero when it is neither.
 func resetsAt(raw json.RawMessage) time.Time {
-	var secs float64
-	var text string
+	var (
+		secs float64
+		text string
+	)
 	switch {
 	case json.Unmarshal(raw, &secs) == nil && secs > 0:
 		return time.Unix(int64(secs), 0)
@@ -175,6 +187,7 @@ func resetsAt(raw json.RawMessage) time.Time {
 		t, _ := time.Parse(time.RFC3339, text)
 		return t
 	}
+
 	return time.Time{}
 }
 
@@ -183,14 +196,17 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 	if ev.Name == StatusLineEvent {
 		return statusUsage(ev.Payload)
 	}
+
 	var h claudeHook
 	if err := json.Unmarshal(ev.Payload, &h); err != nil {
 		return Update{}, false
 	}
+
 	u, ok := c.mapHook(h)
 	if ok {
 		u.Conversation, u.Prompt = h.SessionID, h.PromptID
 	}
+
 	return u, ok
 }
 
@@ -208,11 +224,14 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 			FilePath     string `json:"file_path"`
 			NotebookPath string `json:"notebook_path"`
 		}
+
 		_ = json.Unmarshal(h.ToolInput, &input)
+
 		file := input.FilePath
 		if file == "" {
 			file = input.NotebookPath
 		}
+
 		return Update{Status: Working, HasStatus: true, File: file}, true
 	case "Notification":
 		return notification(h.NotificationType, h.Message)
@@ -220,6 +239,7 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 		// A turn that ended on an error is over, but there is no answer to
 		// follow up on: what waits in the queue stays there.
 		failed := h.Event == "StopFailure"
+
 		return Update{
 			Status:    Idle,
 			HasStatus: true,
@@ -228,6 +248,7 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 			Failed:    failed,
 		}, true
 	}
+
 	return Update{}, false
 }
 

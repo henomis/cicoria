@@ -75,10 +75,12 @@ type Pager struct {
 func (p *Pager) SetContent(lines []string, marks []int) {
 	p.lines = lines
 	p.marks = marks
+
 	p.plain = make([]string, len(lines))
 	for i, l := range lines {
 		p.plain[i] = strings.ToLower(ansi.Strip(l))
 	}
+
 	p.Top, p.Cursor, p.selecting, p.wrapped, p.Hang, p.Keep, p.Left, p.Fixed = 0, 0, false, nil, nil, nil, 0, 0
 	p.Search(p.query)
 }
@@ -91,11 +93,14 @@ func (p *Pager) Update(lines []string) {
 	if p.match < len(p.matches) {
 		on = p.matches[p.match]
 	}
+
 	p.lines, p.marks, p.wrapped = lines, nil, nil
+
 	p.plain = make([]string, len(lines))
 	for i, l := range lines {
 		p.plain[i] = strings.ToLower(ansi.Strip(l))
 	}
+
 	last := max(len(lines)-1, 0)
 	p.Top, p.Cursor = min(p.Top, last), min(p.Cursor, last)
 
@@ -103,12 +108,14 @@ func (p *Pager) Update(lines []string) {
 	if p.query == "" {
 		return
 	}
+
 	needle := strings.ToLower(p.query)
 	for i, l := range p.plain {
 		if strings.Contains(l, needle) {
 			if i <= on {
 				p.match = len(p.matches)
 			}
+
 			p.matches = append(p.matches, i)
 		}
 	}
@@ -124,20 +131,25 @@ func (p *Pager) rows(i, height int) []string {
 	if text < 1 {
 		return p.lines[i : i+1]
 	}
+
 	if p.cut(i) {
 		return []string{p.slide(p.lines[i], text)}
 	}
+
 	rows, ok := p.wrapped[i]
 	if !ok {
 		rows = p.wrap(i, text)
 		if p.wrapped == nil {
 			p.wrapped = map[int][]string{}
 		}
+
 		p.wrapped[i] = rows
 	}
+
 	if height = max(height, 1); len(rows) > height {
 		rows = append(slices.Clone(rows[:height-1]), ansi.Truncate(rows[height-1], text-1, "")+"…")
 	}
+
 	return rows
 }
 
@@ -153,6 +165,7 @@ func (p *Pager) slide(l string, width int) string {
 	if fixed := min(p.Fixed, width-1); fixed > 0 {
 		return ansi.Cut(l, 0, fixed) + p.slideFrom(ansi.Cut(l, fixed, ansi.StringWidth(l)), width-fixed)
 	}
+
 	return p.slideFrom(l, width)
 }
 
@@ -161,22 +174,28 @@ func (p *Pager) slideFrom(l string, width int) string {
 	if p.Left == 0 && full <= width {
 		return l
 	}
+
 	from, to := p.Left, p.Left+width
+
 	before, after := from > 0 && full > 0, full > to
 	if before {
 		from++
 	}
+
 	if after {
 		to--
 	}
+
 	row := ansi.Cut(l, from, to)
 	if after {
 		// A wide character cut in two leaves a space.
 		row += strings.Repeat(" ", max(to-from-ansi.StringWidth(row), 0)) + Dim.Render("›")
 	}
+
 	if before {
 		row = Dim.Render("‹") + row
 	}
+
 	return row
 }
 
@@ -190,11 +209,13 @@ func (p *Pager) Slide(delta int) {
 // that stay.
 func (p *Pager) widest() int {
 	w := 0
+
 	for i, l := range p.lines {
 		if p.cut(i) {
 			w = max(w, ansi.StringWidth(l)-p.Fixed)
 		}
 	}
+
 	return w
 }
 
@@ -207,12 +228,14 @@ func (p *Pager) wrap(i, width int) []string {
 	if i < len(p.Hang) {
 		hang = p.Hang[i]
 	}
+
 	indent := ansi.StringWidth(hang)
 	if indent == 0 || width-indent < minHang {
 		return strings.Split(lipgloss.Wrap(p.lines[i], width, ""), "\n")
 	}
 	// The line starts with as much as its other rows are indented by.
 	l := p.lines[i]
+
 	rows := strings.Split(lipgloss.Wrap(ansi.Cut(l, indent, ansi.StringWidth(l)), width-indent, ""), "\n")
 	for j := range rows {
 		if j == 0 {
@@ -221,6 +244,7 @@ func (p *Pager) wrap(i, width int) []string {
 			rows[j] = hang + rows[j]
 		}
 	}
+
 	return rows
 }
 
@@ -232,6 +256,7 @@ func (p *Pager) topFor(last, height int) int {
 		top--
 		used += len(p.rows(top, height))
 	}
+
 	return top
 }
 
@@ -242,18 +267,21 @@ func (p *Pager) bottom(height int) int {
 		last++
 		used += len(p.rows(last, height))
 	}
+
 	return last
 }
 
 // LineAt returns the line shown on a row of the screen, counted from 0.
 func (p *Pager) LineAt(row, height int) int {
 	p.clamp(height)
+
 	line := p.Top
 	for used := 0; line+1 < len(p.lines); line++ {
 		if used += len(p.rows(line, height)); row < used {
 			break
 		}
 	}
+
 	return line
 }
 
@@ -264,6 +292,7 @@ func (p *Pager) clamp(height int) {
 		p.Top, p.Cursor = 0, 0
 		return
 	}
+
 	p.Top = max(min(p.Top, p.topFor(len(p.lines)-1, height)), 0)
 	p.Cursor = max(min(p.Cursor, p.bottom(height)), p.Top)
 }
@@ -272,23 +301,28 @@ func (p *Pager) clamp(height int) {
 // line at least. The cursor follows when it would be left behind.
 func (p *Pager) Scroll(delta, height int) {
 	p.clamp(height)
+
 	down := delta > 0
 	for n := 0; down && delta > 0 && p.Top < len(p.lines)-1; n++ {
 		tall := len(p.rows(p.Top, height))
 		if n > 0 && tall > delta {
 			break
 		}
+
 		delta -= tall
 		p.Top++
 	}
+
 	for n := 0; !down && delta < 0 && p.Top > 0; n++ {
 		tall := len(p.rows(p.Top-1, height))
 		if n > 0 && tall > -delta {
 			break
 		}
+
 		delta += tall
 		p.Top--
 	}
+
 	p.clamp(height)
 }
 
@@ -301,6 +335,7 @@ func (p *Pager) Move(delta, height int) {
 // SetCursor puts the cursor on a line.
 func (p *Pager) SetCursor(line, height int) {
 	p.clamp(height)
+
 	line = max(min(line, len(p.lines)-1), 0)
 	switch {
 	case line < p.Top:
@@ -308,6 +343,7 @@ func (p *Pager) SetCursor(line, height int) {
 	case len(p.lines) > 0 && line > p.bottom(height):
 		p.Top = p.topFor(line, height)
 	}
+
 	p.Cursor = line
 	p.clamp(height)
 }
@@ -336,7 +372,9 @@ func (p *Pager) Selection() (from, to int) {
 	if !p.selecting {
 		return p.Cursor, p.Cursor
 	}
+
 	anchor := max(min(p.anchor, len(p.lines)-1), 0)
+
 	return min(anchor, p.Cursor), max(anchor, p.Cursor)
 }
 
@@ -350,14 +388,17 @@ func (p *Pager) Mark(dir int) bool {
 				return true
 			}
 		}
+
 		return false
 	}
+
 	for i := len(p.marks) - 1; i >= 0; i-- {
 		if p.marks[i] < p.Top {
 			p.jump(p.marks[i])
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -367,22 +408,27 @@ func (p *Pager) Search(query string) {
 	p.query = query
 	p.matches = nil
 	p.match = 0
+
 	if query == "" {
 		return
 	}
+
 	needle := strings.ToLower(query)
 	for i, l := range p.plain {
 		if strings.Contains(l, needle) {
 			p.matches = append(p.matches, i)
 		}
 	}
+
 	for i, m := range p.matches {
 		if m >= p.Top {
 			p.match = i
 			p.jump(m)
+
 			return
 		}
 	}
+
 	if len(p.matches) > 0 {
 		p.jump(p.matches[0])
 	}
@@ -394,6 +440,7 @@ func (p *Pager) NextMatch(dir int) {
 	if len(p.matches) == 0 {
 		return
 	}
+
 	p.match = (p.match + dir + len(p.matches)) % len(p.matches)
 	p.jump(p.matches[p.match])
 }
@@ -404,9 +451,11 @@ func (p *Pager) Status(height int) string {
 	if n := len(p.lines); n > 0 {
 		s = fmt.Sprintf("%d-%d/%d", p.Top+1, p.bottom(height)+1, n)
 	}
+
 	if p.Left > 0 {
 		s += fmt.Sprintf(" · column %d", p.Left+1)
 	}
+
 	if p.query != "" {
 		if len(p.matches) == 0 {
 			s += fmt.Sprintf(" · no match for %q", p.query)
@@ -414,6 +463,7 @@ func (p *Pager) Status(height int) string {
 			s += fmt.Sprintf(" · match %d/%d for %q", p.match+1, len(p.matches), p.query)
 		}
 	}
+
 	return s
 }
 
@@ -423,6 +473,7 @@ func (p *Pager) View(width, height int) []string {
 		p.width, p.wrapped = width, nil
 		p.Slide(0)
 	}
+
 	p.clamp(height)
 
 	isMatch := map[int]bool{}
@@ -433,12 +484,14 @@ func (p *Pager) View(width, height int) []string {
 	// The gutter has a column for the lines that carry a note, and one for
 	// the cursor, the selection and the search matches.
 	from, to := p.Selection()
+
 	rows := make([]string, 0, height)
 	for i := p.Top; i < len(p.lines) && len(rows) < height; i++ {
 		note, bar := " ", " "
 		if p.Noted[i] {
 			note = Warn.Render("*")
 		}
+
 		switch {
 		case i >= from && i <= to:
 			bar = Accent.Render("▌")
@@ -450,8 +503,10 @@ func (p *Pager) View(width, height int) []string {
 			if j > 0 {
 				note = " "
 			}
+
 			rows = append(rows, note+bar+row)
 		}
 	}
+
 	return Block(rows, width, height)
 }

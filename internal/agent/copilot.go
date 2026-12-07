@@ -37,6 +37,7 @@ func NewCopilot(argv []string) *Copilot {
 	if len(argv) == 0 {
 		argv = []string{"copilot"}
 	}
+
 	return &Copilot{argv: argv}
 }
 
@@ -76,7 +77,9 @@ func copilotHooks() []byte {
 	for _, name := range copilotHookEvents {
 		hooks[name] = []hook{{Type: "command", Bash: `"$` + ipc.EnvSelf + `" hook ` + name, Timeout: 5}}
 	}
+
 	b, _ := json.Marshal(map[string]any{"version": 1, "hooks": hooks})
+
 	return b
 }
 
@@ -88,7 +91,9 @@ func copilotPlugin() (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	dir := filepath.Join(cache, "cicoria", "copilot")
+
 	files := map[string][]byte{
 		"plugin.json":      []byte(`{"name":"cicoria","description":"Reports what the agent is doing to cicoria.","version":"1.0.0"}`),
 		"hooks/hooks.json": copilotHooks(),
@@ -98,13 +103,16 @@ func copilotPlugin() (string, error) {
 		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, content) {
 			continue
 		}
+
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
 		}
+
 		if err := os.WriteFile(path, content, 0o644); err != nil {
 			return "", err
 		}
 	}
+
 	return dir, nil
 }
 
@@ -119,6 +127,7 @@ func (c *Copilot) Command(o LaunchOpts) *exec.Cmd {
 	if o.Resume != "" {
 		id = o.Resume
 	}
+
 	argv = append(argv, "--session-id", id)
 
 	// Without the plugin the agent still runs, though it reports nothing.
@@ -127,9 +136,11 @@ func (c *Copilot) Command(o LaunchOpts) *exec.Cmd {
 			argv = append(argv, "--plugin-dir", dir)
 		}
 	}
+
 	if command, args, ok := mcpServer(o); ok {
 		argv = append(argv, "--additional-mcp-config", mcpJSON(command, args, map[string]any{"type": "local", "tools": []string{"*"}}))
 	}
+
 	return baseCommand(o, argv)
 }
 
@@ -152,10 +163,12 @@ func (c *Copilot) MapEvent(ev ipc.Event) (Update, bool) {
 	if err := json.Unmarshal(ev.Payload, &h); err != nil {
 		return Update{}, false
 	}
+
 	u, ok := c.mapHook(ev.Name, h)
 	if ok {
 		u.Conversation = h.SessionID
 	}
+
 	return u, ok
 }
 
@@ -173,9 +186,12 @@ func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 			var args struct {
 				Question string `json:"question"`
 			}
+
 			_ = json.Unmarshal(h.ToolArgs, &args)
+
 			return Update{Status: NeedsInput, HasStatus: true, Question: strings.TrimSpace(args.Question)}, true
 		}
+
 		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolArgs)}, true
 	case "postToolUse":
 		return Update{Status: Working, HasStatus: true, File: h.edited()}, true
@@ -186,6 +202,7 @@ func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 		if strings.TrimSpace(message) == "" {
 			message = h.Title
 		}
+
 		return notification(h.NotificationType, message)
 	case "errorOccurred":
 		// An error the agent recovers from is tried again: it is a sign of
@@ -194,6 +211,7 @@ func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 		if h.Recoverable == nil || *h.Recoverable {
 			return Update{}, true
 		}
+
 		return Update{Status: Idle, HasStatus: true, Failed: true}, true
 	case "agentStop":
 		return Update{
@@ -202,6 +220,7 @@ func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 			TurnEnded: true,
 		}, true
 	}
+
 	return Update{}, false
 }
 
@@ -210,9 +229,12 @@ func (h copilotHook) edited() string {
 	if h.ToolName != "edit" && h.ToolName != "create" {
 		return ""
 	}
+
 	var args struct {
 		Path string `json:"path"`
 	}
+
 	_ = json.Unmarshal(h.ToolArgs, &args)
+
 	return args.Path
 }

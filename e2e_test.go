@@ -117,10 +117,12 @@ type workspace struct {
 // buildBinary compiles cicoria into a temporary directory.
 func buildBinary(t *testing.T) string {
 	t.Helper()
+
 	bin := filepath.Join(t.TempDir(), "cicoria")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
+
 	return bin
 }
 
@@ -134,6 +136,7 @@ func newWorkspace(t *testing.T) *workspace {
 
 	must := func(err error) {
 		t.Helper()
+
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,6 +147,7 @@ func newWorkspace(t *testing.T) *workspace {
 	// A second project, which is not a git repository.
 	must(os.MkdirAll(filepath.Join(home, "other"), 0o755))
 	must(os.WriteFile(filepath.Join(home, "other", "elsewhere.txt"), []byte("hi\n"), 0o644))
+
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main"},
 		{"add", "-A"},
@@ -184,11 +188,13 @@ func newWorkspace(t *testing.T) *workspace {
 func (w *workspace) set(line string) {
 	w.t.Helper()
 	path := filepath.Join(filepath.Dir(w.dir), "config.toml")
+
 	old, err := os.ReadFile(path)
 	if err == nil {
 		// Before the tables at the end of the file.
 		err = os.WriteFile(path, append([]byte(line+"\n"), old...), 0o644)
 	}
+
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -199,10 +205,12 @@ func (w *workspace) launch(width, height int) {
 	w.t.Helper()
 	cmd := exec.Command(w.bin, "-config", filepath.Join(filepath.Dir(w.dir), "config.toml"), w.dir)
 	cmd.Env = w.env
+
 	tm, err := term.Start(cmd, width, height)
 	if err != nil {
 		w.t.Fatal(err)
 	}
+
 	w.tm = tm
 	w.t.Cleanup(func() { _ = tm.Close() })
 }
@@ -215,19 +223,24 @@ func plain(s string) string { return strings.ReplaceAll(s, "•", " ") }
 
 func (w *workspace) see(wants ...string) {
 	w.t.Helper()
+
 	deadline := time.After(10 * time.Second)
+
 	for {
 		screen := plain(w.tm.String())
 		missing := ""
+
 		for _, want := range wants {
 			if !strings.Contains(screen, plain(want)) {
 				missing = want
 				break
 			}
 		}
+
 		if missing == "" {
 			return
 		}
+
 		select {
 		case <-w.tm.Updates():
 		case <-time.After(50 * time.Millisecond):
@@ -240,7 +253,9 @@ func (w *workspace) see(wants ...string) {
 // title waits until the window title is want.
 func (w *workspace) title(want string) {
 	w.t.Helper()
+
 	deadline := time.After(10 * time.Second)
+
 	for w.tm.Title() != want {
 		select {
 		case <-w.tm.Updates():
@@ -254,7 +269,9 @@ func (w *workspace) title(want string) {
 // gone waits until the screen no longer shows text.
 func (w *workspace) gone(text string) {
 	w.t.Helper()
+
 	deadline := time.After(10 * time.Second)
+
 	for strings.Contains(plain(w.tm.String()), plain(text)) {
 		select {
 		case <-w.tm.Updates():
@@ -268,12 +285,15 @@ func (w *workspace) gone(text string) {
 // at returns the column and row where text is on the screen.
 func (w *workspace) at(text string) (int, int) {
 	w.t.Helper()
+
 	for y, line := range strings.Split(plain(w.tm.String()), "\n") {
 		if i := strings.Index(line, plain(text)); i >= 0 {
 			return ansi.StringWidth(line[:i]), y
 		}
 	}
+
 	w.t.Fatalf("%q is not on the screen:\n%s", text, w.tm.String())
+
 	return 0, 0
 }
 
@@ -310,6 +330,7 @@ func (w *workspace) prefix(key rune) {
 func (w *workspace) quit() {
 	w.t.Helper()
 	w.prefix('q')
+
 	select {
 	case <-w.tm.Done():
 	case <-time.After(5 * time.Second):
@@ -322,6 +343,7 @@ func TestVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+
 	if got := string(out); !strings.HasPrefix(got, "cicoria ") || len(strings.Fields(got)) != 2 {
 		t.Errorf("cicoria -version printed %q", got)
 	}
@@ -527,10 +549,13 @@ func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
 	// A terminal that is not in front has nobody looking at its panels.
 	w.tm.Type("\x1b[O")
 	time.Sleep(200 * time.Millisecond)
+
 	if err := os.WriteFile(filepath.Join(w.dir, "away.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	time.Sleep(3 * time.Second)
+
 	if strings.Contains(w.tm.String(), "away.txt") {
 		t.Fatalf("the work tree was looked at while away:\n%s", w.tm.String())
 	}
@@ -545,12 +570,14 @@ func TestOpenWithTheSystem(t *testing.T) {
 	// A stand-in for the opener, which records what it was asked for.
 	bin := t.TempDir()
 	log := filepath.Join(bin, "opened")
+
 	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD $1\" >> %q\n", log)
 	for _, name := range []string{"xdg-open", "open"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	w.env = append(w.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	w.launch(140, 40)
 	w.see("▸ api/", "main.go")
@@ -562,16 +589,20 @@ func TestOpenWithTheSystem(t *testing.T) {
 
 	want := w.dir + " main.go\n"
 	deadline := time.Now().Add(5 * time.Second)
+
 	for {
 		got, _ := os.ReadFile(log)
 		if string(got) == want {
 			break
 		}
+
 		if time.Now().After(deadline) {
 			t.Fatalf("the opener was asked for %q, not %q", got, want)
 		}
+
 		time.Sleep(20 * time.Millisecond)
 	}
+
 	w.quit()
 }
 
@@ -607,16 +638,21 @@ func TestQuitWhileSessionCloses(t *testing.T) {
 	w.newShell()
 	pidFile := filepath.Join(filepath.Dir(w.dir), "pid")
 	w.line(fmt.Sprintf("trap '' HUP; echo $$ > %s; exec sleep 300", pidFile))
+
 	var pid int
+
 	deadline := time.Now().Add(5 * time.Second)
 	for pid == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("the command never said which process it is")
 		}
+
 		time.Sleep(20 * time.Millisecond)
+
 		out, _ := os.ReadFile(pidFile)
 		_, _ = fmt.Sscanf(string(out), "%d", &pid)
 	}
+
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
 	w.prefix('x')
@@ -631,6 +667,7 @@ func TestQuitWhileSessionCloses(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the command outlived cicoria")
 		}
+
 		time.Sleep(20 * time.Millisecond)
 	}
 }
@@ -760,10 +797,13 @@ func TestWorkspaceOpenTwice(t *testing.T) {
 	// Anything but a yes leaves it to the one that has it.
 	w.launch(140, 40)
 	w.see("is open in another cicoria, and its agents would run twice. open it here too?")
+
 	if screen := w.tm.String(); strings.Contains(screen, "agent ready") {
 		t.Fatalf("an agent was started before the answer:\n%s", screen)
 	}
+
 	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+
 	select {
 	case <-w.tm.Done():
 	case <-time.After(5 * time.Second):
@@ -792,6 +832,7 @@ func TestChangesAreUncommittedByDefault(t *testing.T) {
 	w.see("Changes (1)", "? notes.txt", "claude-1 · claude · working")
 	w.line("stop")
 	w.see("claude-1 · claude · idle")
+
 	for _, args := range [][]string{
 		{"add", "-A"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "notes"},
@@ -800,6 +841,7 @@ func TestChangesAreUncommittedByDefault(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+
 	w.see("working tree clean")
 	w.gone("? notes.txt")
 
@@ -812,6 +854,7 @@ func TestChangesAreUncommittedByDefault(t *testing.T) {
 // ignore makes git ignore a file and a folder of the project.
 func (w *workspace) ignore() {
 	w.t.Helper()
+
 	for name, content := range map[string]string{
 		".gitignore":    "secret.env\nbuild/\n",
 		"secret.env":    "KEY=1\n",
@@ -821,6 +864,7 @@ func (w *workspace) ignore() {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			w.t.Fatal(err)
 		}
+
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			w.t.Fatal(err)
 		}
@@ -870,13 +914,16 @@ func TestIgnoredFilesHiddenBySetting(t *testing.T) {
 // reports. The status line the user set is not run.
 func TestUsage(t *testing.T) {
 	w := newWorkspace(t)
+
 	settings := filepath.Join(filepath.Dir(w.dir), "claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(settings, []byte(`{"statusLine":{"type":"command","command":"echo my-own-status"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	w.launch(140, 40)
 	w.see("agent ready")
 	w.gone("─ Usage ─")
@@ -899,6 +946,7 @@ func TestReviewSinceTheStart(t *testing.T) {
 	w.see("Changes (1)", "? notes.txt", "claude-1 · claude · working")
 	w.line("stop")
 	w.see("claude-1 · claude · idle")
+
 	for _, args := range [][]string{
 		{"add", "-A"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "notes"},
@@ -907,6 +955,7 @@ func TestReviewSinceTheStart(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+
 	w.see("Changes (1) · 1 commit", "A notes.txt")
 
 	// Its diff is against the start, not against the commit.
@@ -939,6 +988,7 @@ func TestPanelHints(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(160, 40)
 	w.see("agent ready", "ctrl+a ? help")
+
 	for _, c := range []struct {
 		key  rune
 		hint string
@@ -951,6 +1001,7 @@ func TestPanelHints(t *testing.T) {
 		w.see(c.hint)
 		w.gone("ctrl+a ? help")
 	}
+
 	w.typeText("q")
 	w.see("ctrl+a ? help")
 	w.quit()
@@ -967,6 +1018,7 @@ func TestCommitsPanel(t *testing.T) {
 
 	commit := func(subject string) {
 		t.Helper()
+
 		for _, args := range [][]string{
 			{"add", "-A"},
 			{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", subject},
@@ -976,6 +1028,7 @@ func TestCommitsPanel(t *testing.T) {
 			}
 		}
 	}
+
 	w.line("edit notes.txt")
 	w.see("? notes.txt")
 	w.line("stop")
@@ -1116,11 +1169,13 @@ func TestNotes(t *testing.T) {
 
 func TestMarkdown(t *testing.T) {
 	w := newWorkspace(t)
+
 	guide := "# Guide\n\nRead **this** first.\n\n## Setup\n\n- run `make`\n\n" +
 		"| Tool | Use |\n|---|---|\n| make | " + strings.Repeat("build ", 30) + "TAIL |\n"
 	if err := os.WriteFile(filepath.Join(w.dir, "guide.md"), []byte(guide), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	w.launch(140, 40)
 	w.see("agent ready", "Changes (1)")
 
@@ -1184,9 +1239,11 @@ func TestNarrowTerminalHidesPanels(t *testing.T) {
 	w.see("agent ready")
 	w.line("size")
 	w.see("size 19 60")
+
 	if strings.Contains(w.tm.String(), "Sessions") {
 		t.Errorf("panels shown in a narrow terminal:\n%s", w.tm.String())
 	}
+
 	w.quit()
 }
 
@@ -1207,6 +1264,7 @@ func TestHidePanelsBySide(t *testing.T) {
 	// Asking for a panel brings its side back, and only that one.
 	w.prefix('g')
 	w.see("Changes")
+
 	if strings.Contains(w.tm.String(), "Sessions") {
 		t.Errorf("left panels came back with the right ones:\n%s", w.tm.String())
 	}
@@ -1221,10 +1279,12 @@ func TestHidePanelsBySide(t *testing.T) {
 func TestAnimations(t *testing.T) {
 	w := newWorkspace(t)
 	path := filepath.Join(filepath.Dir(w.dir), "config.toml")
+
 	config, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	config = []byte(strings.Replace(string(config), "animations = false", "animations = true", 1))
 	if err := os.WriteFile(path, config, 0o644); err != nil {
 		t.Fatal(err)
@@ -1258,6 +1318,7 @@ func TestAnimations(t *testing.T) {
 
 	w.prefix('q')
 	w.see("─ ciao ", "c i a o !")
+
 	select {
 	case <-w.tm.Done():
 	case <-time.After(5 * time.Second):
@@ -1270,10 +1331,12 @@ func TestAnimations(t *testing.T) {
 func TestNarrowTerminalKeepsTheSideOnScreen(t *testing.T) {
 	w := newWorkspace(t)
 	path := filepath.Join(filepath.Dir(w.dir), "config.toml")
+
 	config, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(path, append([]byte("left_panel = false\n"), config...), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1283,6 +1346,7 @@ func TestNarrowTerminalKeepsTheSideOnScreen(t *testing.T) {
 	w.see("agent ready", "Changes")
 	w.prefix('s')
 	w.see("too narrow", "Changes")
+
 	if strings.Contains(w.tm.String(), "Sessions") {
 		t.Errorf("the left panels are on screen:\n%s", w.tm.String())
 	}
@@ -1386,15 +1450,18 @@ func TestRealAgent(t *testing.T) {
 	if dir == "" {
 		t.Skip("CICORIA_E2E_REAL not set")
 	}
+
 	w := &workspace{t: t, bin: buildBinary(t), dir: dir}
 
 	// The stock configuration, so that "claude" is the real one.
 	cmd := exec.Command(w.bin, "-config", filepath.Join(t.TempDir(), "none.toml"), dir)
 	cmd.Env = append(os.Environ(), "XDG_STATE_HOME="+t.TempDir())
+
 	tm, err := term.Start(cmd, 150, 40)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	w.tm = tm
 	defer func() { _ = tm.Close() }()
 
@@ -1407,6 +1474,7 @@ func TestRealAgent(t *testing.T) {
 // queue adds messages to the queue of the session on screen.
 func (w *workspace) queue(messages ...string) {
 	w.t.Helper()
+
 	for _, msg := range messages {
 		w.prefix('m')
 		w.see("queue for ")
@@ -1467,6 +1535,7 @@ func TestAskSession(t *testing.T) {
 	w.see("claude-2 answered claude-1")
 	w.prefix('1')
 	w.see(`got I asked the session "claude-2":`, "got > ping", "got > pong", "got carry on")
+
 	if strings.Contains(w.tm.String(), "early") {
 		t.Fatal("the answer of another turn was sent back")
 	}
@@ -1494,6 +1563,7 @@ func TestAskSession(t *testing.T) {
 	w.see("claude-2 · claude · idle")
 	w.prefix('1')
 	w.see("claude-1 · claude · idle")
+
 	if strings.Contains(w.tm.String(), "late") {
 		t.Fatal("the answer of a turn that was cut short was sent back")
 	}
@@ -1514,9 +1584,11 @@ func TestAskSession(t *testing.T) {
 	w.see("claude-2 · claude · idle")
 	w.prefix('1')
 	w.see("claude-1 · claude · idle")
+
 	if strings.Contains(w.tm.String(), "unasked") {
 		t.Fatal("an answer nobody asked for was sent back")
 	}
+
 	w.quit()
 }
 
@@ -1580,17 +1652,21 @@ func TestSessionsPanelKeys(t *testing.T) {
 func TestDescription(t *testing.T) {
 	w := newWorkspace(t)
 	next := filepath.Join(filepath.Dir(w.dir), "next.txt")
+
 	editor := filepath.Join(filepath.Dir(w.dir), "editor.sh")
 	if err := os.WriteFile(editor, []byte("#!/bin/sh\ncat "+next+" > \"$1\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	w.env = append(w.env, "VISUAL="+editor)
 	write := func(text string) {
 		t.Helper()
+
 		if err := os.WriteFile(next, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle", "Files · project")
 	w.newShell()
@@ -1644,9 +1720,11 @@ func TestDescription(t *testing.T) {
 	write("Another matter\n")
 	w.typeText("E")
 	w.see("described claude-1", "Backlog (0)")
+
 	if screen := w.tm.String(); strings.Contains(screen, "Another matter") {
 		t.Fatalf("the board shows the description:\n%s", screen)
 	}
+
 	w.typeText("q")
 	w.gone("Backlog (0)")
 	w.prefix('s')
@@ -1755,6 +1833,7 @@ func TestSplit(t *testing.T) {
 	w.prefix('q')
 	w.see("still working", "file  main.go")
 	w.typeText("y")
+
 	select {
 	case <-w.tm.Done():
 	case <-time.After(5 * time.Second):
@@ -1797,14 +1876,18 @@ func TestQueue(t *testing.T) {
 	// While the agent works, messages wait; each end of turn sends one.
 	w.queue("two", "three")
 	w.see("Queue (2)", "▸ two", "three", "⋯2", "queue 2")
+
 	if strings.Contains(w.tm.String(), "got two") {
 		t.Fatal("a message was sent while the agent was working")
 	}
+
 	w.line("stop")
 	w.see("got two", "Queue (1)", "▸ three")
+
 	if strings.Contains(w.tm.String(), "got three") {
 		t.Fatal("two messages were sent for one end of turn")
 	}
+
 	w.line("stop")
 	w.see("got three")
 	w.gone("Queue (")
@@ -1813,9 +1896,11 @@ func TestQueue(t *testing.T) {
 	w.queue("four")
 	w.line("ask")
 	w.see("claude-1 · claude · needs input", "Queue (1)")
+
 	if strings.Contains(w.tm.String(), "got four") {
 		t.Fatal("a message was sent to an agent that needs input")
 	}
+
 	w.line("stop")
 	w.see("got four")
 
@@ -1828,9 +1913,11 @@ func TestQueue(t *testing.T) {
 	w.typeText("q") // leaves the panel
 	w.line("stop")
 	w.see("claude-1 · claude · idle")
+
 	if strings.Contains(w.tm.String(), "got five") {
 		t.Fatal("a paused queue sent a message")
 	}
+
 	w.prefix('u')
 	w.typeText("p")
 	w.see("got five")
@@ -1879,9 +1966,11 @@ func TestQueue(t *testing.T) {
 	w.queue("echo $((6*7))x")
 	w.see("Queue (1) · manual")
 	time.Sleep(2 * time.Second) // long enough for the shell to look idle
+
 	if strings.Contains(w.tm.String(), "42x") {
 		t.Fatal("a message was sent unasked to an agent that does not report its status")
 	}
+
 	w.prefix('u')
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("42x")
@@ -1896,16 +1985,20 @@ func TestQueue(t *testing.T) {
 	w.prefix('q')
 	w.see("still working")
 	w.typeText("y")
+
 	select {
 	case <-w.tm.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatalf("did not quit; screen:\n%s", w.tm.String())
 	}
+
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle", "Queue (1) · paused", "▸ later")
+
 	if strings.Contains(w.tm.String(), "got later") {
 		t.Fatal("a restored queue sent a message by itself")
 	}
+
 	w.prefix('u')
 	w.typeText("p")
 	w.see("got later")
@@ -1917,6 +2010,7 @@ func TestSessionsPanelScrolls(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 14)
 	w.see("claude-1 · claude · idle")
+
 	for i := 1; i <= 4; i++ {
 		w.prefix('c')
 		w.see("agent ›")
@@ -2134,10 +2228,12 @@ func TestWorktree(t *testing.T) {
 	tree := filepath.Join(w.dir+".worktrees", "aider-1")
 	git := func(dir string, args ...string) string {
 		t.Helper()
+
 		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
+
 		return strings.TrimSpace(string(out))
 	}
 	// Of the files git ignores, the ones the include file names go into a
@@ -2147,6 +2243,7 @@ func TestWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	git(w.dir, "add", "-A")
 	git(w.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "include")
 	head := git(w.dir, "rev-parse", "--short", "HEAD")
@@ -2167,12 +2264,15 @@ func TestWorktree(t *testing.T) {
 		w.see("aider-1 · aider", "project.worktrees/aider-1", head)
 	}
 	create()
+
 	if _, err := os.Stat(filepath.Join(tree, "main.go")); err != nil {
 		t.Fatal(err)
 	}
+
 	if st, err := os.Stat(filepath.Join(tree, ".env")); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf(".env in the worktree: %v, %v", st, err)
 	}
+
 	if _, err := os.Stat(filepath.Join(tree, "local.key")); err == nil {
 		t.Error("a file the include file does not name is in the worktree")
 	}
@@ -2199,6 +2299,7 @@ func TestWorktree(t *testing.T) {
 	w.see("remove the worktree aider-1 anyway? it has changes that are not committed, lost with it")
 	w.typeText("n")
 	w.see("worktree kept at", "it has changes that are not committed")
+
 	if _, err := os.Stat(tree); err != nil {
 		t.Fatal(err)
 	}
@@ -2230,9 +2331,11 @@ func TestWorktree(t *testing.T) {
 	w.see("remove the worktree")
 	w.typeText("y")
 	w.see("removed the worktree")
+
 	if _, err := os.Stat(tree); err == nil {
 		t.Error("the worktree is still there")
 	}
+
 	if got := git(w.dir, "branch", "--list"); strings.Count(got, "\n") != 0 {
 		t.Errorf("branches: %q", got)
 	}
@@ -2240,9 +2343,11 @@ func TestWorktree(t *testing.T) {
 	// One whose commits are on no branch outlives its session, so that they
 	// are not lost with it.
 	create()
+
 	if err := os.WriteFile(filepath.Join(tree, "work.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	git(tree, "add", "-A")
 	git(tree, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "work")
 	w.prefix('x')
@@ -2251,9 +2356,11 @@ func TestWorktree(t *testing.T) {
 	w.see("remove the worktree aider-1 anyway? it has commits that are on no branch, lost with it")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("worktree kept at", "it has commits that are on no branch")
+
 	if _, err := os.Stat(tree); err != nil {
 		t.Fatal(err)
 	}
+
 	w.quit()
 }
 
@@ -2266,17 +2373,21 @@ func TestWorktreeSetup(t *testing.T) {
 	home := filepath.Dir(w.dir)
 	// The setup fails once there is a file named fail next to the project.
 	script := "test -e ../../fail && exit 3; echo ok > setup.txt"
+
 	f, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	_, err = fmt.Fprintf(f, "\n[[worktree]]\nrepo = %q\nsetup = [\"sh\", \"-c\", %q]\n", w.dir, script)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
 
@@ -2300,6 +2411,7 @@ func TestWorktreeSetup(t *testing.T) {
 	create("first")
 	w.see("first-setup exited")
 	w.gone("first-setup")
+
 	tree := filepath.Join(w.dir+".worktrees", "first")
 	if out, err := os.ReadFile(filepath.Join(tree, "setup.txt")); err != nil || string(out) != "ok\n" {
 		t.Errorf("setup.txt = %q, %v", out, err)
@@ -2308,6 +2420,7 @@ func TestWorktreeSetup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "fail"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	create("second")
 	w.see("second-setup")
 	w.prefix('4')
@@ -2323,30 +2436,38 @@ func TestWorktreeSetup(t *testing.T) {
 func TestWorktreePorts(t *testing.T) {
 	w := newWorkspace(t)
 	home := filepath.Dir(w.dir)
+
 	l, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	base := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
+
 	if base+10 > 65535 {
 		base -= 10
 	}
+
 	w.set(fmt.Sprintf("port_base = %d\nports_per_session = 2", base))
 	// Out of the worktree, which a file it does not ignore would keep.
 	setup := "test -e ../../setupfail && exit 3; echo $CICORIA_PORT > ../../port.txt"
 	down := "test -e ../../fail && { echo containers still up; exit 4; }; pwd > ../../torn.txt"
+
 	f, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	_, err = fmt.Fprintf(f, "\n[[worktree]]\nrepo = %q\nsetup = [\"sh\", \"-c\", %q]\nteardown = [\"sh\", \"-c\", %q]\n", w.dir, setup, down)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
 
@@ -2369,12 +2490,15 @@ func TestWorktreePorts(t *testing.T) {
 		w.see(name + " · aider")
 		w.see(name + "-setup exited")
 		w.gone(name + "-setup")
+
 		tree := filepath.Join(w.dir+".worktrees", name)
 		if out, err := os.ReadFile(filepath.Join(home, "port.txt")); err != nil || "port="+strings.TrimSpace(string(out)) != port {
 			t.Errorf("the setup had port %q, %v; want %s", out, err, port)
 		}
+
 		w.line("echo port=$((CICORIA_PORT))")
 		w.see(port)
+
 		return tree
 	}
 	closeIt := func(name string) {
@@ -2396,6 +2520,7 @@ func TestWorktreePorts(t *testing.T) {
 	w.see(port)
 	closeIt("first")
 	w.see("removed the worktree")
+
 	if out, err := os.ReadFile(filepath.Join(home, "torn.txt")); err != nil || strings.TrimSpace(string(out)) != tree {
 		t.Errorf("the teardown ran in %q, %v; want %s", out, err, tree)
 	}
@@ -2405,11 +2530,14 @@ func TestWorktreePorts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "fail"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	tree = create("second")
+
 	closeIt("second")
 	w.see("open a shell in the worktree second? it is kept: its teardown failed: exit status 4: containers still up")
 	w.typeText("n")
 	w.see("worktree kept at", "its teardown failed: exit status 4: containers still up")
+
 	if _, err := os.Stat(tree); err != nil {
 		t.Error(err)
 	}
@@ -2419,9 +2547,11 @@ func TestWorktreePorts(t *testing.T) {
 	if err := os.Remove(filepath.Join(home, "fail")); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(filepath.Join(home, "setupfail"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	w.prefix('c')
 	w.see("agent ›")
 	w.typeText("aider")
@@ -2501,6 +2631,7 @@ func TestOldWorktrees(t *testing.T) {
 	w.see("remove the worktree")
 	w.typeText("y")
 	w.see("removed the worktree")
+
 	if _, err := os.Stat(filepath.Join(trees, "project", "spare")); err == nil {
 		t.Error("the worktree is still there")
 	}
@@ -2527,9 +2658,11 @@ func TestOldWorktrees(t *testing.T) {
 	w.see("remove the worktree dirty anyway?")
 	w.typeText("n")
 	w.see("worktree kept at", "it has changes that are not committed")
+
 	if _, err := os.Stat(filepath.Join(trees, "project", "dirty")); err != nil {
 		t.Error(err)
 	}
+
 	w.quit()
 }
 
@@ -2540,6 +2673,7 @@ func TestWorktreeKeptOnClose(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(160, 40)
 	w.see("claude-1 · claude · idle")
+
 	newTree := func(name string) string {
 		t.Helper()
 		w.prefix('c')
@@ -2555,6 +2689,7 @@ func TestWorktreeKeptOnClose(t *testing.T) {
 		w.typeText(name)
 		w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		w.see(name+" · claude · idle", "project.worktrees/"+name)
+
 		return filepath.Join(w.dir+".worktrees", name)
 	}
 
@@ -2563,12 +2698,14 @@ func TestWorktreeKeptOnClose(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tree, "work.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	w.prefix('x')
 	w.see("close work and stop its agent?")
 	w.typeText("y")
 	w.see("remove the worktree work anyway? it has changes that are not committed, lost with it")
 	w.typeText("y")
 	w.see("removed the worktree")
+
 	if _, err := os.Stat(tree); err == nil {
 		t.Error("the worktree is still there")
 	}
@@ -2576,17 +2713,22 @@ func TestWorktreeKeptOnClose(t *testing.T) {
 	// Removing it anyway would not delete a file that cannot be: a shell
 	// there can.
 	tree = newTree("locked")
+
 	locked := filepath.Join(tree, "locked")
 	if err := os.MkdirAll(filepath.Join(locked, "d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.Chmod(locked, 0o500); err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
 	if err := os.WriteFile(filepath.Join(w.dir, ".git", "info", "exclude"), []byte("locked/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	w.prefix('x')
 	w.see("close locked and stop its agent?")
 	w.typeText("y")
@@ -2615,6 +2757,7 @@ func TestWorktreeTurnedDownWithEnter(t *testing.T) {
 	w.see("session name: aider-1")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("aider-1 · aider", "their changes will be mixed")
+
 	if _, err := os.Stat(w.dir + ".worktrees"); err == nil {
 		t.Error("a worktree was made")
 	}
@@ -2667,10 +2810,12 @@ func TestWebCockpit(t *testing.T) {
 
 	w.prefix('v')
 	w.see("Web cockpit", "[x]", "only this machine can open it", "http://127.0.0.1:")
+
 	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?t=[0-9a-f]{32}`).FindString(w.tm.String())
 	if link == "" {
 		t.Fatalf("no link on the screen:\n%s", w.tm.String())
 	}
+
 	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
 	w.gone("Web cockpit")
 	w.see("↗", "web")
@@ -2683,49 +2828,63 @@ func TestWebCockpit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = events.Body.Close() }()
+
 	stream := bufio.NewScanner(events.Body)
 	stream.Buffer(nil, 1<<20)
+
 	var id string
 	// snapshot waits for an event that has every one of the texts.
 	snapshot := func(wants ...string) string {
 		t.Helper()
+
 		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) && stream.Scan() {
 			data, ok := strings.CutPrefix(stream.Text(), "data: ")
 			if !ok {
 				continue
 			}
+
 			if id == "" {
 				id = regexp.MustCompile(`"id":"([^"]+)"`).FindStringSubmatch(data)[1]
 			}
+
 			found := true
 			for _, want := range wants {
 				found = found && strings.Contains(data, want)
 			}
+
 			if found {
 				return data
 			}
 		}
+
 		t.Fatalf("no event had %q", wants)
+
 		return ""
 	}
 	ask := func(kind, body string) int {
 		t.Helper()
+
 		req, _ := http.NewRequest(http.MethodPost, base+"/api/sessions/"+id+"/"+kind, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
+
 		r, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		_ = r.Body.Close()
+
 		return r.StatusCode
 	}
 	post := func(kind, body string) {
 		t.Helper()
+
 		if code := ask(kind, body); code != http.StatusNoContent {
 			t.Fatalf("%s: %d", kind, code)
 		}
 	}
+
 	snapshot(`"name":"claude-1"`, `"status":"idle"`)
 
 	// A message queued from the web goes to the idle agent at once.
@@ -2742,6 +2901,7 @@ func TestWebCockpit(t *testing.T) {
 	w.line("menu")
 	snapshot(`"status":"needs input"`, `"lane":"needs"`, `"question":"May I run Bash?"`, `"tool":{"name":"Bash","detail":"rm build"}`,
 		`"prompt":"Do you want to proceed?"`, `"choices":["Yes","No, and tell me what to do"]`)
+
 	if code := ask("choose", `{"text":"Maybe","index":1}`); code != http.StatusConflict {
 		t.Errorf("a choice not on the screen: %d", code)
 	}
@@ -2750,6 +2910,7 @@ func TestWebCockpit(t *testing.T) {
 	if code := ask("send", `{"text":"hello"}`); code != http.StatusConflict {
 		t.Errorf("send while a menu is on the screen: %d", code)
 	}
+
 	post("choose", `{"text":"No, and tell me what to do","index":1}`)
 	w.see("answer ^[[B")
 	snapshot(`"status":"working"`)
@@ -2763,9 +2924,11 @@ func TestWebCockpit(t *testing.T) {
 	w.typeText("w")
 	w.see("[w]")
 	snapshot(`"control":false`)
+
 	if code := ask("send", `{"text":"hello"}`); code != http.StatusForbidden {
 		t.Errorf("send while watching: %d", code)
 	}
+
 	if code := ask("interrupt", ``); code != http.StatusForbidden {
 		t.Errorf("interrupt while watching: %d", code)
 	}
@@ -2787,6 +2950,7 @@ func TestWebCockpit(t *testing.T) {
 	w.see("Web cockpit")
 	w.typeText("x")
 	w.see("stopped the web cockpit")
+
 	if r, err := http.Get(base + "/"); err == nil {
 		_ = r.Body.Close()
 		t.Errorf("the cockpit still answers: %s", r.Status)
@@ -2799,17 +2963,21 @@ func TestBoard(t *testing.T) {
 	w := newWorkspace(t)
 	// The editor writes in the card what the test put in next.txt.
 	next := filepath.Join(filepath.Dir(w.dir), "next.txt")
+
 	editor := filepath.Join(filepath.Dir(w.dir), "editor.sh")
 	if err := os.WriteFile(editor, []byte("#!/bin/sh\ncat "+next+" > \"$1\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	w.env = append(w.env, "VISUAL="+editor)
 	write := func(text string) {
 		t.Helper()
+
 		if err := os.WriteFile(next, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
 
@@ -2831,18 +2999,22 @@ func TestBoard(t *testing.T) {
 	above := func(a, b string) bool {
 		_, ya := w.at(a)
 		_, yb := w.at(b)
+
 		return ya < yb
 	}
 	order := func(first, second string) {
 		t.Helper()
+
 		deadline := time.Now().Add(5 * time.Second)
 		for !above(first, second) {
 			if time.Now().After(deadline) {
 				t.Fatalf("%q never came above %q:\n%s", first, second, w.tm.String())
 			}
+
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
+
 	w.typeText("K")
 	order("Second card", "Write the docs!")
 	w.typeText("J")
@@ -2857,6 +3029,7 @@ func TestBoard(t *testing.T) {
 	w.see("claude-1 · claude · idle")
 	w.prefix('0')
 	w.see("Backlog (2)", "□ Write the docs!", "□ Second card")
+
 	if strings.Count(w.tm.String(), "claude") > 2 {
 		t.Fatalf("a session was started from a card:\n%s", w.tm.String())
 	}
@@ -2927,6 +3100,7 @@ func TestBoardNarrow(t *testing.T) {
 	w.title("claude-1 · idle · cicoria")
 	w.prefix('0')
 	w.see("── Backlog (0)", "── ○ Settled (1)", "○ claude-1")
+
 	if strings.Contains(w.tm.String(), "Working (") {
 		t.Fatalf("an empty column is listed:\n%s", w.tm.String())
 	}
@@ -2942,10 +3116,12 @@ func TestBoardNarrow(t *testing.T) {
 // when it starts: it gets the prompt once its screen is quiet.
 func TestBoardCardForQuietAgent(t *testing.T) {
 	w := newWorkspace(t)
+
 	editor := filepath.Join(filepath.Dir(w.dir), "editor.sh")
 	if err := os.WriteFile(editor, []byte("#!/bin/sh\nprintf 'quiet\\n\\nhowdy partner\\n' > \"$1\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	w.env = append(w.env, "VISUAL="+editor)
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
@@ -2975,20 +3151,25 @@ func TestBoardCardForQuietAgent(t *testing.T) {
 // keeps the prompt, and needs the user.
 func TestBoardCardGivenUp(t *testing.T) {
 	w := newWorkspace(t)
+
 	editor := filepath.Join(filepath.Dir(w.dir), "editor.sh")
 	if err := os.WriteFile(editor, []byte("#!/bin/sh\nprintf 'keep me\\n' > \"$1\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	w.env = append(w.env, "VISUAL="+editor)
 	config := filepath.Join(filepath.Dir(w.dir), "config.toml")
+
 	f, err := os.OpenFile(config, os.O_APPEND|os.O_WRONLY, 0)
 	if err == nil {
 		_, err = f.WriteString("\n[agents.broken]\ncommand = [\"" + filepath.Join(w.dir, "no-such-agent") + "\"]\n")
 		_ = f.Close()
 	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
 	w.prefix('0')
@@ -3041,10 +3222,12 @@ func TestBoardCardGivenUp(t *testing.T) {
 // other session works in the repository.
 func TestBoardCardAlone(t *testing.T) {
 	w := newWorkspace(t)
+
 	editor := filepath.Join(filepath.Dir(w.dir), "editor.sh")
 	if err := os.WriteFile(editor, []byte("#!/bin/sh\nprintf 'alone\\n' > \"$1\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+
 	w.env = append(w.env, "VISUAL="+editor)
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
@@ -3063,13 +3246,16 @@ func TestBoardCardAlone(t *testing.T) {
 	w.see("claude in directory: ")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("give this session a worktree of its own? [Y/n]")
+
 	if strings.Contains(w.tm.String(), "already works") {
 		t.Fatalf("no session works in the repository:\n%s", w.tm.String())
 	}
+
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("session name: alone")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("started alone", "claude · wt")
+
 	if _, err := os.Stat(filepath.Join(w.dir+".worktrees", "alone", "main.go")); err != nil {
 		t.Fatal(err)
 	}

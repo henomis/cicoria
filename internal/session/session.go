@@ -155,6 +155,7 @@ func AgentPrompt(sender string, m Message) string {
 		return fmt.Sprintf("A question from the agent of the cicoria session %q. "+
 			"What you say at the end of this turn goes back to it as your answer.\n\n%s", sender, m.Text)
 	}
+
 	return fmt.Sprintf("A message from the agent of the cicoria session %q:\n\n%s", sender, m.Text)
 }
 
@@ -164,7 +165,9 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	if json.Unmarshal(data, &m.Text) == nil {
 		return nil
 	}
+
 	type message Message
+
 	return json.Unmarshal(data, (*message)(m))
 }
 
@@ -177,13 +180,16 @@ func Answer(from string, q Message, answer string) string {
 	if q.Sender != "" {
 		asker = "You"
 	}
+
 	fmt.Fprintf(&b, "%s asked the session %q:\n", asker, from)
 	quote(&b, q.Text)
 	b.WriteString("\nIt answered:\n")
 	quote(&b, answer)
+
 	if q.Then != "" {
 		b.WriteString("\n" + q.Then + "\n")
 	}
+
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -214,9 +220,11 @@ func (n Note) Where() string {
 	if n.To > n.From {
 		where += fmt.Sprintf("-%d", n.To)
 	}
+
 	if n.Removed {
 		where += " (removed)"
 	}
+
 	return where
 }
 
@@ -229,36 +237,45 @@ func (n Note) Covers(path string, old, cur int) bool {
 		if cur != 0 {
 			return false
 		}
+
 		line = old
 	}
+
 	return n.Path == path && line >= n.From && line <= n.To && line > 0
 }
 
 // Review writes the notes as one message for the agent, file by file.
 func Review(notes []Note) string {
 	sorted := slices.Clone(notes)
+
 	first := map[string]int{}
 	for i, n := range sorted {
 		if _, ok := first[n.Path]; !ok {
 			first[n.Path] = i
 		}
 	}
+
 	slices.SortStableFunc(sorted, func(a, b Note) int {
 		if a.Path != b.Path {
 			return first[a.Path] - first[b.Path]
 		}
+
 		return a.From - b.From
 	})
 
 	var b strings.Builder
 	b.WriteString("Review notes:\n")
+
 	for _, n := range sorted {
 		b.WriteString("\n" + n.Where() + "\n")
+
 		for _, q := range n.Quote {
 			b.WriteString("> " + q + "\n")
 		}
+
 		b.WriteString(n.Text + "\n")
 	}
+
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -271,9 +288,11 @@ func New(id, name, dir string, a agent.Adapter) *Session {
 // NewID returns a random UUID.
 func NewID() string {
 	var b [16]byte
+
 	_, _ = rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
+
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
@@ -286,15 +305,18 @@ func (s *Session) Start(o agent.LaunchOpts, width, height int) error {
 
 	o.SessionID, o.Dir, o.Resume, o.Port = s.ID, s.Dir, s.Conversation, s.Port
 	t, err := term.Start(s.Adapter.Command(o), width, height)
+
 	s.Err = err
 	if err != nil {
 		s.become(agent.Exited)
 		return err
 	}
+
 	s.Term = t
 	s.Started = time.Now()
 	s.become(agent.Starting)
 	s.Unseen = false
+
 	return nil
 }
 
@@ -307,6 +329,7 @@ func (s *Session) setStatus(st agent.Status, active bool) {
 	if !active && st != agent.Working {
 		s.Unseen = true
 	}
+
 	s.become(st)
 }
 
@@ -328,6 +351,7 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	if u.Usage == nil {
 		s.lastOutput = now
 	}
+
 	if u.HasStatus && s.Status != agent.Exited {
 		s.setStatus(u.Status, active)
 	}
@@ -338,12 +362,14 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	} else if u.HasStatus && u.Status != agent.NeedsInput {
 		s.Tool = agent.Tool{}
 	}
+
 	if u.HasStatus {
 		s.Question = ""
 		if u.Status == agent.NeedsInput {
 			s.Question = u.Question
 		}
 	}
+
 	if strings.TrimSpace(u.Answer) != "" {
 		s.Answer = u.Answer
 	}
@@ -352,9 +378,11 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	if u.Conversation != "" && u.TurnStarted {
 		s.Conversation = u.Conversation
 	}
+
 	if u.Usage != nil {
 		s.Usage = u.Usage
 	}
+
 	if u.File != "" {
 		if rel, err := filepath.Rel(s.Dir, u.File); err == nil && filepath.IsLocal(rel) {
 			s.Touched[rel] = now
@@ -367,6 +395,7 @@ func (s *Session) MarkRead(path string, now time.Time) {
 	if s.Read == nil {
 		s.Read = map[string]time.Time{}
 	}
+
 	s.Read[path] = now
 }
 
@@ -385,11 +414,13 @@ func (s *Session) Unread(path string) bool {
 // session's changes if the meter misleads.
 func (s *Session) UnreadCount() int {
 	n := 0
+
 	for path := range s.Touched {
 		if s.Unread(path) {
 			n++
 		}
 	}
+
 	return n
 }
 
@@ -407,19 +438,23 @@ func (s *Session) NoteOutput(active bool, now time.Time) {
 	if s.Term == nil || s.Status == agent.Exited {
 		return
 	}
+
 	if s.Adapter.ReportsStatus() {
 		// The agent says itself what it does; its output only tells that it
 		// is still there.
 		s.lastOutput = now
 		return
 	}
+
 	if s.Term.TakeBell() {
 		s.setStatus(agent.NeedsInput, active)
 		return
 	}
+
 	if now.Sub(s.lastInput) < echoWindow {
 		return
 	}
+
 	s.lastOutput = now
 	if s.Status != agent.NeedsInput {
 		s.setStatus(agent.Working, active)
@@ -434,8 +469,10 @@ func (s *Session) Tick(active bool, now time.Time) {
 		if s.Status == agent.Starting && !s.Adapter.ReportsReady() && s.lastOutput.After(s.Started) && now.Sub(s.lastOutput) > quietAfter {
 			s.become(agent.Idle)
 		}
+
 		return
 	}
+
 	switch s.Status {
 	case agent.Working:
 		if now.Sub(s.lastOutput) > quietAfter {
@@ -463,8 +500,10 @@ func (s *Session) Dequeue() (Message, bool) {
 	if len(s.Queue) == 0 {
 		return Message{}, false
 	}
+
 	msg := s.Queue[0]
 	s.Queue = s.Queue[1:]
+
 	return msg, true
 }
 
@@ -482,7 +521,9 @@ func (s *Session) MoveQueued(i, delta int) int {
 	if i < 0 || i >= len(s.Queue) || j < 0 || j >= len(s.Queue) {
 		return i
 	}
+
 	s.Queue[i], s.Queue[j] = s.Queue[j], s.Queue[i]
+
 	return j
 }
 
@@ -510,6 +551,7 @@ func (s *Session) Settle(u agent.Update) (q *Message, answered bool) {
 		if u.TurnStarted {
 			s.asked.started, s.asked.prompt = true, u.Prompt
 		}
+
 		return nil, false
 	case u.TurnEnded:
 		// An agent that names its messages says whose turn this was.
@@ -521,7 +563,9 @@ func (s *Session) Settle(u agent.Update) (q *Message, answered bool) {
 	default:
 		return nil, false
 	}
+
 	s.Answering = nil
+
 	return q, answered
 }
 

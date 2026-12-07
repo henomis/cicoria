@@ -33,12 +33,14 @@ func TestRenderAbout(t *testing.T) {
 		if len(box) != r.h {
 			t.Fatalf("%+v: %d rows", r, len(box))
 		}
+
 		for _, row := range box {
 			if w := ansi.StringWidth(row); w != r.w {
 				t.Errorf("%+v: a row of %d cells: %q", r, w, ansi.Strip(row))
 			}
 		}
 	}
+
 	text := func(s *session.Session, r rect) string { return ansi.Strip(strings.Join(renderAbout(s, r), "\n")) }
 	if got := text(long, rect{w: 32, h: 6}); strings.Count(got, "…") != 1 {
 		t.Errorf("a text that is cut does not say so once:\n%s", got)
@@ -53,6 +55,7 @@ func TestRenderAbout(t *testing.T) {
 	if !strings.Contains(got, "│ hi    you ") || strings.Contains(got, "…") || strings.Contains(got, "\a") {
 		t.Errorf("got:\n%s", got)
 	}
+
 	if got := text(&session.Session{Name: "a"}, rect{w: 32, h: 5}); !strings.Contains(got, "no description · e adds one") {
 		t.Errorf("got:\n%s", got)
 	}
@@ -67,19 +70,23 @@ func TestRenderAbout(t *testing.T) {
 func TestDescribing(t *testing.T) {
 	for _, meter := range []bool{false, true} {
 		m := &Model{width: 140, height: 40, cfg: config.Config{Prefix: "ctrl+a"}}
+
 		m.cfg.Health.Meter = meter
 		for _, name := range []string{"one", "two"} {
 			m.sessions = append(m.sessions, session.New(name, name, "/w", agent.NewGeneric(name, []string{"true"})))
 		}
+
 		before := m.layout()
 		same := func(when string) {
 			t.Helper()
+
 			if l := m.layout(); l != before {
 				t.Errorf("%s: the layout is %+v, want %+v", when, l, before)
 			}
 		}
 
 		m.focus = focusSessions
+
 		same("with no description at all")
 
 		m.sessions[1].Description = "the webhook retries"
@@ -92,6 +99,7 @@ func TestDescribing(t *testing.T) {
 				t.Errorf("on session %d: the layout is %+v, want %+v", i, l, want)
 			}
 		}
+
 		m.sessions[1].Status = agent.NeedsInput
 		if l := m.layout(); l != want {
 			t.Error("a session that needs input is not described")
@@ -99,15 +107,19 @@ func TestDescribing(t *testing.T) {
 
 		// A click there does nothing: no file is under it.
 		m.handleMouse(tea.MouseClickMsg{X: want.about.x + 2, Y: want.about.y + 1, Button: tea.MouseLeft})
+
 		if m.focus != focusSessions {
 			t.Error("a click on the description left the panel")
 		}
 
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
+
 		if m.focus != focusFiles {
 			t.Errorf("tab went to %d, not to the files", m.focus)
 		}
+
 		same("in the files panel")
+
 		m.focus = focusSessions
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
 		same("out of the panel")

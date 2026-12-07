@@ -58,6 +58,7 @@ func IsMarkdown(name string) bool {
 	case ".md", ".markdown":
 		return true
 	}
+
 	return false
 }
 
@@ -80,8 +81,10 @@ func Markdown(content string, dark bool) Document {
 			r.starts = append(r.starts, i+1)
 		}
 	}
+
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM))
 	r.blocks(md.Parser().Parse(text.NewReader(r.src)), true)
+
 	return r.doc
 }
 
@@ -109,9 +112,11 @@ func (r *markdown) span(n ast.Node) Span {
 	if l := n.Lines(); l != nil && l.Len() > 0 {
 		return Span{r.line(l.At(0).Start), r.line(l.At(l.Len() - 1).Start)}
 	}
+
 	if p := n.Pos(); p >= 0 {
 		return Span{r.line(p), r.line(p)}
 	}
+
 	return Span{}
 }
 
@@ -126,7 +131,9 @@ func (r *markdown) emit(s string, span Span) {
 // whole renders what fn does on lines that are not to be wrapped.
 func (r *markdown) whole(fn func()) {
 	r.keep = true
+
 	fn()
+
 	r.keep = false
 }
 
@@ -143,7 +150,9 @@ func (r *markdown) blank() {
 func (r *markdown) inside(first, rest string, fn func()) {
 	outerFirst, outerRest, n := r.first, r.rest, len(r.doc.Lines)
 	r.first, r.rest = outerFirst+first, outerRest+rest
+
 	fn()
+
 	r.first, r.rest = outerFirst, outerRest
 	if len(r.doc.Lines) > n {
 		r.first = outerRest
@@ -156,15 +165,18 @@ func (r *markdown) blocks(n ast.Node, loose bool) {
 		if loose && c != n.FirstChild() {
 			r.blank()
 		}
+
 		r.block(c)
 	}
 }
 
 func (r *markdown) block(n ast.Node) {
 	plain := lipgloss.NewStyle()
+
 	switch n := n.(type) {
 	case *ast.Heading:
 		r.doc.Heads = append(r.doc.Heads, len(r.doc.Lines))
+
 		switch style := Bold.Foreground(Accent.GetForeground()); n.Level {
 		case 1:
 			style = style.Reverse(true)
@@ -194,11 +206,13 @@ func (r *markdown) block(n ast.Node) {
 			if !n.IsTight && item != n.FirstChild() {
 				r.blank()
 			}
+
 			bullet := "• "
 			if n.IsOrdered() {
 				bullet = fmt.Sprintf("%d. ", number)
 				number++
 			}
+
 			r.inside(bullet, strings.Repeat(" ", ansi.StringWidth(bullet)), func() {
 				lines := len(r.doc.Lines)
 				r.blocks(item, !n.IsTight)
@@ -217,6 +231,7 @@ func (r *markdown) block(n ast.Node) {
 			for i := range n.Lines().Len() {
 				r.raw(n.Lines().At(i))
 			}
+
 			if n.HasClosure() {
 				r.raw(n.ClosureLine)
 			}
@@ -240,16 +255,19 @@ func (r *markdown) raw(seg text.Segment) {
 // code renders a block of code, coloured when its language is known.
 func (r *markdown) code(n ast.Node, language string) {
 	var source []string
+
 	for i := range n.Lines().Len() {
 		seg := n.Lines().At(i)
 		source = append(source, strings.TrimRight(string(seg.Value(r.src)), "\r\n"))
 	}
+
 	styled := source
 	if language != "" {
 		if h := colour(lexers.Get(language), strings.Join(source, "\n"), r.dark); len(h) == len(source) {
 			styled = h
 		}
 	}
+
 	r.inside(codeIndent, codeIndent, func() {
 		r.whole(func() {
 			for i, l := range styled {
@@ -262,35 +280,46 @@ func (r *markdown) code(n ast.Node, language string) {
 
 // table renders a table with its columns lined up.
 func (r *markdown) table(n *east.Table) {
-	var rows [][]string
-	var spans []Span
-	var widths []int
+	var (
+		rows   [][]string
+		spans  []Span
+		widths []int
+	)
+
 	for row := n.FirstChild(); row != nil; row = row.NextSibling() {
 		style := lipgloss.NewStyle()
 		if _, ok := row.(*east.TableHeader); ok {
 			style = Bold
 		}
+
 		var cells []string
+
 		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
 			s := strings.ReplaceAll(r.inline(cell, style), "\n", " ")
+
 			if len(cells) == len(widths) {
 				widths = append(widths, 0)
 			}
+
 			widths[len(cells)] = max(widths[len(cells)], ansi.StringWidth(s))
 			cells = append(cells, s)
 		}
+
 		rows = append(rows, cells)
 		spans = append(spans, r.span(row))
 	}
 
 	for i, cells := range rows {
 		var b strings.Builder
+
 		for j, w := range widths {
 			var cell string
 			if j < len(cells) {
 				cell = cells[j]
 			}
+
 			left, right := 0, w-ansi.StringWidth(cell)
+
 			if j < len(n.Alignments) {
 				switch n.Alignments[j] {
 				case east.AlignRight:
@@ -300,13 +329,16 @@ func (r *markdown) table(n *east.Table) {
 					right -= left
 				}
 			}
+
 			if j > 0 {
 				b.WriteString(cellBar)
 			}
+
 			b.WriteString(strings.Repeat(" ", left))
 			b.WriteString(cell)
 			b.WriteString(strings.Repeat(" ", right))
 		}
+
 		r.emit(strings.TrimRight(b.String(), " "), spans[i])
 
 		// A rule parts the header from the rows.
@@ -315,6 +347,7 @@ func (r *markdown) table(n *east.Table) {
 			for j, w := range widths {
 				rule[j] = strings.Repeat("─", w)
 			}
+
 			r.emit(Dim.Render(strings.Join(rule, "─┼─")), Span{})
 		}
 	}
@@ -324,11 +357,13 @@ func (r *markdown) table(n *east.Table) {
 // as emphasis, adds to. A line break that is meant is a newline.
 func (r *markdown) inline(n ast.Node, style lipgloss.Style) string {
 	var b strings.Builder
+
 	write := func(style lipgloss.Style, s string) {
 		if s != "" {
 			b.WriteString(style.Render(s))
 		}
 	}
+
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		switch c := c.(type) {
 		case *ast.Text:
@@ -336,7 +371,9 @@ func (r *markdown) inline(n ast.Node, style lipgloss.Style) string {
 			if !c.IsRaw() {
 				v = util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(v)))
 			}
+
 			write(style, string(v))
+
 			switch {
 			case c.HardLineBreak():
 				b.WriteString("\n")
@@ -381,12 +418,14 @@ func (r *markdown) inline(n ast.Node, style lipgloss.Style) string {
 			b.WriteString(r.inline(c, style))
 		}
 	}
+
 	return b.String()
 }
 
 // text returns the text inside n without any styling.
 func (r *markdown) text(n ast.Node) string {
 	var b strings.Builder
+
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		switch c := c.(type) {
 		case *ast.Text:
@@ -397,5 +436,6 @@ func (r *markdown) text(n ast.Node) string {
 			b.WriteString(r.text(c))
 		}
 	}
+
 	return b.String()
 }

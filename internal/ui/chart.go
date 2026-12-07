@@ -17,9 +17,12 @@ package ui
 // Heat is a shade for n out of most: a dot for none, a full block for most.
 func Heat(n, most int) string {
 	const shades = "░▒▓█"
+
 	if n <= 0 || most <= 0 {
 		return "·"
 	}
+
 	r := []rune(shades)
+
 	return string(r[min((n*len(r)-1)/most, len(r)-1)])
 }

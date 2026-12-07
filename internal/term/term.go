@@ -66,6 +66,7 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}
+
 	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor")
 
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(width), Rows: uint16(height)})
@@ -111,7 +112,9 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 // readOutput feeds the command's output to the emulator until the PTY closes.
 func (t *Terminal) readOutput() {
 	buf := make([]byte, 32*1024)
+
 	var control stringFilter
+
 	for {
 		n, err := t.pty.Read(buf)
 		if n > 0 {
@@ -126,6 +129,7 @@ func (t *Terminal) readOutput() {
 			t.mu.Unlock()
 			t.notify()
 		}
+
 		if err != nil {
 			break
 		}
@@ -166,18 +170,22 @@ func (t *Terminal) Err() error { return t.exitErr }
 func (t *Terminal) Render() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	back := t.scrolled()
 	if back == 0 {
 		return t.emu.Render()
 	}
 
 	history, height := t.emu.Scrollback(), t.emu.Height()
+
 	lines := make([]string, 0, height)
 	for i := history.Len() - back; i < history.Len() && len(lines) < height; i++ {
 		lines = append(lines, history.Line(i).Render())
 	}
+
 	screen := strings.Split(t.emu.Render(), "\n")
 	lines = append(lines, screen[:min(height-len(lines), len(screen))]...)
+
 	return strings.Join(lines, "\n")
 }
 
@@ -186,13 +194,16 @@ func (t *Terminal) Render() string {
 func (t *Terminal) Snapshot() []uv.Line {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	history, width, height := t.emu.Scrollback(), t.emu.Width(), t.emu.Height()
+
 	lines := make([]uv.Line, 0, height)
 	for i := history.Len() - t.scrolled(); i < history.Len() && len(lines) < height; i++ {
 		line := make(uv.Line, width)
 		copy(line, history.Line(i))
 		lines = append(lines, line)
 	}
+
 	for y := 0; len(lines) < height; y++ {
 		line := make(uv.Line, width)
 		for x := range line {
@@ -200,8 +211,10 @@ func (t *Terminal) Snapshot() []uv.Line {
 				line[x] = *c
 			}
 		}
+
 		lines = append(lines, line)
 	}
+
 	return lines
 }
 
@@ -228,6 +241,7 @@ func (t *Terminal) scrolled() int {
 	if t.emu.IsAltScreen() {
 		return 0
 	}
+
 	return min(t.back, t.emu.ScrollbackLen())
 }
 
@@ -237,6 +251,7 @@ func (t *Terminal) scrolled() int {
 func (t *Terminal) OwnsScrolling() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return len(t.mouse) > 0 || t.emu.IsAltScreen()
 }
 
@@ -245,6 +260,7 @@ func (t *Terminal) OwnsScrolling() bool {
 func (t *Terminal) Scroll(lines int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.back = max(min(t.scrolled()+lines, t.emu.ScrollbackLen()), 0)
 }
 
@@ -252,6 +268,7 @@ func (t *Terminal) Scroll(lines int) {
 func (t *Terminal) Scrolled() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.scrolled()
 }
 
@@ -259,6 +276,7 @@ func (t *Terminal) Scrolled() int {
 func (t *Terminal) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.emu.String()
 }
 
@@ -268,6 +286,7 @@ func (t *Terminal) Cursor() (x, y int, visible bool) {
 	t.mu.Lock()
 	p, back := t.emu.CursorPosition(), t.scrolled()
 	t.mu.Unlock()
+
 	return p.X, p.Y, back == 0 && !t.cursorHidden.Load()
 }
 
@@ -286,9 +305,11 @@ func (t *Terminal) Resize(width, height int) {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if width == t.emu.Width() && height == t.emu.Height() {
 		return
 	}
+
 	t.emu.Resize(width, height)
 	_ = pty.Setsize(t.pty, &pty.Winsize{Cols: uint16(width), Rows: uint16(height)})
 }
@@ -298,6 +319,7 @@ func (t *Terminal) Resize(width, height int) {
 func (t *Terminal) SendKey(k uv.Key) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.back = 0
 	if seq, ok := encodeKey(k); ok {
 		t.emu.SendText(seq)
@@ -314,6 +336,7 @@ func (t *Terminal) SendKey(k uv.Key) {
 func (t *Terminal) SendMouse(m uv.MouseEvent) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.emu.SendMouse(m)
 }
 
@@ -321,6 +344,7 @@ func (t *Terminal) SendMouse(m uv.MouseEvent) {
 func (t *Terminal) Type(text string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.emu.SendText(text)
 }
 
@@ -328,6 +352,7 @@ func (t *Terminal) Type(text string) {
 func (t *Terminal) Paste(text string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.back = 0
 	t.emu.Paste(text)
 }
@@ -355,13 +380,16 @@ func (t *Terminal) signal(sig syscall.Signal) {
 // killed. Close waits for it.
 func (t *Terminal) Close() error {
 	var err error
+
 	t.closeOnce.Do(func() {
 		t.signal(syscall.SIGHUP)
+
 		select {
 		case <-t.done:
 		case <-time.After(grace):
 			t.signal(syscall.SIGKILL)
 		}
+
 		err = t.pty.Close()
 		// Closing the input pipe ends writeInput. Emulator.Close would do the
 		// same, but it also sets a flag that Read checks without a lock.
@@ -369,5 +397,6 @@ func (t *Terminal) Close() error {
 			err = errors.Join(err, c.Close())
 		}
 	})
+
 	return err
 }

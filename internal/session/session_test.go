@@ -37,10 +37,12 @@ func TestStateRoundTrip(t *testing.T) {
 	if err := SaveState(path, want); err != nil {
 		t.Fatal(err)
 	}
+
 	got, err := LoadState(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got.Active != 1 || len(got.Sessions) != 2 || !reflect.DeepEqual(got.Sessions[1], want.Sessions[1]) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -48,6 +50,7 @@ func TestStateRoundTrip(t *testing.T) {
 
 func TestStatePathDependsOnProject(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "/state")
+
 	a, b := StatePath("/work/a"), StatePath("/work/b")
 	if a == b || filepath.Dir(filepath.Dir(a)) != "/state/cicoria" {
 		t.Errorf("paths: %q, %q", a, b)
@@ -56,6 +59,7 @@ func TestStatePathDependsOnProject(t *testing.T) {
 
 func TestNewID(t *testing.T) {
 	uuid := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
 	a, b := NewID(), NewID()
 	if !uuid.MatchString(a) || a == b {
 		t.Errorf("NewID gave %q then %q", a, b)
@@ -68,10 +72,13 @@ func TestApply(t *testing.T) {
 
 	// Finishing while the user looks elsewhere is flagged; starting is not.
 	s.Apply(agent.Update{Status: agent.Working, HasStatus: true}, false, now)
+
 	if s.Status != agent.Working || s.Unseen {
 		t.Errorf("after working: %v unseen=%v", s.Status, s.Unseen)
 	}
+
 	s.Apply(agent.Update{Status: agent.NeedsInput, HasStatus: true}, false, now)
+
 	if s.Status != agent.NeedsInput || !s.Unseen {
 		t.Errorf("after needs input: %v unseen=%v", s.Status, s.Unseen)
 	}
@@ -79,6 +86,7 @@ func TestApply(t *testing.T) {
 	// Only files inside the project are remembered, by relative path.
 	s.Apply(agent.Update{File: "/p/api/a.go"}, true, now)
 	s.Apply(agent.Update{File: "/etc/passwd"}, true, now)
+
 	if _, ok := s.Touched["api/a.go"]; !ok || len(s.Touched) != 1 {
 		t.Errorf("touched = %v", s.Touched)
 	}
@@ -86,14 +94,19 @@ func TestApply(t *testing.T) {
 	// The conversation the agent is in is remembered once a turn starts in
 	// it, even under the session's own ID.
 	s.Apply(agent.Update{Conversation: "2"}, true, now)
+
 	if s.Conversation != "" {
 		t.Errorf("conversation before a turn = %q, want none", s.Conversation)
 	}
+
 	s.Apply(agent.Update{Conversation: "1", TurnStarted: true}, true, now)
+
 	if s.Conversation != "1" {
 		t.Errorf("conversation = %q, want 1", s.Conversation)
 	}
+
 	s.Apply(agent.Update{Conversation: "2", TurnStarted: true}, true, now)
+
 	if s.Conversation != "2" {
 		t.Errorf("conversation = %q, want 2", s.Conversation)
 	}
@@ -103,10 +116,13 @@ func TestApply(t *testing.T) {
 	bash := agent.Tool{Name: "Bash", Detail: "rm -rf build"}
 	s.Apply(agent.Update{Status: agent.Working, HasStatus: true, Tool: bash}, true, now)
 	s.Apply(agent.Update{Status: agent.NeedsInput, HasStatus: true, Question: "May I run Bash?"}, true, now)
+
 	if s.Tool != bash || s.Question != "May I run Bash?" {
 		t.Errorf("while asking: tool %v question %q", s.Tool, s.Question)
 	}
+
 	s.Apply(agent.Update{Status: agent.Working, HasStatus: true}, true, now)
+
 	if s.Tool != (agent.Tool{}) || s.Question != "" {
 		t.Errorf("after the answer: tool %v question %q", s.Tool, s.Question)
 	}
@@ -114,6 +130,7 @@ func TestApply(t *testing.T) {
 	// Nothing revives an exited session.
 	s.Exit(true)
 	s.Apply(agent.Update{Status: agent.Working, HasStatus: true}, true, now)
+
 	if s.Status != agent.Exited {
 		t.Errorf("status after exit = %v", s.Status)
 	}
@@ -121,6 +138,7 @@ func TestApply(t *testing.T) {
 
 func TestNotes(t *testing.T) {
 	added := Note{Path: "a.go", From: 4, To: 6, Text: "why?"}
+
 	gone := Note{Path: "a.go", From: 9, To: 9, Removed: true, Text: "keep it"}
 	if added.Where() != "a.go:4-6" || gone.Where() != "a.go:9 (removed)" {
 		t.Errorf("Where = %q, %q", added.Where(), gone.Where())
@@ -154,10 +172,12 @@ func TestNotes(t *testing.T) {
 		added,
 		{Path: "b.go", From: 2, To: 3, Quote: []string{" a", " b"}, Text: "first"},
 	}
+
 	want := "Review notes:\n\nb.go:2-3\n>  a\n>  b\nfirst\n\nb.go:30\n> +x := 1\nname it\n\na.go:4-6\nwhy?"
 	if got := Review(notes); got != want {
 		t.Errorf("Review =\n%s\nwant\n%s", got, want)
 	}
+
 	if notes[0].From != 30 {
 		t.Error("Review reordered the notes it was given")
 	}
@@ -169,32 +189,41 @@ func TestStalled(t *testing.T) {
 	s.Term = &term.Terminal{}
 
 	s.Apply(agent.Update{Status: agent.Working, HasStatus: true}, true, now)
+
 	if s.Stalled(now.Add(stallAfter - time.Second)) {
 		t.Error("stalled too soon")
 	}
+
 	if !s.Stalled(now.Add(stallAfter + time.Second)) {
 		t.Error("not stalled after a long silence")
 	}
 	// Output, or word from the agent, is a sign of life.
 	s.NoteOutput(true, now.Add(20*time.Second))
+
 	if s.Stalled(now.Add(stallAfter+time.Second)) || s.Status != agent.Working {
 		t.Errorf("stalled although it drew: %v", s.Status)
 	}
+
 	s.Apply(agent.Update{Status: agent.Working, HasStatus: true}, true, now.Add(45*time.Second))
+
 	if s.Stalled(now.Add(60 * time.Second)) {
 		t.Error("stalled although it reported")
 	}
 	// Usage is no sign of life: a status line can refresh on a timer.
 	s.Apply(agent.Update{Usage: &agent.Usage{}}, true, now.Add(time.Hour))
+
 	if !s.Stalled(now.Add(time.Hour)) {
 		t.Error("usage kept a silent session from stalling")
 	}
 	// Only working can stall, and only for agents that report.
 	s.Apply(agent.Update{Status: agent.Idle, HasStatus: true}, true, now)
+
 	if s.Stalled(now.Add(time.Hour)) {
 		t.Error("an idle session stalled")
 	}
+
 	g := New("2", "g", "/p", agent.NewGeneric("shell", []string{"sh"}))
+
 	g.Status = agent.Working
 	if g.Stalled(now.Add(time.Hour)) {
 		t.Error("a session with a guessed status stalled")
@@ -210,11 +239,14 @@ func TestQueue(t *testing.T) {
 	if got := s.MoveQueued(0, 1); got != 1 || s.Queue[0].Text != "b" || s.Queue[1].Text != "a" {
 		t.Errorf("move down: at %d, queue %v", got, s.Queue)
 	}
+
 	if got := s.MoveQueued(0, -1); got != 0 || s.Queue[0].Text != "b" {
 		t.Errorf("move past the start: at %d, queue %v", got, s.Queue)
 	}
+
 	s.RemoveQueued(2)
 	s.RemoveQueued(9)
+
 	if len(s.Queue) != 3 || s.Queue[2].Text != "d" {
 		t.Errorf("after remove: %v", s.Queue)
 	}
@@ -224,6 +256,7 @@ func TestQueue(t *testing.T) {
 			t.Errorf("Dequeue = %+v, %v; want %q", got, ok, want)
 		}
 	}
+
 	if _, ok := s.Dequeue(); ok {
 		t.Error("Dequeue on an empty queue")
 	}
@@ -234,6 +267,7 @@ func TestReadyWhenQuiet(t *testing.T) {
 	starting := func(a agent.Adapter) *Session {
 		s := New("1", "s", "/p", a)
 		s.Status, s.Started = agent.Starting, start
+
 		return s
 	}
 
@@ -241,15 +275,20 @@ func TestReadyWhenQuiet(t *testing.T) {
 	// been drawn and has gone quiet.
 	s := starting(agent.NewCopilot(nil))
 	s.Tick(true, start.Add(time.Minute))
+
 	if s.Status != agent.Starting {
 		t.Errorf("status before any output = %v", s.Status)
 	}
+
 	s.lastOutput = start.Add(time.Second)
 	s.Tick(true, start.Add(time.Second+quietAfter/2))
+
 	if s.Status != agent.Starting {
 		t.Errorf("status while drawing = %v", s.Status)
 	}
+
 	s.Tick(true, start.Add(time.Second+2*quietAfter))
+
 	if s.Status != agent.Idle {
 		t.Errorf("status once quiet = %v", s.Status)
 	}
@@ -258,6 +297,7 @@ func TestReadyWhenQuiet(t *testing.T) {
 	c := starting(agent.NewClaude(nil))
 	c.lastOutput = start.Add(time.Second)
 	c.Tick(true, start.Add(time.Minute))
+
 	if c.Status != agent.Starting {
 		t.Errorf("claude's status = %v", c.Status)
 	}
@@ -267,13 +307,16 @@ func TestCanAutoSend(t *testing.T) {
 	// The agent's terminal: any running command will do.
 	running := func(a agent.Adapter) *Session {
 		s := New("1", "s", t.TempDir(), a)
+
 		s.Adapter = agent.NewGeneric(a.Name(), []string{"sleep", "30"})
 		if err := s.Start(agent.LaunchOpts{}, 20, 5); err != nil {
 			t.Fatal(err)
 		}
+
 		t.Cleanup(s.Close)
 		s.Adapter = a
 		s.Enqueue(Message{Text: "next"})
+
 		return s
 	}
 
@@ -292,14 +335,18 @@ func TestCanAutoSend(t *testing.T) {
 	}
 
 	s.Status = agent.Idle
+
 	s.Paused = true
 	if s.CanAutoSend() {
 		t.Error("a paused queue must not send")
 	}
+
 	if !s.CanSend() {
 		t.Error("a paused queue can still be sent by hand")
 	}
+
 	s.Paused = false
+
 	s.Queue = nil
 	if s.CanAutoSend() || s.CanSend() {
 		t.Error("nothing to send from an empty queue")
@@ -307,15 +354,18 @@ func TestCanAutoSend(t *testing.T) {
 
 	// An agent whose status is only guessed never gets a message unasked.
 	g := running(agent.NewGeneric("shell", []string{"sh"}))
+
 	g.Status = agent.Idle
 	if g.CanAutoSend() {
 		t.Error("auto-send to an agent that does not report its status")
 	}
+
 	if !g.CanSend() {
 		t.Error("manual send should be possible")
 	}
 
 	g.Sent(time.Now())
+
 	if g.Status != agent.Working {
 		t.Errorf("status after Sent = %v", g.Status)
 	}
@@ -323,6 +373,7 @@ func TestCanAutoSend(t *testing.T) {
 
 func TestWorkspaces(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
 	one := []Saved{{ID: "1", Name: "a", Agent: "claude"}}
 	for _, st := range []State{
 		{Dir: "/work/b", Sessions: one},
@@ -347,20 +398,26 @@ func TestWorkspaces(t *testing.T) {
 
 func TestLock(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
 	if InUse("/work/a") {
 		t.Fatal("in use before it was opened")
 	}
+
 	release := Lock("/work/a")
+
 	if !InUse("/work/a") || InUse("/work/b") {
 		t.Errorf("in use: a %v, b %v", InUse("/work/a"), InUse("/work/b"))
 	}
 	// Opening it a second time changes nothing, and neither does closing
 	// that one.
 	Lock("/work/a")()
+
 	if !InUse("/work/a") {
 		t.Error("the second opening took the mark away")
 	}
+
 	release()
+
 	if InUse("/work/a") {
 		t.Error("still in use after it was closed")
 	}
@@ -369,10 +426,12 @@ func TestLock(t *testing.T) {
 func TestMessageSavedAsText(t *testing.T) {
 	// A queue saved before a message could be a question holds texts.
 	var st State
+
 	data := `{"sessions":[{"id":"1","queue":["old",{"text":"new","reply_to":"2","then":"go on"}]}]}`
 	if err := json.Unmarshal([]byte(data), &st); err != nil {
 		t.Fatal(err)
 	}
+
 	want := []Message{{Text: "old"}, {Text: "new", ReplyTo: "2", Then: "go on"}}
 	if got := st.Sessions[0].Queue; !reflect.DeepEqual(got, want) {
 		t.Errorf("queue = %+v, want %+v", got, want)
@@ -381,10 +440,12 @@ func TestMessageSavedAsText(t *testing.T) {
 
 func TestAnswer(t *testing.T) {
 	got := Answer("api", Message{Text: "what does it return?", Then: "handle it"}, "An empty list.\n\nSee orders.go.\n")
+
 	want := "I asked the session \"api\":\n> what does it return?\n\nIt answered:\n> An empty list.\n>\n> See orders.go.\n\nhandle it"
 	if got != want {
 		t.Errorf("Answer =\n%s\nwant\n%s", got, want)
 	}
+
 	if got := Answer("api", Message{Text: "q"}, "a"); got != "I asked the session \"api\":\n> q\n\nIt answered:\n> a" {
 		t.Errorf("without a follow-up: %q", got)
 	}
@@ -398,10 +459,12 @@ func TestSettle(t *testing.T) {
 		failed    = agent.Update{Failed: true}
 		interrupt = agent.Update{Interrupted: true}
 	)
+
 	named := func(u agent.Update, prompt string) agent.Update {
 		u.Prompt = prompt
 		return u
 	}
+
 	tests := []struct {
 		name    string
 		updates []agent.Update
@@ -424,16 +487,20 @@ func TestSettle(t *testing.T) {
 	for _, tt := range tests {
 		s := New("1", "s", "/p", agent.NewClaude(nil))
 		s.Ask(Message{Text: "q", ReplyTo: "2"})
+
 		for i, u := range tt.updates {
 			q, answered := s.Settle(u)
+
 			last := i == len(tt.updates)-1
 			if !last && q != nil {
 				t.Errorf("%s: settled by update %d", tt.name, i)
 			}
+
 			if last && (q != nil != tt.settled || answered != tt.answered) {
 				t.Errorf("%s: settled %v, answered %v; want %v, %v", tt.name, q != nil, answered, tt.settled, tt.answered)
 			}
 		}
+
 		if tt.settled && s.Answering != nil {
 			t.Errorf("%s: the question is still there", tt.name)
 		}
@@ -448,17 +515,22 @@ func TestSettle(t *testing.T) {
 func TestUnread(t *testing.T) {
 	s := New("a", "api", t.TempDir(), agent.NewClaude(nil))
 	t0 := time.Now()
+
 	if s.Unread("a.go") || s.UnreadCount() != 0 {
 		t.Error("a file the agent did not change is unread")
 	}
+
 	s.Touched["a.go"] = t0
 	if !s.Unread("a.go") || s.UnreadCount() != 1 {
 		t.Error("a changed file is not unread")
 	}
+
 	s.MarkRead("a.go", t0.Add(time.Second))
+
 	if s.Unread("a.go") || s.UnreadCount() != 0 {
 		t.Error("an opened file is still unread")
 	}
+
 	s.Touched["a.go"] = t0.Add(2 * time.Second)
 	if !s.Unread("a.go") {
 		t.Error("a file changed again is not unread")

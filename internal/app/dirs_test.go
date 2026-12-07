@@ -28,10 +28,12 @@ import (
 // tree creates directories (names ending in "/") and files under a new root.
 func tree(t *testing.T, names ...string) string {
 	t.Helper()
+
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, name := range names {
 		path := filepath.Join(root, name)
 		if name[len(name)-1] == '/' {
@@ -39,15 +41,18 @@ func tree(t *testing.T, names ...string) string {
 		} else {
 			err = os.WriteFile(path, nil, 0o644)
 		}
+
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	return root
 }
 
 func TestTilde(t *testing.T) {
 	t.Setenv("HOME", "/home/me")
+
 	for in, want := range map[string]string{
 		"/home/me":       "~",
 		"/home/me/src/a": "~/src/a",
@@ -137,6 +142,7 @@ func TestPaneTitle(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("paneTitle(%q, %q, %d) = %q, want %q", tt.dir, tt.branch, tt.room, got, tt.want)
 		}
+
 		if ansi.StringWidth(got) > tt.room {
 			t.Errorf("paneTitle(%q, %q, %d) = %q is %d wide", tt.dir, tt.branch, tt.room, got, ansi.StringWidth(got))
 		}
@@ -156,6 +162,7 @@ func TestLasting(t *testing.T) {
 			t.Errorf("lasting after %v = %q, want %q", ago, got, want)
 		}
 	}
+
 	if got := lasting(&session.Session{}); got != "" {
 		t.Errorf("lasting of a session that never started = %q", got)
 	}

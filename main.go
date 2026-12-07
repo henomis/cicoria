@@ -55,17 +55,23 @@ func main() {
 		if len(os.Args) > 2 {
 			name = os.Args[2]
 		}
+
 		_ = ipc.Forward(name, os.Stdin)
+
 		return
 	}
+
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		err := mcp.Serve(ctx, os.Args[2:], version())
+
 		stop()
+
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cicoria:", err)
 			os.Exit(1)
 		}
+
 		return
 	}
 
@@ -85,9 +91,11 @@ func version() string {
 	if released != "" {
 		return released
 	}
+
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		return info.Main.Version
 	}
+
 	return "(unknown)"
 }
 
@@ -108,12 +116,14 @@ func run(args []string) error {
 		flags.PrintDefaults()
 	}
 	_ = flags.Parse(args)
+
 	if *showVersion {
 		fmt.Println("cicoria", version())
 		return nil
 	}
 
 	dir := "."
+
 	switch flags.NArg() {
 	case 0:
 	case 1:
@@ -121,6 +131,7 @@ func run(args []string) error {
 	default:
 		return errors.New("too many arguments")
 	}
+
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -129,6 +140,7 @@ func run(args []string) error {
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
+
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
@@ -146,16 +158,20 @@ func run(args []string) error {
 	// is saved here and restored, where the terminal keeps a stack of them.
 	fmt.Print(pushTitle)
 	defer fmt.Print(popTitle)
+
 	for agreed := false; dir != ""; agreed = true {
 		m, err := app.New(cfg, dir, dark, agreed)
 		if err != nil {
 			return err
 		}
+
 		_, err = tea.NewProgram(m).Run()
 		if err = errors.Join(err, m.Close()); err != nil {
 			return err
 		}
+
 		dir = m.Next()
 	}
+
 	return nil
 }

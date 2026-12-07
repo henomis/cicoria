@@ -43,25 +43,30 @@ type workspace struct {
 // exists, those with a session working here first.
 func (m *Model) workspaces() []workspace {
 	var here, others []workspace
+
 	for _, st := range session.Workspaces() {
 		if st.Dir == m.dir {
 			continue
 		}
+
 		if info, err := os.Stat(st.Dir); err != nil || !info.IsDir() {
 			continue
 		}
+
 		w := workspace{dir: st.Dir, sessions: len(st.Sessions), cards: len(st.Cards), busy: session.InUse(st.Dir)}
 		for _, s := range st.Sessions {
 			if s.Dir != "" && filepath.Clean(s.Dir) == filepath.Clean(m.dir) {
 				w.here = append(w.here, s.Name)
 			}
 		}
+
 		if len(w.here) > 0 {
 			here = append(here, w)
 		} else {
 			others = append(others, w)
 		}
 	}
+
 	return append(here, others...)
 }
 
@@ -72,6 +77,7 @@ func (m *Model) hintWorkspaces() {
 	if len(all) == 0 {
 		return
 	}
+
 	key := m.cfg.Prefix + " w"
 	if w := all[0]; len(w.here) > 0 {
 		m.say(fmt.Sprintf("%s works here from the workspace %s — %s opens it", strings.Join(w.here, ", "), tilde(w.dir), key))
@@ -91,21 +97,28 @@ func (m *Model) askWorkspace() tea.Cmd {
 		m.say("no other workspace is saved")
 		return nil
 	}
+
 	var items []ui.Item
+
 	for _, w := range all {
 		hint := fmt.Sprintf("%d session(s)", w.sessions)
 		if w.cards > 0 {
 			hint += fmt.Sprintf(", %d card(s)", w.cards)
 		}
+
 		if len(w.here) > 0 {
 			hint = strings.Join(w.here, ", ") + " works here"
 		}
+
 		if w.busy {
 			hint += " · open elsewhere"
 		}
+
 		items = append(items, ui.Item{Label: tilde(w.dir), Hint: hint, Value: w})
 	}
+
 	m.openPalette("workspace › ", items)
+
 	return nil
 }
 
@@ -122,5 +135,6 @@ func (m *Model) askOpen(w workspace) tea.Cmd {
 		question: tilde(w.dir) + " is open in another cicoria, and its agents would run twice. open it here too?",
 		yes:      open,
 	}
+
 	return nil
 }

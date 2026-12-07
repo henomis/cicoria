@@ -96,12 +96,15 @@ func (m *Model) openBoard() tea.Cmd {
 		m.closeBoard()
 		return nil
 	}
+
 	m.mode, m.board.peek = modeBoard, false
 	// The cursor starts on what needs the user, if anything does.
 	if len(m.boardColumns()[1]) > 0 {
 		m.board.col, m.board.row = 1, 0
 	}
+
 	m.noteCursor()
+
 	return m.pollBoard()
 }
 
@@ -123,10 +126,12 @@ func (m *Model) boardColumns() [columns][]boardEntry {
 	for i := range m.cards {
 		cols[0] = append(cols[0], boardEntry{card: &m.cards[i], i: i})
 	}
+
 	for i, s := range m.sessions {
 		lane := 1 + int(s.Lane(m.changed(s)))
 		cols[lane] = append(cols[lane], boardEntry{s: s, i: i})
 	}
+
 	return cols
 }
 
@@ -136,10 +141,12 @@ func (m *Model) boardItem() boardEntry {
 	cols := m.boardColumns()
 	m.board.col = max(min(m.board.col, columns-1), 0)
 	col := cols[m.board.col]
+
 	m.board.row = max(min(m.board.row, len(col)-1), 0)
 	if len(col) == 0 {
 		return boardEntry{i: -1}
 	}
+
 	return col[m.board.row]
 }
 
@@ -184,14 +191,17 @@ func (m *Model) stepColumn(dir int) {
 // the columns are one list, it goes on into the next column that has cards.
 func (m *Model) moveBoard(delta int) {
 	cols := m.boardColumns()
+
 	m.board.row += delta
 	if m.width >= boardWide {
 		return
 	}
+
 	for m.board.row >= len(cols[m.board.col]) && m.board.col < columns-1 {
 		m.board.row -= max(len(cols[m.board.col]), 0)
 		m.board.col++
 	}
+
 	for m.board.row < 0 && m.board.col > 0 {
 		m.board.col--
 		m.board.row += len(cols[m.board.col])
@@ -205,29 +215,38 @@ func (m *Model) pollBoard() tea.Cmd {
 	if m.board.polling {
 		return nil
 	}
+
 	m.board.polling = true
+
 	type look struct{ id, dir, base string }
+
 	var looks []look
 	for _, s := range m.sessions {
 		looks = append(looks, look{s.ID, s.Dir, s.Base})
 	}
+
 	return func() tea.Msg {
 		info := map[string]workInfo{}
+
 		for _, l := range looks {
 			base := l.base
 			if base != "" && !git.Exists(l.dir, base) {
 				base = ""
 			}
+
 			changes, err := git.Status(l.dir, base)
 			if err != nil {
 				continue
 			}
+
 			w := workInfo{branch: git.Branch(l.dir), files: len(changes)}
 			if base != "" {
 				w.commits = git.Commits(l.dir, base)
 			}
+
 			info[l.id] = w
 		}
+
 		return boardMsg{info}
 	}
 }
@@ -235,12 +254,15 @@ func (m *Model) pollBoard() tea.Cmd {
 // boardKey handles the keys of the board.
 func (m *Model) boardKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
+
 	m.followCursor()
 	defer m.noteCursor()
+
 	if m.board.peek {
 		m.board.peek = false
 		return nil
 	}
+
 	if m.prefix {
 		m.prefix = false
 		// The key that opened the board closes it.
@@ -248,8 +270,10 @@ func (m *Model) boardKey(k tea.KeyPressMsg) tea.Cmd {
 			m.closeBoard()
 			return nil
 		}
+
 		return m.runPrefix(k)
 	}
+
 	if key == m.cfg.Prefix {
 		m.prefix = true
 		return nil
@@ -286,6 +310,7 @@ func (m *Model) boardKey(k tea.KeyPressMsg) tea.Cmd {
 	default:
 		return m.boardItemKey(key)
 	}
+
 	return nil
 }
 
@@ -298,6 +323,7 @@ func (m *Model) boardItemKey(key string) tea.Cmd {
 	case it.s != nil:
 		return m.boardSessionKey(key, it)
 	}
+
 	return nil
 }
 
@@ -315,6 +341,7 @@ func (m *Model) cardKey(key string, it boardEntry) tea.Cmd {
 			yes: func() tea.Cmd {
 				m.dropCard(id)
 				m.save()
+
 				return nil
 			},
 		}
@@ -323,12 +350,14 @@ func (m *Model) cardKey(key string, it boardEntry) tea.Cmd {
 		if key == "K" {
 			delta = -1
 		}
+
 		if j := it.i + delta; j >= 0 && j < len(m.cards) {
 			m.cards[it.i], m.cards[j] = m.cards[j], m.cards[it.i]
 			m.board.row = j
 			m.save()
 		}
 	}
+
 	return nil
 }
 
@@ -358,6 +387,7 @@ func (m *Model) boardSessionKey(key string, it boardEntry) tea.Cmd {
 	case "E":
 		return m.askDescribe()
 	}
+
 	return nil
 }
 
@@ -368,8 +398,10 @@ func (m *Model) boardMouse(msg tea.MouseMsg) tea.Cmd {
 	if m.board.peek || m.confirm != nil || m.prompt != nil {
 		return nil
 	}
+
 	m.followCursor()
 	defer m.noteCursor()
+
 	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
 		switch wheel.Mouse().Button {
 		case tea.MouseWheelUp:
@@ -377,12 +409,15 @@ func (m *Model) boardMouse(msg tea.MouseMsg) tea.Cmd {
 		case tea.MouseWheelDown:
 			m.moveBoard(1)
 		}
+
 		return nil
 	}
+
 	click, ok := msg.(tea.MouseClickMsg)
 	if !ok || m.width < boardWide {
 		return nil
 	}
+
 	mouse := click.Mouse()
 	width := m.width / columns
 	col := min(mouse.X/width, columns-1)
@@ -391,14 +426,18 @@ func (m *Model) boardMouse(msg tea.MouseMsg) tea.Cmd {
 	if mouse.Y < 2 || row < 0 {
 		return nil
 	}
+
 	row += m.board.tops[col]
 	if row >= len(m.boardColumns()[col]) {
 		return nil
 	}
+
 	if col == m.board.col && row == m.board.row {
 		return m.boardKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	}
+
 	m.board.col, m.board.row = col, row
+
 	return nil
 }
 
@@ -409,12 +448,15 @@ func (m *Model) editCard(c *session.Card) tea.Cmd {
 	if c != nil {
 		card = *c
 	}
+
 	path, err := tempText("cicoria-card-*.md", session.CardText(card))
 	if err != nil {
 		m.say("could not write the card: " + err.Error())
 		return nil
 	}
+
 	id := card.ID
+
 	return tea.ExecProcess(m.editor(path), func(err error) tea.Msg { return cardEditedMsg{id, path, err} })
 }
 
@@ -425,30 +467,37 @@ func tempText(pattern, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	_, err = f.WriteString(text)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+
 	if err != nil {
 		_ = os.Remove(f.Name())
 		return "", err
 	}
+
 	return f.Name(), nil
 }
 
 // cardEdited takes the card written in the editor into the backlog.
 func (m *Model) cardEdited(msg cardEditedMsg) {
 	data, err := os.ReadFile(msg.path)
+
 	_ = os.Remove(msg.path)
 	if msg.err != nil {
 		m.say("editor: " + msg.err.Error())
 		return
 	}
+
 	if err != nil {
 		m.say("could not read the card: " + err.Error())
 		return
 	}
+
 	title, prompt, ok := session.ParseCard(string(data))
+
 	i := slices.IndexFunc(m.cards, func(c session.Card) bool { return c.ID == msg.id })
 	switch {
 	case !ok && msg.id == "":
@@ -467,6 +516,7 @@ func (m *Model) cardEdited(msg cardEditedMsg) {
 	default:
 		m.cards[i].Title, m.cards[i].Prompt = title, prompt
 	}
+
 	m.board.col, m.board.row = 0, i
 	m.save()
 }
@@ -481,11 +531,13 @@ func (m *Model) dropCard(id string) {
 // prompt as the first message.
 func (m *Model) startCard(c session.Card) tea.Cmd {
 	var agents []agent.Adapter
+
 	for _, a := range m.adapters {
 		if !isShell(a) {
 			agents = append(agents, a)
 		}
 	}
+
 	switch len(agents) {
 	case 0:
 		m.say("no agent is configured to start the card with")
@@ -493,11 +545,14 @@ func (m *Model) startCard(c session.Card) tea.Cmd {
 	case 1:
 		return m.askDir(agents[0], &c)
 	}
+
 	var items []ui.Item
 	for _, a := range agents {
 		items = append(items, ui.Item{Label: a.Name(), Value: cardAgent{a, c}})
 	}
+
 	m.openPalette("agent for "+c.Title+" › ", items)
+
 	return nil
 }
 
@@ -510,18 +565,22 @@ func (m *Model) cardName(a agent.Adapter, title string, free func(name string) b
 	if len(base) > 24 {
 		base = strings.TrimRight(base[:24], "-")
 	}
+
 	if base == "" {
 		return m.newName(a, free)
 	}
+
 	for n := 1; ; n++ {
 		name := base
 		if n > 1 {
 			name = fmt.Sprintf("%s-%d", base, n)
 		}
+
 		taken := free != nil && !free(name)
 		for _, s := range m.sessions {
 			taken = taken || s.Name == name
 		}
+
 		if !taken {
 			return name
 		}
@@ -537,6 +596,7 @@ func (m *Model) boardHint() string {
 	case it.s != nil:
 		return "enter go · space peek · m queue · d changes · e timeline · E describe · r restart · x close · c new card · q back"
 	}
+
 	return "h/l column · c new card · q back"
 }
 
@@ -546,22 +606,28 @@ func (m *Model) renderBoard() []string {
 	height := max(m.height-1, 2)
 	cols := m.boardColumns()
 	waiting := len(cols[1]) + len(cols[3])
+
 	header := fmt.Sprintf(" board  %d card(s) · %d session(s)", len(m.cards), len(m.sessions))
 	if waiting > 0 {
 		header += fmt.Sprintf(" · %d wait for you", waiting)
 	}
+
 	header = ui.Reverse.Render(ui.Fit(header, m.width))
+
 	var rows []string
 	if m.width >= boardWide {
 		rows = m.renderColumns(cols, height-1)
 	} else {
 		rows = m.renderList(cols, height-1)
 	}
+
 	rows = append([]string{header}, rows...)
+
 	if it := m.boardItem(); m.board.peek && it.s != nil {
 		box := m.renderPeek(it.s, height)
 		rows = ui.Overlay(rows, box, (m.width-ansi.StringWidth(box[0]))/2, max((height-len(box))/2, 0))
 	}
+
 	return rows
 }
 
@@ -569,36 +635,47 @@ func (m *Model) renderBoard() []string {
 func (m *Model) renderColumns(cols [columns][]boardEntry, height int) []string {
 	width := m.width / columns
 	fits := max((height-2)/cardFrame, 1)
+
 	var out [][]string
+
 	for c, col := range cols {
 		w := width
 		if c == columns-1 {
 			w = m.width - width*(columns-1)
 		}
+
 		focused := c == m.board.col
+
 		cursor := -1
 		if focused {
 			cursor = m.board.row
 		}
+
 		top := ui.Window(max(cursor, 0), m.board.tops[c], fits, len(col))
 		if !focused {
 			top = min(m.board.tops[c], max(len(col)-fits, 0))
 		}
+
 		m.board.tops[c] = top
+
 		var lines []string
 		// Each card in its frame, lit under the cursor.
 		for i := top; i < len(col) && i < top+fits; i++ {
 			lines = append(lines, ui.Box("", m.renderCard(col[i], w-4, i == cursor), w-2, cardFrame, i == cursor)...)
 		}
+
 		if len(col) == 0 && c == 0 {
 			lines = append(lines, ui.Dim.Render(" c writes a card"))
 		}
+
 		title := fmt.Sprintf("%s (%d)", columnTitles[c], len(col))
 		if top+fits < len(col) {
 			title += fmt.Sprintf(" +%d", len(col)-top-fits)
 		}
+
 		out = append(out, ui.Box(title, lines, w, height, focused))
 	}
+
 	return ui.JoinColumns(out...)
 }
 
@@ -606,12 +683,16 @@ func (m *Model) renderColumns(cols [columns][]boardEntry, height int) []string {
 // card in two rows.
 func (m *Model) renderList(cols [columns][]boardEntry, height int) []string {
 	var lines []string
+
 	at := 0
+
 	for c, col := range cols {
 		if len(col) == 0 && c != 0 {
 			continue
 		}
+
 		head := fmt.Sprintf("── %s (%d) ", columnTitles[c], len(col))
+
 		lines = append(lines, ui.Dim.Render(head+strings.Repeat("─", max(m.width-2-ansi.StringWidth(head), 0))))
 		for i, e := range col {
 			card := m.renderCard(e, m.width-2, c == m.board.col && i == m.board.row)
@@ -620,11 +701,13 @@ func (m *Model) renderList(cols [columns][]boardEntry, height int) []string {
 			}
 			// The rest of the card, on one row.
 			var rest []string
+
 			for _, row := range card[1:] {
 				if row = strings.TrimSpace(ansi.Strip(row)); row != "" {
 					rest = append(rest, row)
 				}
 			}
+
 			lines = append(lines, card[0], ui.Dim.Render(ui.Fit("   "+strings.Join(rest, " · "), m.width-2)))
 		}
 	}
@@ -634,6 +717,7 @@ func (m *Model) renderList(cols [columns][]boardEntry, height int) []string {
 	top := ui.Window(at+1, m.board.tops[0], rows, len(lines))
 	top = min(ui.Window(at, top, rows, len(lines)), len(lines))
 	m.board.tops[0] = top
+
 	return ui.Box("", lines[top:], m.width, height, true)
 }
 
@@ -653,15 +737,19 @@ func (m *Model) renderCard(e boardEntry, width int, selected bool) []string {
 	} else {
 		rows = m.sessionCard(e.s, width)
 	}
+
 	for len(rows) < cardRows {
 		rows = append(rows, "")
 	}
+
 	for i := range rows {
 		rows[i] = ui.Fit(" "+rows[i], width)
 	}
+
 	if selected {
 		rows[0] = ui.Selected(rows[0], width, true, true)
 	}
+
 	return rows
 }
 
@@ -674,40 +762,50 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 		if s.Stalled(time.Now()) {
 			t += "?"
 		}
+
 		head = ui.Fit(head, max(width-2-ansi.StringWidth(t), 1)) + ui.Dim.Render(t)
 	}
 
 	w := m.board.info[s.ID]
+
 	where := s.Adapter.Name()
 	if w.branch != "" {
 		where += " · ⎇ " + w.branch
 	}
+
 	if s.Worktree != "" {
 		where += " · wt"
 	}
 
 	var stats []string
+
 	if !isShell(s.Adapter) {
 		if w.files > 0 {
 			stats = append(stats, plural(w.files, "file"))
 		}
+
 		if w.commits > 0 {
 			stats = append(stats, plural(w.commits, "commit"))
 		}
 	}
+
 	if n := len(s.Notes); n > 0 {
 		stats = append(stats, ui.Warn.Render(plural(n, "note")))
 	}
+
 	if n := len(s.Queue); n > 0 {
 		q := fmt.Sprintf("⋯%d", n)
 		if s.Paused {
 			q += " paused"
 		}
+
 		stats = append(stats, q)
 	}
+
 	if s.Web {
 		stats = append(stats, ui.Info.Render("↗"))
 	}
+
 	return []string{head, ui.Dim.Render(where), ui.Dim.Render(strings.Join(stats, " · ")), lastWords(s)}
 }
 
@@ -716,6 +814,7 @@ func plural(n int, thing string) string {
 	if n == 1 {
 		return "1 " + thing
 	}
+
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
@@ -740,6 +839,7 @@ func lastWords(s *session.Session) string {
 			}
 		}
 	}
+
 	return ""
 }
 
@@ -747,15 +847,18 @@ func lastWords(s *session.Session) string {
 // board.
 func (m *Model) renderPeek(s *session.Session, height int) []string {
 	w, h := min(m.width-4, 120), min(height-2, 30)
+
 	var lines []string
 	if s.Term != nil {
 		lines = strings.Split(s.Term.Render(), "\n")
 		for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) == "" {
 			lines = lines[:len(lines)-1]
 		}
+
 		lines = lines[max(len(lines)-(h-2), 0):]
 	} else {
 		lines = []string{ui.Dim.Render(" its agent is not running")}
 	}
+
 	return ui.Box(s.Name+" · "+s.Adapter.Name()+" · any key closes", lines, w, h, true)
 }
