@@ -963,8 +963,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.prompt.input.Insert(msg.Content)
 			return nil
 		}
-		// Nothing reaches an agent during a hold, or past a question.
-		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.hold == nil {
+		// Nothing reaches an agent during a hold, past a question, or behind
+		// a screen frozen for a quote.
+		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.hold == nil && m.quoting() == nil {
 			s.NoteInput(time.Now())
 			s.Term.Paste(msg.Content)
 		}

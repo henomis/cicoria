@@ -188,7 +188,11 @@ func blockquote(text string) string {
 	lines := strings.Split(text, "\n")
 	indent := -1
 	for i, l := range lines {
-		l = strings.TrimRight(strings.Replace(l, "⏺", " ", 1), " ")
+		// Only the mark that starts a line, not one inside the text.
+		if rest := strings.TrimLeft(l, " "); strings.HasPrefix(rest, "⏺") {
+			l = l[:len(l)-len(rest)] + " " + strings.TrimPrefix(rest, "⏺")
+		}
+		l = strings.TrimRight(l, " ")
 		lines[i] = l
 		if l == "" {
 			continue
