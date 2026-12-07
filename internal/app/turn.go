@@ -139,40 +139,9 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 		}
 	}
 
-	ends := func(k session.Kind) bool {
-		return k == session.KindTurnEnd || k == session.KindTurnFailed || k == session.KindInterrupted
-	}
-	start, end := -1, -1
-
-	if !touched.IsZero() {
-		for k, e := range evs {
-			if e.K == session.KindTurnStart && !e.T.After(touched) {
-				start, end = k, -1
-			}
-
-			if start >= 0 && end < 0 && k > start && ends(e.K) {
-				end = k
-			}
-		}
-		// A turn that had ended when the file was written did not write it.
-		if end >= 0 && evs[end].T.Before(touched) {
-			start, end = -1, -1
-		}
-	}
-
+	start, end := turnAround(evs, touched)
 	if start < 0 {
-		for k, e := range evs {
-			if e.K == session.KindTurnEnd && slices.Contains(e.Files, path) {
-				end = k
-			}
-		}
-
-		for k := end - 1; k >= 0 && end >= 0; k-- {
-			if evs[k].K == session.KindTurnStart {
-				start = k
-				break
-			}
-		}
+		start, end = turnNaming(evs, path)
 	}
 
 	if start < 0 && end < 0 {
@@ -194,17 +163,7 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 	out := []string{"why   the agent changed it in a turn\n"}
 
 	if start >= 0 {
-		st := evs[start]
-		why := m.turnPurpose(evs[:start], st)
-		// A prompt typed in the pane is recorded just before its turn.
-		for j := start - 1; j >= 0 && st.V == turnTyped && st.T.Sub(evs[j].T) <= fromQueueWithin; j-- {
-			if evs[j].K == session.KindPromptTyped && evs[j].X != "" {
-				why = "your prompt" + quoted(evs[j])
-				break
-			}
-		}
-
-		out[0] = fmt.Sprintf("why   %s for %s\n", st.T.Format("15:04"), oneLine(why))
+		out[0] = fmt.Sprintf("why   %s for %s\n", evs[start].T.Format("15:04"), oneLine(m.turnWhy(evs, start)))
 	}
 
 	if end >= 0 && evs[end].K == session.KindTurnEnd {
@@ -218,6 +177,65 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 	}
 
 	return append(out, "\n")
+}
+
+// turnAround returns the turn under way at touched, its start and its end
+// (-1 while it goes on), or -1s when there was none or none is known.
+func turnAround(evs []session.Event, touched time.Time) (start, end int) {
+	start, end = -1, -1
+	if touched.IsZero() {
+		return start, end
+	}
+
+	for k, e := range evs {
+		if e.K == session.KindTurnStart && !e.T.After(touched) {
+			start, end = k, -1
+		}
+
+		ends := e.K == session.KindTurnEnd || e.K == session.KindTurnFailed || e.K == session.KindInterrupted
+		if start >= 0 && end < 0 && k > start && ends {
+			end = k
+		}
+	}
+	// A turn that had ended when the file was written did not write it.
+	if end >= 0 && evs[end].T.Before(touched) {
+		return -1, -1
+	}
+
+	return start, end
+}
+
+// turnNaming returns the last turn whose end named path: its start, or -1
+// when it is not known, and its end, or -1 when there is none.
+func turnNaming(evs []session.Event, path string) (start, end int) {
+	start, end = -1, -1
+
+	for k, e := range evs {
+		if e.K == session.KindTurnEnd && slices.Contains(e.Files, path) {
+			end = k
+		}
+	}
+
+	for k := end - 1; k >= 0 && end >= 0; k-- {
+		if evs[k].K == session.KindTurnStart {
+			return k, end
+		}
+	}
+
+	return start, end
+}
+
+// turnWhy says what the turn that starts at evs[start] was for. A prompt
+// typed in the pane is recorded just before its turn.
+func (m *Model) turnWhy(evs []session.Event, start int) string {
+	st := evs[start]
+	for j := start - 1; j >= 0 && st.V == turnTyped && st.T.Sub(evs[j].T) <= fromQueueWithin; j-- {
+		if evs[j].K == session.KindPromptTyped && evs[j].X != "" {
+			return "your prompt" + quoted(evs[j])
+		}
+	}
+
+	return m.turnPurpose(evs[:start], st)
 }
 
 // turnSoon is how soon after what the user did a turn that starts is taken
