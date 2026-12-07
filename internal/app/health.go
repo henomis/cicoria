@@ -551,19 +551,10 @@ func (m *Model) healthHint() string {
 // renderHealth draws the health view over the whole screen but the status
 // bar: the rules now, then the history of the time chosen, then what waits
 // for review.
-func (m *Model) renderHealth() []string {
-	height := max(m.height-1, 2)
-	w := max(m.width, 0)
-	rules, sum := m.health.rules, m.health.sum
-	wide := w >= timelineNarrow
-
-	risk := "load now: " + levelOf(rules).String()
-	if r, ok := top(rules); ok {
-		risk += " (" + r.label + ")"
-	}
-
-	title := fmt.Sprintf(" health  %s · %s", filepath.Base(m.dir), risk)
-	rows := []string{ui.Reverse.Render(ui.Fit(title, w)), "", section("load now · live", w)}
+// healthRuleRows draws the rules of the load, then those of the general
+// workload, with the marks of those that are raised or near it.
+func healthRuleRows(rules []rule, w int, wide bool) []string {
+	var rows []string
 
 	for _, general := range []bool{false, true} {
 		if general {
@@ -586,6 +577,42 @@ func (m *Model) renderHealth() []string {
 			}
 		}
 	}
+
+	return rows
+}
+
+// healthReview draws how many files the agents changed that the user has
+// not read, session by session.
+func (m *Model) healthReview(w int) []string {
+	var rows []string
+
+	for _, s := range m.sessions {
+		if n := s.UnreadCount(); n > 0 && !isShell(s.Adapter) {
+			rows = append(rows, ui.Fit(fmt.Sprintf("  %-20s %d", s.Name, n), w))
+		}
+	}
+
+	if len(rows) == 0 {
+		return []string{ui.Dim.Render(ui.Fit("  every file the agents changed in this run was opened", w))}
+	}
+
+	return append(rows, ui.Dim.Render(ui.Fit("  "+m.cfg.Prefix+" g opens the changes panel of the session on screen", w)))
+}
+
+func (m *Model) renderHealth() []string {
+	height := max(m.height-1, 2)
+	w := max(m.width, 0)
+	rules, sum := m.health.rules, m.health.sum
+	wide := w >= timelineNarrow
+
+	risk := "load now: " + levelOf(rules).String()
+	if r, ok := top(rules); ok {
+		risk += " (" + r.label + ")"
+	}
+
+	title := fmt.Sprintf(" health  %s · %s", filepath.Base(m.dir), risk)
+	rows := []string{ui.Reverse.Render(ui.Fit(title, w)), "", section("load now · live", w)}
+	rows = append(rows, healthRuleRows(rules, w, wide)...)
 
 	ranges := make([]string, 0, len(statsRanges))
 
@@ -645,20 +672,7 @@ func (m *Model) renderHealth() []string {
 	)
 
 	rows = append(rows, "", section("review · files changed and not read", w))
-	reviewed := true
-
-	for _, s := range m.sessions {
-		if n := s.UnreadCount(); n > 0 && !isShell(s.Adapter) {
-			rows = append(rows, ui.Fit(fmt.Sprintf("  %-20s %d", s.Name, n), w))
-			reviewed = false
-		}
-	}
-
-	if reviewed {
-		rows = append(rows, ui.Dim.Render(ui.Fit("  every file the agents changed in this run was opened", w)))
-	} else {
-		rows = append(rows, ui.Dim.Render(ui.Fit("  "+m.cfg.Prefix+" g opens the changes panel of the session on screen", w)))
-	}
+	rows = append(rows, m.healthReview(w)...)
 
 	rows = append(
 		rows,
