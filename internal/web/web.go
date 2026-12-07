@@ -191,6 +191,7 @@ func Start(addr string) (*Server, error) {
 		data:     []byte(`{"workspace":"","sessions":[]}`),
 		watching: map[string]int{},
 	}
+
 	tcp, ok := ln.Addr().(*net.TCPAddr)
 	if !ok {
 		_ = ln.Close()
@@ -481,7 +482,10 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a := Action{Session: r.PathValue("id"), Kind: r.PathValue("kind"), Text: body.Text, Index: body.Index, Done: make(chan error, 1)}
+	a := Action{
+		Session: r.PathValue("id"), Kind: r.PathValue("kind"),
+		Text: body.Text, Index: body.Index, Done: make(chan error, 1),
+	}
 	switch a.Kind {
 	case ActSend, ActQueue, ActUnqueue, ActChoose, ActInterrupt:
 	default:

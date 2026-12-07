@@ -204,7 +204,11 @@ func (m *Model) answer(s *session.Session, u agent.Update) tea.Cmd {
 
 	m.say(s.Name + " answered " + to.Name)
 	// The agent answers, not the user: no act of theirs, no switch.
-	return m.enqueueFrom(to, session.Message{Text: session.Answer(s.Name, *q, u.Answer), From: fromAnswer}, session.FromAgent)
+	return m.enqueueFrom(
+		to,
+		session.Message{Text: session.Answer(s.Name, *q, u.Answer), From: fromAnswer},
+		session.FromAgent,
+	)
 }
 
 // enqueue adds a message to a session's queue. An agent that is idle gets

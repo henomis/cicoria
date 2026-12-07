@@ -65,7 +65,9 @@ func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	labels := append(make([]string, 0, n), "ctx")
 	percents := append(make([]float64, 0, n), u.Context)
 
-	texts := append(make([]string, 0, n), fmt.Sprintf("%2.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window)))
+	used := tokens(int(u.Context * float64(u.Window) / 100))
+
+	texts := append(make([]string, 0, n), fmt.Sprintf("%2.0f%% · %s/%s", u.Context, used, tokens(u.Window)))
 	for _, l := range u.Limits {
 		labels = append(labels, l.Label)
 		percents = append(percents, l.Percent)

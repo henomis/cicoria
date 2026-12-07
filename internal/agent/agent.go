@@ -172,7 +172,18 @@ type Tool struct {
 
 // toolDetails are the inputs that say best what a tool does, in the order
 // they are looked for.
-var toolDetails = []string{"command", "file_path", "notebook_path", "path", "url", "pattern", "query", "question", "prompt", "description"}
+var toolDetails = []string{
+	"command",
+	"file_path",
+	"notebook_path",
+	"path",
+	"url",
+	"pattern",
+	"query",
+	"question",
+	"prompt",
+	"description",
+}
 
 // maxToolDetail bounds the detail of a tool: a command is shown whole, a
 // file written is not.

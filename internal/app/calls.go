@@ -72,7 +72,8 @@ func (m *Model) handleCall(id string, c ipc.Call) (ipc.Reply, tea.Cmd) {
 	if c.Op == ipc.OpAsk {
 		// Only an agent that tells what it said has an answer to send back.
 		if !to.Adapter.ReportsStatus() || !to.Adapter.ReportsAnswer() {
-			return refuse(fmt.Sprintf("%s cannot be asked: %s does not tell what it answered. Send it a message instead", to.Name, to.Adapter.Name())), nil
+			return refuse(fmt.Sprintf("%s cannot be asked: %s does not tell what it answered. Send it a message instead",
+				to.Name, to.Adapter.Name())), nil
 		}
 
 		msg.ReplyTo, msg.Then, msg.From = from.ID, strings.TrimSpace(c.Then), fromAgentAsk
@@ -88,7 +89,8 @@ func (m *Model) handleCall(id string, c ipc.Call) (ipc.Reply, tea.Cmd) {
 
 	var b strings.Builder
 	if c.Op == ipc.OpAsk {
-		fmt.Fprintf(&b, "Asked %s. Its answer reaches you as a new message when the turn the question starts ends: end your turn now, do not wait for it.", to.Name)
+		fmt.Fprintf(&b, "Asked %s. Its answer reaches you as a new message when the turn the question starts ends: "+
+			"end your turn now, do not wait for it.", to.Name)
 	} else {
 		fmt.Fprintf(&b, "Queued for %s: its agent gets it when it ends its turn.", to.Name)
 	}

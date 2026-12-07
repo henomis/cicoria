@@ -60,7 +60,8 @@ func (c *Copilot) Mention(path string) string { return "@" + path + " " }
 
 // copilotHookEvents are the hooks cicoria listens to.
 var copilotHookEvents = []string{
-	"sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse", "postToolUseFailure", "notification", "errorOccurred", "agentStop",
+	"sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse", "postToolUseFailure",
+	"notification", "errorOccurred", "agentStop",
 }
 
 // copilotHooks returns the hooks file of a Copilot CLI plugin that reports
@@ -95,7 +96,9 @@ func copilotPlugin() (string, error) {
 	dir := filepath.Join(cache, "cicoria", "copilot")
 
 	files := map[string][]byte{
-		"plugin.json":      []byte(`{"name":"cicoria","description":"Reports what the agent is doing to cicoria.","version":"1.0.0"}`),
+		"plugin.json": []byte(
+			`{"name":"cicoria","description":"Reports what the agent is doing to cicoria.","version":"1.0.0"}`,
+		),
 		"hooks/hooks.json": copilotHooks(),
 	}
 	for name, content := range files {
@@ -138,7 +141,11 @@ func (c *Copilot) Command(o LaunchOpts) *exec.Cmd {
 	}
 
 	if command, args, ok := mcpServer(o); ok {
-		argv = append(argv, "--additional-mcp-config", mcpJSON(command, args, map[string]any{"type": "local", "tools": []string{"*"}}))
+		argv = append(
+			argv,
+			"--additional-mcp-config",
+			mcpJSON(command, args, map[string]any{"type": "local", "tools": []string{"*"}}),
+		)
 	}
 
 	return baseCommand(o, argv)

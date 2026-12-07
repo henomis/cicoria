@@ -461,7 +461,9 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 
 // setupScript runs the command line it is given and, when it fails, leaves
 // a shell where it ran, so that what went wrong can be read and fixed.
-const setupScript = `"$@" || { printf '\ncicoria: the setup failed with status %s; this shell is in the worktree\n' "$?"; exec "${SHELL:-sh}"; }`
+const setupScript = `"$@" || { ` +
+	`printf '\ncicoria: the setup failed with status %s; this shell is in the worktree\n' "$?"; ` +
+	`exec "${SHELL:-sh}"; }`
 
 // setupSession returns a shell session, named after the session given the
 // worktree at top, that runs there the setup the settings give for the

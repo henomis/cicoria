@@ -302,6 +302,7 @@ func (w *workspace) openMain() {
 	w.t.Helper()
 
 	const name = "main"
+
 	w.prefix('/')
 	w.see("file ›")
 	w.typeText(name)
