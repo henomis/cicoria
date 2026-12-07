@@ -57,7 +57,8 @@ func (c *Codex) Mention(path string) string { return "@" + path + " " }
 
 // codexHookEvents are the hooks cicoria listens to.
 var codexHookEvents = []string{
-	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPermissionRequest, hookPostToolUse, hookStop, hookInterrupt,
+	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPermissionRequest,
+	hookPostToolUse, hookStop, hookInterrupt,
 }
 
 // codexHooks returns the options that make Codex CLI run cicoria on every
