@@ -70,7 +70,7 @@ func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	for _, t := range texts {
 		textW = max(textW, ansi.StringWidth(t))
 	}
-	barW := r.w - 2 - 5 - 1 - textW
+	barW := r.w - 2 - 6 - 1 - textW
 	rows := make([]string, len(texts))
 	for i := range texts {
 		rows[i] = usageRow(labels[i], percents[i], texts[i], barW)
@@ -90,11 +90,11 @@ func usageRow(label string, percent float64, text string, barW int) string {
 		lvl = levelRaised
 	}
 	if barW < 3 {
-		return fmt.Sprintf("%-4s %s", label, lvl.render(text))
+		return fmt.Sprintf("%-5s %s", label, lvl.render(text))
 	}
 	n := min(max(int(percent*float64(barW)/100+0.5), 0), barW)
 	bar := lvl.render(strings.Repeat("█", n)) + ui.Dim.Render(strings.Repeat("·", barW-n))
-	return fmt.Sprintf("%-4s %s %s", label, bar, lvl.render(text))
+	return fmt.Sprintf("%-5s %s %s", label, bar, lvl.render(text))
 }
 
 // tokens writes a count of tokens short: 950, 124k, 1M.

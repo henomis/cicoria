@@ -53,11 +53,18 @@ func TestRenderUsage(t *testing.T) {
 		}
 	}
 	rows := renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
-	if got := ansi.Strip(rows[2]); got != "│5h   █████············ 31% · 12:00    │" {
+	if got := ansi.Strip(rows[2]); got != "│5h    █████··········· 31% · 12:00    │" {
 		t.Errorf("5h row = %q", got)
 	}
-	if got := ansi.Strip(rows[3]); got != "│week ████████████████· 95% · Thu 10:00│" {
+	if got := ansi.Strip(rows[3]); got != "│week  ███████████████· 95% · Thu 10:00│" {
 		t.Errorf("week row = %q", got)
+	}
+
+	// The longest label still leaves its text whole.
+	u.Limits = append(u.Limits, agent.Limit{Label: "spend", Percent: 42, Resets: now.Add(72 * time.Hour)})
+	rows = renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
+	if got := ansi.Strip(rows[4]); got != "│spend ███████········· 42% · Thu 10:00│" {
+		t.Errorf("spend row = %q", got)
 	}
 }
 

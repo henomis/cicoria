@@ -851,6 +851,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		} else if m.message == "restarting "+s.Name {
 			m.message = ""
 		}
+		// An agent that could not continue its conversation, as when the
+		// agent deleted it, starts a new one the next time.
+		if s.Conversation != "" && time.Since(s.Started) < startupGrace {
+			s.Conversation = ""
+			m.save()
+			m.say(s.Name + " could not continue its conversation: restart it to start a new one")
+		}
 
 	case stoppedMsg:
 		m.stopping = slices.DeleteFunc(m.stopping, func(s *session.Session) bool { return s == msg.s || slices.Contains(msg.setups, s) })
