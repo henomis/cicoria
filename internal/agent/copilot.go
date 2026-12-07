@@ -35,14 +35,14 @@ type Copilot struct {
 // start it with; nil means plain "copilot".
 func NewCopilot(argv []string) *Copilot {
 	if len(argv) == 0 {
-		argv = []string{"copilot"}
+		argv = []string{NameCopilot}
 	}
 
 	return &Copilot{argv: argv}
 }
 
 // Name implements Adapter.
-func (c *Copilot) Name() string { return "copilot" }
+func (c *Copilot) Name() string { return NameCopilot }
 
 // ReportsStatus implements Adapter.
 func (c *Copilot) ReportsStatus() bool { return true }
@@ -58,10 +58,22 @@ func (c *Copilot) ReportsAnswer() bool { return false }
 // Mention implements Adapter.
 func (c *Copilot) Mention(path string) string { return "@" + path + " " }
 
+// Copilot CLI hook events.
+const (
+	copilotSessionStart        = "sessionStart"
+	copilotUserPromptSubmitted = "userPromptSubmitted"
+	copilotPreToolUse          = "preToolUse"
+	copilotPostToolUse         = "postToolUse"
+	copilotPostToolUseFailure  = "postToolUseFailure"
+	copilotNotification        = "notification"
+	copilotErrorOccurred       = "errorOccurred"
+	copilotAgentStop           = "agentStop"
+)
+
 // copilotHookEvents are the hooks cicoria listens to.
 var copilotHookEvents = []string{
-	"sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse", "postToolUseFailure",
-	"notification", "errorOccurred", "agentStop",
+	copilotSessionStart, copilotUserPromptSubmitted, copilotPreToolUse, copilotPostToolUse, copilotPostToolUseFailure,
+	copilotNotification, copilotErrorOccurred, copilotAgentStop,
 }
 
 // copilotHooks returns the hooks file of a Copilot CLI plugin that reports
@@ -76,7 +88,7 @@ func copilotHooks() []byte {
 
 	hooks := map[string][]hook{}
 	for _, name := range copilotHookEvents {
-		hooks[name] = []hook{{Type: "command", Bash: `"$` + ipc.EnvSelf + `" hook ` + name, Timeout: 5}}
+		hooks[name] = []hook{{Type: hookTypeCommand, Bash: `"$` + ipc.EnvSelf + `" hook ` + name, Timeout: 5}}
 	}
 
 	b, _ := json.Marshal(map[string]any{"version": 1, "hooks": hooks}) //nolint:errchkjson // plain values only
@@ -181,13 +193,13 @@ func (c *Copilot) MapEvent(ev ipc.Event) (Update, bool) {
 
 func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 	switch name {
-	case "sessionStart":
+	case copilotSessionStart:
 		// It runs when the first message is sent, so the agent is at work
 		// already.
 		return Update{Status: Working, HasStatus: true}, true
-	case "userPromptSubmitted":
+	case copilotUserPromptSubmitted:
 		return Update{Status: Working, HasStatus: true, TurnStarted: true, Text: h.Prompt}, true
-	case "preToolUse":
+	case copilotPreToolUse:
 		// A question to the user is a tool like the others.
 		if h.ToolName == "ask_user" {
 			var args struct {
@@ -200,18 +212,18 @@ func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 		}
 
 		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolArgs)}, true
-	case "postToolUse":
+	case copilotPostToolUse:
 		return Update{Status: Working, HasStatus: true, File: h.edited()}, true
-	case "postToolUseFailure":
+	case copilotPostToolUseFailure:
 		return Update{Status: Working, HasStatus: true}, true
-	case "notification":
+	case copilotNotification:
 		message := h.Message
 		if strings.TrimSpace(message) == "" {
 			message = h.Title
 		}
 
 		return notification(h.NotificationType, message)
-	case "errorOccurred":
+	case copilotErrorOccurred:
 		// An error the agent recovers from is tried again: it is a sign of
 		// life and nothing more. Any other ends the turn without an answer,
 		// and what waits in the queue stays there.
@@ -220,7 +232,7 @@ func (c *Copilot) mapHook(name string, h copilotHook) (Update, bool) {
 		}
 
 		return Update{Status: Idle, HasStatus: true, Failed: true}, true
-	case "agentStop":
+	case copilotAgentStop:
 		return Update{
 			Status:    Idle,
 			HasStatus: true,

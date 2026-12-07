@@ -34,14 +34,14 @@ type Claude struct {
 // start it with; nil means plain "claude".
 func NewClaude(argv []string) *Claude {
 	if len(argv) == 0 {
-		argv = []string{"claude"}
+		argv = []string{NameClaude}
 	}
 
 	return &Claude{argv: argv}
 }
 
 // Name implements Adapter.
-func (c *Claude) Name() string { return "claude" }
+func (c *Claude) Name() string { return NameClaude }
 
 // ReportsStatus implements Adapter.
 func (c *Claude) ReportsStatus() bool { return true }
@@ -57,7 +57,7 @@ func (c *Claude) Mention(path string) string { return "@" + path + " " }
 
 // claudeHookEvents are the hooks cicoria listens to.
 var claudeHookEvents = []string{
-	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "StopFailure",
+	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPostToolUse, hookNotification, hookStop, hookStopFailure,
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
@@ -76,12 +76,12 @@ func hookSettings(command string, usage bool) string {
 
 	hooks := map[string][]matcher{}
 	for _, name := range claudeHookEvents {
-		hooks[name] = []matcher{{Hooks: []hook{{Type: "command", Command: command}}}}
+		hooks[name] = []matcher{{Hooks: []hook{{Type: hookTypeCommand, Command: command}}}}
 	}
 
 	settings := map[string]any{"hooks": hooks}
 	if usage {
-		settings["statusLine"] = hook{Type: "command", Command: command + " " + StatusLineEvent}
+		settings["statusLine"] = hook{Type: hookTypeCommand, Command: command + " " + StatusLineEvent}
 	}
 
 	b, _ := json.Marshal(settings) //nolint:errchkjson // strings only
@@ -212,14 +212,14 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 
 func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 	switch h.Event {
-	case "SessionStart":
+	case hookSessionStart:
 		//
 		return Update{Status: Idle, HasStatus: true}, true
-	case "UserPromptSubmit":
+	case hookUserPromptSubmit:
 		return Update{Status: Working, HasStatus: true, TurnStarted: true, Text: h.PromptText}, true
-	case "PreToolUse":
+	case hookPreToolUse:
 		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput)}, true
-	case "PostToolUse":
+	case hookPostToolUse:
 		var input struct {
 			FilePath     string `json:"file_path"`
 			NotebookPath string `json:"notebook_path"`
@@ -233,12 +233,12 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 		}
 
 		return Update{Status: Working, HasStatus: true, File: file}, true
-	case "Notification":
+	case hookNotification:
 		return notification(h.NotificationType, h.Message)
-	case "Stop", "StopFailure":
+	case hookStop, hookStopFailure:
 		// A turn that ended on an error is over, but there is no answer to
 		// follow up on: what waits in the queue stays there.
-		failed := h.Event == "StopFailure"
+		failed := h.Event == hookStopFailure
 
 		return Update{
 			Status:    Idle,

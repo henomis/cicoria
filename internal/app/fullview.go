@@ -184,9 +184,9 @@ func (m *Model) stepCommitFile(dir int) {
 // diff of a commit is not. It reports whether the key was one of them.
 func (m *Model) commitViewKey(key string) bool {
 	switch key {
-	case "tab":
+	case keyTab:
 		m.stepCommitFile(1)
-	case "shift+tab":
+	case keyShiftTab:
 		m.stepCommitFile(-1)
 	case "@":
 		c := m.view.commit
@@ -678,11 +678,11 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 
 	if in := m.view.search; in != nil {
 		switch k.String() {
-		case "enter":
+		case keyEnter:
 			p.Search(in.Value())
 
 			m.view.search = nil
-		case "esc":
+		case keyEsc:
 			m.view.search = nil
 		default:
 			in.Key(k)
@@ -700,7 +700,7 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 
 	switch k.String() {
-	case "esc":
+	case keyEsc:
 		if p.Selecting() {
 			p.Unselect()
 			return nil
@@ -714,13 +714,13 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 
 		m.closeView()
-	case "j", "down":
+	case "j", keyDown:
 		p.Move(1, h)
-	case "k", "up":
+	case "k", keyUp:
 		p.Move(-1, h)
-	case "l", "right":
+	case "l", keyRight:
 		p.Slide(m.slideStep())
-	case "h", "left":
+	case "h", keyLeft:
 		p.Slide(-m.slideStep())
 	case "v":
 		p.Select()
@@ -730,13 +730,13 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		m.dropNote()
 	case "t":
 		return m.askSendNotes()
-	case "space", " ", "f", "pgdown":
+	case keySpace, " ", "f", keyPgDown:
 		p.Scroll(h-1, h)
-	case "b", "pgup":
+	case "b", keyPgUp:
 		p.Scroll(-(h - 1), h)
-	case "g", "home":
+	case "g", keyHome:
 		p.Move(-p.Len(), h)
-	case "G", "end":
+	case "G", keyEnd:
 		p.Move(p.Len(), h)
 	case "]", "[":
 		dir := 1
@@ -757,9 +757,9 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		p.NextMatch(1)
 	case "N":
 		p.NextMatch(-1)
-	case "tab":
+	case keyTab:
 		m.stepView(1)
-	case "shift+tab":
+	case keyShiftTab:
 		m.stepView(-1)
 	case "d":
 		m.toggleView()

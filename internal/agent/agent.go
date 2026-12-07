@@ -95,7 +95,7 @@ func mcpServer(o LaunchOpts) (string, []string, bool) {
 // mcpJSON returns the configuration of cicoria's MCP server as Claude Code
 // and Copilot CLI read it, with extra fields in the server's entry.
 func mcpJSON(command string, args []string, extra map[string]any) string {
-	server := map[string]any{"command": command, "args": args}
+	server := map[string]any{"command": command, "args": args} //nolint:goconst // a key of the MCP config
 	maps.Copy(server, extra)
 	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{mcpName: server}}) //nolint:errchkjson // strings only
 
@@ -104,6 +104,29 @@ func mcpJSON(command string, args []string, extra map[string]any) string {
 
 // mcpName is the name agents know cicoria's MCP server by.
 const mcpName = "cicoria"
+
+// The names of the agents cicoria knows, as the settings give them.
+const (
+	NameClaude  = "claude"
+	NameCodex   = "codex"
+	NameCopilot = "copilot"
+)
+
+// hookTypeCommand is the type of a hook that runs a command.
+const hookTypeCommand = "command"
+
+// Hook events of Claude Code and Codex CLI, which share their names.
+const (
+	hookSessionStart      = "SessionStart"
+	hookUserPromptSubmit  = "UserPromptSubmit"
+	hookPreToolUse        = "PreToolUse"
+	hookPostToolUse       = "PostToolUse"
+	hookPermissionRequest = "PermissionRequest"
+	hookNotification      = "Notification"
+	hookStop              = "Stop"
+	hookStopFailure       = "StopFailure"
+	hookInterrupt         = "Interrupt"
+)
 
 // EnvPort tells the agent the first of the ports its session has to itself.
 const EnvPort = "CICORIA_PORT"

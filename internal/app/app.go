@@ -790,7 +790,7 @@ func (m *Model) refresh() tea.Cmd {
 // startAll launches the agents of the sessions the workspace opens with.
 func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
-	m.play(ui.Bloom, "cicoria", nil)
+	m.play(ui.Bloom, appName, nil)
 
 	cmds := make([]tea.Cmd, 0, len(m.sessions))
 	for _, s := range m.sessions {
@@ -1332,7 +1332,7 @@ func notify(text string) tea.Cmd {
 // notifier returns the command line that raises a desktop notification on
 // the given system.
 func notifier(goos, text string) []string {
-	if goos == "darwin" {
+	if goos == sysDarwin {
 		// The text is handed over as an argument, not written into the
 		// script, so that nothing in a session's name is run.
 		return []string{
@@ -1344,7 +1344,7 @@ func notifier(goos, text string) []string {
 		}
 	}
 
-	return []string{"notify-send", "--app-name=cicoria", "cicoria", text}
+	return []string{"notify-send", "--app-name=cicoria", appName, text}
 }
 
 // send passes a key to the agent on screen.
@@ -1375,10 +1375,10 @@ func (m *Model) scrollKey(s *session.Session, key string) bool {
 	page := max(m.layout().agent.h-1, 1)
 
 	switch key {
-	case "pgup", "shift+pgup":
+	case keyPgUp, "shift+pgup":
 		s.Term.Scroll(page)
 		return true
-	case "pgdown", "shift+pgdown":
+	case keyPgDown, "shift+pgdown":
 		if s.Term.Scrolled() == 0 {
 			return false
 		}

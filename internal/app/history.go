@@ -168,14 +168,21 @@ func (m *Model) noteKey(now time.Time) {
 	m.lastKey = now
 }
 
+// How a turn started, as the ledger keeps it: the user typed it, or cicoria
+// sent it from the queue.
+const (
+	turnTyped = "typed"
+	turnSent  = "cicoria"
+)
+
 // recordTurn records what the agent reported of its turn: when one starts,
 // whether it is for a message cicoria sent or one the user typed; when one
 // ends, the files it changed.
 func (m *Model) recordTurn(s *session.Session, u agent.Update, now time.Time) {
 	if u.TurnStarted {
-		from := "typed"
+		from := turnTyped
 		if at, ok := m.delivered[s.ID]; ok && now.Sub(at) < fromQueueWithin {
-			from = "cicoria"
+			from = turnSent
 		} else {
 			m.recordText(s, session.Event{T: now, K: session.KindPromptTyped, Src: session.FromTUI}, u.Text)
 		}
@@ -269,7 +276,7 @@ func (m *Model) applyTouched(msg touchedMsg) {
 // not kept.
 func (m *Model) recordKey(s *session.Session, key string, now time.Time) {
 	switch {
-	case s.Status == agent.NeedsInput && key == "enter":
+	case s.Status == agent.NeedsInput && key == keyEnter:
 		// One question is answered once.
 		if m.answered[s.ID].Equal(s.Since) {
 			return
@@ -283,7 +290,7 @@ func (m *Model) recordKey(s *session.Session, key string, now time.Time) {
 		}
 
 		m.record(s, session.Event{T: now, K: session.KindAnswer, V: label, Src: session.FromTUI})
-	case s.Status == agent.Working && (key == "esc" || key == "ctrl+c"):
+	case s.Status == agent.Working && (key == keyEsc || key == "ctrl+c"):
 		m.record(s, session.Event{T: now, K: session.KindInterrupted, Src: session.FromTUI})
 	}
 }

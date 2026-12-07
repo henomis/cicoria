@@ -187,6 +187,8 @@ func Burst(p float64, width, height int) []string {
 
 // plant is a chicory growing, one stage after the other: its flower, and
 // the stem under it.
+//
+//nolint:goconst // the drawing reads best as it looks
 var plant = []struct{ flower, stem []string }{
 	{nil, []string{
 		`      .      `,

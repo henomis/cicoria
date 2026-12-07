@@ -256,7 +256,7 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 				b := bucket(e.T)
 
 				in := b >= 0 && b < sum.buckets
-				if e.V == "typed" {
+				if e.V == turnTyped {
 					sum.typed++
 					if in {
 						sum.typedBy[b]++
@@ -489,23 +489,23 @@ func (m *Model) statsKey(k tea.KeyPressMsg) tea.Cmd {
 	page := max(m.height-2, 1)
 
 	switch key {
-	case "esc", "q":
+	case keyEsc, "q":
 		m.closeStats()
-	case "h", "left":
+	case "h", keyLeft:
 		m.stats.rng = max(m.stats.rng-1, 0)
-	case "l", "right":
+	case "l", keyRight:
 		m.stats.rng = min(m.stats.rng+1, len(statsRanges)-1)
-	case "j", "down":
+	case "j", keyDown:
 		m.stats.top++
-	case "k", "up":
+	case "k", keyUp:
 		m.stats.top = max(m.stats.top-1, 0)
-	case "space", " ", "f", "pgdown":
+	case keySpace, " ", "f", keyPgDown:
 		m.stats.top += page
-	case "b", "pgup":
+	case "b", keyPgUp:
 		m.stats.top = max(m.stats.top-page, 0)
-	case "g", "home":
+	case "g", keyHome:
 		m.stats.top = 0
-	case "G", "end":
+	case "G", keyEnd:
 		m.stats.top = math.MaxInt / 2
 	case "t":
 		m.stats.numbers = !m.stats.numbers

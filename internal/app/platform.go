@@ -20,13 +20,21 @@ import (
 	"strings"
 )
 
+// Systems cicoria tells apart, as runtime.GOOS names them, and the Linux
+// that Windows runs.
+const (
+	sysDarwin = "darwin"
+	sysLinux  = "linux"
+	sysWSL    = "wsl"
+)
+
 // system names the system cicoria runs on: runtime.GOOS, or "wsl" for the
 // Linux that Windows runs, where the desktop is the one of Windows.
 func system() string {
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == sysLinux {
 		release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
 		if isWSL(os.Getenv, string(release)) {
-			return "wsl"
+			return sysWSL
 		}
 	}
 
@@ -44,11 +52,11 @@ func isWSL(getenv func(string) string, release string) bool {
 // for it.
 func opener(system string) string {
 	switch system {
-	case "darwin":
+	case sysDarwin:
 		return "open"
-	case "wsl":
+	case sysWSL:
 		return "explorer.exe"
 	}
 
-	return "xdg-open"
+	return "xdg-open" //nolint:goconst // the tests name it too
 }

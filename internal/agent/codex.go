@@ -33,14 +33,14 @@ type Codex struct {
 // it with; nil means plain "codex".
 func NewCodex(argv []string) *Codex {
 	if len(argv) == 0 {
-		argv = []string{"codex"}
+		argv = []string{NameCodex}
 	}
 
 	return &Codex{argv: argv}
 }
 
 // Name implements Adapter.
-func (c *Codex) Name() string { return "codex" }
+func (c *Codex) Name() string { return NameCodex }
 
 // ReportsStatus implements Adapter.
 func (c *Codex) ReportsStatus() bool { return true }
@@ -57,7 +57,7 @@ func (c *Codex) Mention(path string) string { return "@" + path + " " }
 
 // codexHookEvents are the hooks cicoria listens to.
 var codexHookEvents = []string{
-	"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt",
+	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPermissionRequest, hookPostToolUse, hookStop, hookInterrupt,
 }
 
 // codexHooks returns the options that make Codex CLI run cicoria on every
@@ -135,23 +135,23 @@ func (c *Codex) MapEvent(ev ipc.Event) (Update, bool) {
 
 func (c *Codex) mapHook(h codexHook) (Update, bool) {
 	switch h.Event {
-	case "SessionStart":
+	case hookSessionStart:
 		// It runs when the first message is sent, so the agent is at work
 		// already.
 		return Update{Status: Working, HasStatus: true}, true
-	case "UserPromptSubmit":
+	case hookUserPromptSubmit:
 		return Update{Status: Working, HasStatus: true, TurnStarted: true, Text: h.Prompt}, true
-	case "PreToolUse":
+	case hookPreToolUse:
 		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput)}, true
-	case "PermissionRequest":
+	case hookPermissionRequest:
 		return Update{Status: NeedsInput, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput)}, true
-	case "PostToolUse":
+	case hookPostToolUse:
 		return Update{Status: Working, HasStatus: true, File: h.edited()}, true
-	case "Interrupt":
+	case hookInterrupt:
 		// The user stopped the turn: there is no answer to follow up on, and
 		// what waits in the queue stays there.
 		return Update{Status: Idle, HasStatus: true, Interrupted: true}, true
-	case "Stop":
+	case hookStop:
 		return Update{
 			Status:    Idle,
 			HasStatus: true,
@@ -163,10 +163,13 @@ func (c *Codex) mapHook(h codexHook) (Update, bool) {
 	return Update{}, false
 }
 
+// toolApplyPatch is the Codex CLI tool that writes files.
+const toolApplyPatch = "apply_patch"
+
 // edited returns the file a tool changed, if it is the one that writes
 // files. A patch names each file it touches; the first stands for all.
 func (h codexHook) edited() string {
-	if h.ToolName != "apply_patch" {
+	if h.ToolName != toolApplyPatch {
 		return ""
 	}
 

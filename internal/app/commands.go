@@ -63,7 +63,7 @@ func init() {
 		{"r", "Restart an exited session", (*Model).restart, true},
 		{"x", "Close session", (*Model).askClose, true},
 		{"-", "Split: show another session below, or close the split", (*Model).askSplit, false},
-		{"tab", "Go to the other pane of the split", (*Model).focusOther, false},
+		{keyTab, "Go to the other pane of the split", (*Model).focusOther, false},
 		{"w", "Open another workspace…", (*Model).askWorkspace, false},
 		{"o", "Worktrees: open a session in one, or remove it…", (*Model).askWorktrees, false},
 		{"0", "Board: the backlog, and every session by what it needs", (*Model).openBoard, false},
@@ -89,7 +89,7 @@ func init() {
 		{"b", "Show or hide side panels", (*Model).togglePanels, false},
 		{"[", "Show or hide the left panels", func(m *Model) tea.Cmd { return m.toggleSide(&m.hideLeft) }, false},
 		{"]", "Show or hide the right panels", func(m *Model) tea.Cmd { return m.toggleSide(&m.hideRight) }, false},
-		{"space", "Command palette", (*Model).askCommand, true},
+		{keySpace, "Command palette", (*Model).askCommand, true},
 		{"?", "Help", func(m *Model) tea.Cmd { m.helpFrom, m.mode, m.helpTop = m.mode, modeHelp, 0; return nil }, true},
 		{"q", "Quit", (*Model).askQuit, true},
 	}
@@ -104,7 +104,7 @@ func (m *Model) runPrefix(k tea.KeyPressMsg) tea.Cmd {
 	}
 
 	if key == " " {
-		key = "space"
+		key = keySpace
 	}
 
 	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
@@ -946,7 +946,7 @@ func (m *Model) askCommand() tea.Cmd {
 	var items []ui.Item
 
 	for _, c := range commands {
-		if c.key != "space" {
+		if c.key != keySpace {
 			hint := ""
 			if c.key != "" {
 				hint = m.cfg.Prefix + " " + c.key
@@ -1292,9 +1292,9 @@ func (m *Model) open(path string) tea.Cmd {
 	}
 
 	sys := system()
-	if _, err := exec.LookPath(opener(sys)); err != nil && sys == "wsl" {
+	if _, err := exec.LookPath(opener(sys)); err != nil && sys == sysWSL {
 		// Windows programs cannot be run from here: open it as Linux does.
-		sys = "linux"
+		sys = sysLinux
 	}
 
 	program, dir := opener(sys), m.project()
@@ -1302,7 +1302,7 @@ func (m *Model) open(path string) tea.Cmd {
 
 	return func() tea.Msg {
 		target := path
-		if sys == "wsl" {
+		if sys == sysWSL {
 			// explorer.exe takes the path as Windows writes it.
 			if !filepath.IsAbs(target) {
 				target = "./" + target
@@ -1324,7 +1324,7 @@ func (m *Model) open(path string) tea.Cmd {
 		err := cmd.Run()
 		// explorer.exe fails even when it has opened the file.
 		var exit *exec.ExitError
-		if sys == "wsl" && errors.As(err, &exit) {
+		if sys == sysWSL && errors.As(err, &exit) {
 			err = nil
 		}
 

@@ -180,11 +180,11 @@ func (m *Model) pollTimeline() tea.Cmd {
 // laneState is how a status is drawn on a bar.
 func laneState(status string) ui.State {
 	switch status {
-	case "working":
+	case agent.Working.String():
 		return ui.StateWorking
-	case "needs input":
+	case agent.NeedsInput.String():
 		return ui.StateWaiting
-	case "idle", "starting":
+	case agent.Idle.String(), agent.Starting.String():
 		return ui.StateIdle
 	}
 
@@ -472,15 +472,15 @@ func (m *Model) timelineKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 
 	switch key {
-	case "esc", "q":
+	case keyEsc, "q":
 		m.closeTimeline()
-	case "j", "down":
+	case "j", keyDown:
 		move(i + 1)
-	case "k", "up":
+	case "k", keyUp:
 		move(i - 1)
-	case "g", "home":
+	case "g", keyHome:
 		move(0)
-	case "G", "end":
+	case "G", keyEnd:
 		move(len(lines) - 1)
 	case "+", "=":
 		m.zoomTimeline(-1, now)
@@ -512,7 +512,7 @@ func (m *Model) timelineKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 
 		move(next)
-	case "enter":
+	case keyEnter:
 		if i < 0 {
 			return nil
 		}
@@ -527,7 +527,7 @@ func (m *Model) timelineKey(k tea.KeyPressMsg) tea.Cmd {
 		m.closeTimeline()
 
 		return m.switchTo(j)
-	case "d", "space", " ":
+	case "d", keySpace, " ":
 		if i < 0 {
 			return nil
 		}
@@ -836,6 +836,7 @@ func (m *Model) timelineLegend() string {
 	// The blocks are in their colours, the rest faint.
 	states := func(waits string) string {
 		var b strings.Builder
+		//nolint:goconst // the words of the legend, not statuses
 		for _, s := range []struct {
 			state ui.State
 			label string

@@ -335,7 +335,7 @@ func (m *Model) tickOutput(r *run) tea.Cmd {
 // outputViewKey handles the keys that mean something else for a file.
 func (m *Model) outputViewKey(key string) bool {
 	switch key {
-	case "c", "x", "t", "d", "m", "e", "o", "@", "tab", "shift+tab", "v":
+	case "c", "x", "t", "d", "m", "e", "o", "@", keyTab, keyShiftTab, "v":
 		m.say("this is the output of " + m.view.output.line)
 	default:
 		return false

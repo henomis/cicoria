@@ -38,7 +38,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	// During a hold only enter is the user back: a key pressed to wake the
 	// screen does not cut the break short.
-	if m.hold == nil || key == "enter" {
+	if m.hold == nil || key == keyEnter {
 		m.noteKey(time.Now())
 	}
 
@@ -52,11 +52,11 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	if c := m.confirm; c != nil {
 		m.confirm = nil
 
-		if key == "y" || key == "Y" || key == "enter" && c.yesFirst {
+		if key == "y" || key == "Y" || key == keyEnter && c.yesFirst {
 			return c.yes()
 		}
 		// Enter takes the answer the question offers, which is no.
-		if c.no != nil && (c.always || key == "n" || key == "N" || key == "enter") {
+		if c.no != nil && (c.always || key == "n" || key == "N" || key == keyEnter) {
 			return c.no()
 		}
 
@@ -65,17 +65,17 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 
 	if p := m.prompt; p != nil {
 		switch key {
-		case "enter":
+		case keyEnter:
 			m.prompt = nil
 			return p.done(strings.TrimSpace(p.input.Value()))
-		case "esc":
+		case keyEsc:
 			m.prompt = nil
-		case "tab":
+		case keyTab:
 			if p.complete != nil {
 				p.input.Set(p.complete(p.input.Value()))
 			}
-		case "up", "down":
-			p.step(key == "up")
+		case keyUp, keyDown:
+			p.step(key == keyUp)
 		default:
 			p.input.Key(k)
 		}
@@ -84,7 +84,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	// While text is being selected, esc stops; nothing reaches the agent.
 	if m.quoting() != nil {
-		if key == "esc" {
+		if key == keyEsc {
 			m.quote = nil
 		}
 
@@ -93,7 +93,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	// Enter ends a hold; any other key does nothing, so that one pressed to
 	// wake the screen does not end the break.
 	if m.hold != nil {
-		if key == "enter" {
+		if key == keyEnter {
 			return m.endHold()
 		}
 
@@ -106,17 +106,17 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		page := max(m.height-4, 1)
 
 		switch key {
-		case "j", "down":
+		case "j", keyDown:
 			m.helpTop++
-		case "k", "up":
+		case "k", keyUp:
 			m.helpTop = max(m.helpTop-1, 0)
-		case "space", " ", "f", "pgdown":
+		case keySpace, " ", "f", keyPgDown:
 			m.helpTop += page
-		case "b", "pgup":
+		case "b", keyPgUp:
 			m.helpTop = max(m.helpTop-page, 0)
-		case "g", "home":
+		case "g", keyHome:
 			m.helpTop = 0
-		case "G", "end":
+		case "G", keyEnd:
 			m.helpTop = math.MaxInt32
 		default:
 			m.mode = m.helpFrom
@@ -134,7 +134,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	case modeHealth:
 		return m.healthKey(k)
 	case modePalette:
-		if key == "esc" {
+		if key == keyEsc {
 			m.mode, m.palette = m.paletteFrom, nil
 			return nil
 		}
@@ -195,9 +195,9 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 // key was one of them.
 func (m *Model) panelKey(key string) bool {
 	switch key {
-	case "esc", "q":
+	case keyEsc, "q":
 		m.focus = focusAgent
-	case "tab":
+	case keyTab:
 		// Only the panels on screen take part in the round.
 		l := m.layout()
 
@@ -233,11 +233,11 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 	}
 
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.sessionCursor = max(min(m.sessionCursor+1, len(m.sessions)-1), 0)
-	case "k", "up":
+	case "k", keyUp:
 		m.sessionCursor = max(m.sessionCursor-1, 0)
-	case "enter", "l", "right":
+	case keyEnter, "l", keyRight:
 		return m.switchTo(m.sessionCursor)
 	case ",":
 		return m.askRename()
@@ -262,19 +262,19 @@ func (m *Model) filesKey(key string) tea.Cmd {
 	row := m.tree().Selected()
 
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.tree().Move(1)
-	case "k", "up":
+	case "k", keyUp:
 		m.tree().Move(-1)
-	case "pgdown":
+	case keyPgDown:
 		m.tree().Move(m.layout().files.h - 2)
-	case "pgup":
+	case keyPgUp:
 		m.tree().Move(-(m.layout().files.h - 2))
-	case "h", "left":
+	case "h", keyLeft:
 		m.tree().SetOpen(false)
-	case "enter", "l", "right":
+	case keyEnter, "l", keyRight:
 		if row.Dir {
-			m.tree().SetOpen(key != "enter" || !row.Open)
+			m.tree().SetOpen(key != keyEnter || !row.Open)
 
 			if row.Ignored || !m.repo {
 				return m.refreshNow()
@@ -321,11 +321,11 @@ func (m *Model) changesKey(key string) tea.Cmd {
 	}
 
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.changeCursor = max(min(m.changeCursor+1, len(m.changes)-1), 0)
-	case "k", "up":
+	case "k", keyUp:
 		m.changeCursor = max(m.changeCursor-1, 0)
-	case "enter", "l", "right", "d":
+	case keyEnter, "l", keyRight, "d":
 		if path != "" {
 			m.openDiff(m.changes[m.changeCursor])
 		}
@@ -372,11 +372,11 @@ func (m *Model) logKey(key string) tea.Cmd {
 	}
 
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.logCursor = max(min(m.logCursor+1, len(m.log)-1), 0)
-	case "k", "up":
+	case "k", keyUp:
 		m.logCursor = max(m.logCursor-1, 0)
-	case "enter", "l", "right":
+	case keyEnter, "l", keyRight:
 		if c.Hash == "" {
 			return nil
 		}
@@ -588,3 +588,20 @@ func (m *Model) forwardMouse(msg tea.MouseMsg, s *session.Session, pane rect) {
 		s.Term.SendMouse(uv.MouseWheelEvent(mouse))
 	}
 }
+
+// Names of the keys the views handle.
+const (
+	keyEnter    = "enter"
+	keyEsc      = "esc"
+	keyUp       = "up"
+	keyDown     = "down"
+	keyLeft     = "left"
+	keyRight    = "right"
+	keyHome     = "home"
+	keyEnd      = "end"
+	keyPgUp     = "pgup"
+	keyPgDown   = "pgdown"
+	keySpace    = "space"
+	keyTab      = "tab"
+	keyShiftTab = "shift+tab"
+)
