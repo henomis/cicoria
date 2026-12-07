@@ -44,10 +44,12 @@ func TestHealthRules(t *testing.T) {
 		}
 		return out
 	}
+	// switches are prompts typed in a and b in turn, one a minute: n
+	// switches in the last hour.
 	switches := func(n int) []session.Event {
 		var out []session.Event
-		for i := range n {
-			out = append(out, session.Event{T: now.Add(-time.Duration(i+1) * time.Minute), S: "a", K: session.KindSwitch})
+		for i := n; i >= 0; i-- {
+			out = append(out, session.Event{T: now.Add(-time.Duration(i+1) * time.Minute), S: string(rune('a' + i%2)), K: session.KindPromptTyped})
 		}
 		return out
 	}
@@ -76,8 +78,8 @@ func TestHealthRules(t *testing.T) {
 		{"crowd for long", working(at(14, 20), "a", "b", "c", "d"), day, now, levelHigh, 1},
 		{"crowd for a while", working(at(14, 45), "a", "b", "c", "d"), day, now, levelRaised, 1},
 		{"crowd right now", nil, with(func(l *live) { l.working = 4 }), now, levelRaised, 1},
-		{"switches", switches(25), day, now, levelRaised, 1},
-		{"many switches", switches(45), day, now, levelHigh, 1},
+		{"switches", switches(12), day, now, levelRaised, 1},
+		{"many switches", switches(25), day, now, levelHigh, 1},
 		{"unread", nil, with(func(l *live) { l.unread = 12 }), now, levelRaised, 1},
 		{"active for long", prompts(at(5, 0), 5), day, now, levelRaised, 1},
 		{"active for longer", prompts(at(6, 0), 7), day, at(16, 0), levelHigh, 1},
@@ -101,6 +103,28 @@ func TestHealthRules(t *testing.T) {
 	}
 }
 
+func TestSwitchTimes(t *testing.T) {
+	at := func(m int) time.Time { return time.Date(2026, 11, 24, 10, m, 0, 0, time.Local) }
+	act := func(m int, s string) session.Event { return session.Event{T: at(m), S: s, K: session.KindPromptTyped} }
+	look := func(m int, s string) session.Event { return session.Event{T: at(m), S: s, K: session.KindSwitch} }
+	for _, c := range []struct {
+		name   string
+		events []session.Event
+		want   int
+	}{
+		// Going through b to c, acting only in c: one switch.
+		{"looked on the way", []session.Event{act(0, "a"), look(1, "b"), look(2, "c"), act(3, "c")}, 1},
+		{"there and back", []session.Event{act(0, "a"), act(1, "b"), act(2, "a")}, 2},
+		{"looked and came back", []session.Event{act(0, "a"), look(1, "b"), look(2, "a"), act(3, "a")}, 0},
+		// The act before from sets the session, but is not counted.
+		{"before from", []session.Event{act(-10, "a"), act(-5, "b"), act(5, "a")}, 1},
+	} {
+		if got := len(switchTimes(c.events, at(0), at(30))); got != c.want {
+			t.Errorf("%s: %d switches, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 func TestStretches(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 11, 24, h, m, 0, 0, time.Local) }
 	acts := []time.Time{at(10, 0), at(10, 10), at(10, 40), at(10, 50)}
@@ -119,17 +143,18 @@ func TestHealthSum(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 11, 24, h, m, 0, 0, time.Local) }
 	events := []session.Event{
 		{T: at(10, 0), S: "a", K: session.KindTurnStart, V: "typed"},
-		{T: at(10, 1), S: "a", K: session.KindSwitch},
-		{T: at(10, 2), S: "b", K: session.KindSwitch},
-		{T: at(10, 3), S: "a", K: session.KindSwitch},
-		{T: at(11, 0), S: "b", K: session.KindSwitch},
+		{T: at(10, 1), S: "a", K: session.KindPromptTyped},
+		{T: at(10, 2), S: "b", K: session.KindPromptTyped},
+		{T: at(10, 3), S: "a", K: session.KindAnswer},
+		{T: at(11, 0), S: "b", K: session.KindPromptTyped},
 		{T: at(20, 0), S: "a", K: session.KindPromptTyped},
 		{T: at(20, 5), S: "a", K: session.KindAnswer, Src: session.FromWeb},
 		// Sent by the queue: not something the user did then.
 		{T: at(20, 30), S: "a", K: session.KindSend, Src: ""},
 	}
 	h := healthSum(events, statsFrom(0, at(21, 0)), at(21, 0), 1, live{})
-	if h.switchPeak != 3 {
+	// Switches at 10:02 and 10:03, 11:00 and 20:00.
+	if h.switchPeak != 2 {
 		t.Errorf("health sum = %+v", h)
 	}
 	// Acts at 10:01-10:03, 11:00 and 20:00-20:05: two breaks between them.

@@ -45,10 +45,12 @@ const (
 	crowdAgents = 4
 	crowdRaised = 10 * time.Minute
 	crowdHigh   = 30 * time.Minute
-	// switchesRaised and switchesHigh are how many changes of session in
-	// the last hour raise the load.
-	switchesRaised = 20
-	switchesHigh   = 40
+	// switchesRaised and switchesHigh are how many switches, acts in
+	// another session than the act before, in the last hour raise the load:
+	// at about 3 minutes to take up a session again, half the hour and all
+	// of it.
+	switchesRaised = 10
+	switchesHigh   = 20
 	// unreadRaised and unreadHigh are how many files changed by agents and
 	// not opened raise the load.
 	unreadRaised = 10
@@ -179,12 +181,7 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 
 	hour := now.Add(-time.Hour)
 	crowd := summarize(events, hour, now, 1, quietWho(in.shells)).together[crowdAgents-1]
-	switches := 0
-	for _, e := range events {
-		if e.K == session.KindSwitch && e.T.After(hour) && !e.T.After(now) {
-			switches++
-		}
-	}
+	switches := len(switchTimes(events, hour, now))
 
 	crowdRule := at(rule{label: fmt.Sprintf("%d+ agents at once, last hour", crowdAgents), short: fmt.Sprintf("%d+ agents, 1 h", crowdAgents),
 		val: minutes(crowd), raised: minutes(crowdRaised), high: minutes(crowdHigh), dur: true,
@@ -200,7 +197,7 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 			val: minutes(active), raised: minutes(activeRaised), high: minutes(activeHigh), dur: true,
 			hint: "pauses left out; a pause stops it growing"}),
 		crowdRule,
-		at(rule{label: "changes of session, last hour", short: "switches, 1 h",
+		at(rule{label: "acts in another session, last hour", short: "switches, 1 h",
 			val: switches, raised: switchesRaised, high: switchesHigh,
 			hint: "stay longer on one session"}),
 		at(rule{label: "changed files not opened", short: "not opened",
@@ -242,12 +239,30 @@ func quietWho(shells []string) who {
 // humanAct reports whether an event is something the user did.
 func humanAct(e session.Event) bool {
 	switch e.K {
-	case session.KindPromptTyped, session.KindAnswer, session.KindCardStart, session.KindSwitch:
+	case session.KindPromptTyped, session.KindAnswer, session.KindCardStart:
 		return true
 	case session.KindSend, session.KindQueue:
 		return e.Src == session.FromTUI || e.Src == session.FromWeb
 	}
 	return false
+}
+
+// switchTimes returns when the user acted, from from to now, in another
+// session than the one of their act before: going to a session and back
+// without acting there is no switch.
+func switchTimes(events []session.Event, from, now time.Time) []time.Time {
+	var out []time.Time
+	last := ""
+	for _, e := range events {
+		if !humanAct(e) || e.S == "" || e.T.After(now) {
+			continue
+		}
+		if last != "" && e.S != last && !e.T.Before(from) {
+			out = append(out, e.T)
+		}
+		last = e.S
+	}
+	return out
 }
 
 // humanActs returns when the user did something, from from to now, in
@@ -298,7 +313,7 @@ type healthSummary struct {
 	breaks  int
 	// crowd is how long crowdAgents or more agents worked at once.
 	crowd time.Duration
-	// switchPeak is the most changes of session in one hour.
+	// switchPeak is the most switches in one hour.
 	switchPeak int
 	// active is how long the user acted, pauses of breakMin or more left
 	// out, and dayPeak the most of it in one day.
@@ -334,10 +349,8 @@ func healthSum(events []session.Event, from, now time.Time, days int, in live) h
 		h.dayPeak = max(h.dayPeak, active)
 	}
 	perHour := map[time.Time]int{}
-	for _, e := range events {
-		if e.K == session.KindSwitch && !e.T.Before(from) && !e.T.After(now) {
-			perHour[e.T.Truncate(time.Hour)]++
-		}
+	for _, t := range switchTimes(events, from, now) {
+		perHour[t.Truncate(time.Hour)]++
 	}
 	for _, n := range perHour {
 		h.switchPeak = max(h.switchPeak, n)
@@ -538,7 +551,7 @@ func (m *Model) renderHealth() []string {
 	}
 	rows = append(rows,
 		line(fmt.Sprintf("time with %d+ agents at once, in all", crowdAgents), orDash(sum.crowd), ""),
-		line("most changes of session in one hour", fmt.Sprint(sum.switchPeak), switchNote),
+		line("most switches in one hour", fmt.Sprint(sum.switchPeak), switchNote),
 	)
 
 	rows = append(rows, "", section("review · files changed and not opened", w))
