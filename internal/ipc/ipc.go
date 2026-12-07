@@ -150,7 +150,7 @@ func Listen() (*Server, error) {
 		return nil, fmt.Errorf("listen on %s: %w", path, err)
 	}
 
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err = os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()
 		return nil, err
 	}
@@ -258,12 +258,12 @@ func Request(path string, ev Event) (Reply, error) {
 	defer func() { _ = conn.Close() }()
 
 	_ = conn.SetDeadline(time.Now().Add(callTimeout + time.Second))
-	if err := json.NewEncoder(conn).Encode(ev); err != nil {
+	if err = json.NewEncoder(conn).Encode(ev); err != nil {
 		return Reply{}, err
 	}
 
 	var r Reply
-	if err := json.NewDecoder(io.LimitReader(conn, maxEvent)).Decode(&r); err != nil {
+	if err = json.NewDecoder(io.LimitReader(conn, maxEvent)).Decode(&r); err != nil {
 		if errors.Is(err, io.EOF) {
 			return Reply{}, errors.New("cicoria did not answer")
 		}

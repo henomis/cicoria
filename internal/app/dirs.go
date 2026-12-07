@@ -69,7 +69,7 @@ func resolveDir(base, text string) (string, error) {
 		return "", fmt.Errorf("%s does not exist", tilde(dir))
 	}
 
-	if st, err := os.Stat(resolved); err != nil || !st.IsDir() {
+	if st, statErr := os.Stat(resolved); statErr != nil || !st.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", tilde(dir))
 	}
 
@@ -111,9 +111,9 @@ func completePath(base, text string, files bool) string {
 			continue
 		}
 		// Follow symlinks: a link to a directory is as good as one.
-		if st, err := os.Stat(filepath.Join(lookIn, name)); err == nil && st.IsDir() {
+		if st, statErr := os.Stat(filepath.Join(lookIn, name)); statErr == nil && st.IsDir() {
 			matches = append(matches, name+"/")
-		} else if err == nil && files {
+		} else if statErr == nil && files {
 			matches = append(matches, name)
 		}
 	}

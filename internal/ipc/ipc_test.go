@@ -34,7 +34,7 @@ func TestForwardReachesServer(t *testing.T) {
 	t.Setenv(EnvSocket, srv.Path())
 	t.Setenv(EnvSession, "s1")
 
-	if err := Forward("stop", strings.NewReader(`{"hook_event_name":"Stop"}`)); err != nil {
+	if err = Forward("stop", strings.NewReader(`{"hook_event_name":"Stop"}`)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestCallWithoutReplyFails(t *testing.T) {
 	srv.callTimeout = 100 * time.Millisecond
 	go func() { <-srv.Events() }()
 
-	if _, err := Request(srv.Path(), Event{Session: "s1", Call: &Call{Op: OpList}}); err == nil {
+	if _, err = Request(srv.Path(), Event{Session: "s1", Call: &Call{Op: OpList}}); err == nil {
 		t.Error("Call succeeded with no reply")
 	}
 }
@@ -173,7 +173,7 @@ func TestCallExpires(t *testing.T) {
 
 	srv.callTimeout = 50 * time.Millisecond
 
-	if _, err := Request(srv.Path(), Event{Session: "s1", Call: &Call{Op: OpSend}}); err == nil {
+	if _, err = Request(srv.Path(), Event{Session: "s1", Call: &Call{Op: OpSend}}); err == nil {
 		t.Fatal("Request succeeded with no reply")
 	}
 

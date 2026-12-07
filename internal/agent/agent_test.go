@@ -167,7 +167,7 @@ func TestClaudeUsage(t *testing.T) {
 	}
 
 	for _, p := range []string{`{}`, `garbage`} {
-		if _, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(p)}); ok {
+		if _, mapped := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(p)}); mapped {
 			t.Errorf("MapEvent(%s) reported usage", p)
 		}
 	}

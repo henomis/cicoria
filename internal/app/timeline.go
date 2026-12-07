@@ -800,8 +800,8 @@ func (m *Model) timelineHeader(t ui.Timeline, lanes []lane, now time.Time) strin
 				to = now
 			}
 
-			if from := maxTime(p.From, t.From); to.After(from) {
-				waited += to.Sub(from)
+			if start := maxTime(p.From, t.From); to.After(start) {
+				waited += to.Sub(start)
 			}
 		}
 	}

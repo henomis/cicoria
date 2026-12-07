@@ -141,7 +141,7 @@ func run(args []string) error {
 		return err
 	}
 
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+	if st, statErr := os.Stat(dir); statErr != nil || !st.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
 
@@ -160,9 +160,9 @@ func run(args []string) error {
 	defer fmt.Print(popTitle)
 
 	for agreed := false; dir != ""; agreed = true {
-		m, err := app.New(cfg, dir, dark, agreed)
-		if err != nil {
-			return err
+		m, newErr := app.New(cfg, dir, dark, agreed)
+		if newErr != nil {
+			return newErr
 		}
 
 		_, err = tea.NewProgram(m).Run()

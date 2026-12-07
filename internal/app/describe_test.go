@@ -56,12 +56,12 @@ func TestRenderAbout(t *testing.T) {
 		t.Errorf("got:\n%s", got)
 	}
 
-	if got := text(&session.Session{Name: "a"}, rect{w: 32, h: 5}); !strings.Contains(got, "no description · e adds one") {
-		t.Errorf("got:\n%s", got)
+	if short := text(&session.Session{Name: "a"}, rect{w: 32, h: 5}); !strings.Contains(short, "no description · e adds one") {
+		t.Errorf("got:\n%s", short)
 	}
 	// What it says fits the narrower panels.
-	if got := text(&session.Session{Name: "a"}, rect{w: 26, h: 5}); !strings.Contains(got, "no description") || !strings.Contains(got, "adds one") {
-		t.Errorf("got:\n%s", got)
+	if shorter := text(&session.Session{Name: "a"}, rect{w: 26, h: 5}); !strings.Contains(shorter, "no description") || !strings.Contains(shorter, "adds one") {
+		t.Errorf("got:\n%s", shorter)
 	}
 }
 

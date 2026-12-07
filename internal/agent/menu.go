@@ -89,8 +89,8 @@ func menuEndingAt(lines []string, end int) (Menu, bool) {
 	want, i := n, end
 	// A label that wraps puts a line between two choices: one is let by.
 	for skipped := 0; want >= 1 && i >= 0; i-- {
-		match := menuLine.FindStringSubmatch(lines[i])
-		if match == nil {
+		row := menuLine.FindStringSubmatch(lines[i])
+		if row == nil {
 			if skipped++; skipped > 1 {
 				return Menu{}, false
 			}
@@ -98,14 +98,14 @@ func menuEndingAt(lines []string, end int) (Menu, bool) {
 			continue
 		}
 
-		if k, _ := strconv.Atoi(match[2]); k != want {
+		if k, _ := strconv.Atoi(row[2]); k != want {
 			return Menu{}, false
 		}
 
 		skipped = 0
 
-		m.Choices[want-1] = strings.TrimSpace(menuShortcut.ReplaceAllString(match[3], ""))
-		if match[1] != "" {
+		m.Choices[want-1] = strings.TrimSpace(menuShortcut.ReplaceAllString(row[3], ""))
+		if row[1] != "" {
 			m.Selected = want - 1
 		}
 
