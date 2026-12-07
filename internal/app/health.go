@@ -34,8 +34,8 @@ import (
 // shortcut: starting guesses, sourced only where the README says so; tune
 // them from real ledgers.
 const (
-	// breakMin is the shortest pause in what the user does that is a break.
-	breakMin = 15 * time.Minute
+	// shortestBreak is the shortest pause in what the user does that is a break.
+	shortestBreak = 15 * time.Minute
 	// stretchRaised and stretchHigh are how long without a break raise the
 	// load.
 	stretchRaised = 90 * time.Minute
@@ -59,7 +59,7 @@ const (
 	unreadRaised = 10
 	unreadHigh   = 20
 	// activeRaised and activeHigh are how long of acting in the last day
-	// raise the load, pauses of breakMin or more left out.
+	// raise the load, pauses of shortestBreak or more left out.
 	activeRaised = 4 * time.Hour
 	activeHigh   = 6 * time.Hour
 	// meterTicks is how many ticks pass between looks at the load, and
@@ -322,12 +322,12 @@ func humanActs(events []session.Event, from, now time.Time) []time.Time {
 }
 
 // stretches returns the longest time the user acted without a break of
-// breakMin, the time of all those stretches together, the one still going
+// shortestBreak, the time of all those stretches together, the one still going
 // at now (0 when they are on a break), and how many breaks they took
 // between their acts.
 // shortcut: only the acts the history records count, and the keys of the
 // stretch on now: acting with keys alone in a past stretch, for over
-// breakMin between two acts, looks like a break.
+// shortestBreak between two acts, looks like a break.
 func stretches(acts []time.Time, now time.Time) (longest, total, last time.Duration, breaks int) {
 	if len(acts) == 0 {
 		return 0, 0, 0, 0
@@ -335,7 +335,7 @@ func stretches(acts []time.Time, now time.Time) (longest, total, last time.Durat
 
 	start := acts[0]
 	for i := 1; i < len(acts); i++ {
-		if acts[i].Sub(acts[i-1]) >= breakMin {
+		if acts[i].Sub(acts[i-1]) >= shortestBreak {
 			longest = max(longest, acts[i-1].Sub(start))
 			total += acts[i-1].Sub(start)
 			breaks++
@@ -344,7 +344,7 @@ func stretches(acts []time.Time, now time.Time) (longest, total, last time.Durat
 	}
 
 	end := now
-	if a := acts[len(acts)-1]; now.Sub(a) >= breakMin {
+	if a := acts[len(acts)-1]; now.Sub(a) >= shortestBreak {
 		end = a
 	} else {
 		last = now.Sub(start)
@@ -361,7 +361,7 @@ type healthSummary struct {
 	crowd time.Duration
 	// switchPeak is the most switches in one hour.
 	switchPeak int
-	// active is how long the user acted, pauses of breakMin or more left
+	// active is how long the user acted, pauses of shortestBreak or more left
 	// out, and dayPeak the most of it in one day.
 	active, dayPeak time.Duration
 }
@@ -426,7 +426,7 @@ func (m *Model) workingNow() int {
 // liveHealth is what the rules know of the workspace now.
 func (m *Model) liveHealth(now time.Time) live {
 	in := live{working: m.workingNow()}
-	if !m.lastKey.IsZero() && now.Sub(m.lastKey) < breakMin {
+	if !m.lastKey.IsZero() && now.Sub(m.lastKey) < shortestBreak {
 		in.active = now.Sub(m.activeFrom)
 	}
 

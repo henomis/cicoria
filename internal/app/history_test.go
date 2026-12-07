@@ -152,7 +152,7 @@ func timelineModel(t *testing.T, width, height int) *Model {
 	m.width, m.height = width, height
 	now := time.Now()
 
-	at := func(min int) time.Time { return now.Add(time.Duration(min-60) * time.Minute) }
+	at := func(minute int) time.Time { return now.Add(time.Duration(minute-60) * time.Minute) }
 	for _, e := range []session.Event{
 		{T: at(0), K: session.KindRunStart},
 		{T: at(1), S: s.ID, K: session.KindStatus, V: "working"},
@@ -304,7 +304,7 @@ func linesOf(t *testing.T, m *Model, events func(at func(int) time.Time) []sessi
 
 	now := time.Now()
 
-	at := func(min int) time.Time { return now.Add(time.Duration(min-60) * time.Minute) }
+	at := func(minute int) time.Time { return now.Add(time.Duration(minute-60) * time.Minute) }
 	for _, e := range events(at) {
 		m.history.Record(e)
 	}
@@ -545,7 +545,7 @@ func TestRunThatDidNotEnd(t *testing.T) {
 	m, s := historyModel(t)
 	now := time.Now()
 
-	at := func(min int) time.Time { return now.Add(time.Duration(min-60) * time.Minute) }
+	at := func(minute int) time.Time { return now.Add(time.Duration(minute-60) * time.Minute) }
 	for _, e := range []session.Event{
 		{T: at(0), K: session.KindRunStart},
 		{T: at(1), S: s.ID, K: session.KindStatus, V: "working"},
