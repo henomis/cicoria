@@ -537,6 +537,47 @@ func mark(letter string) string {
 	return letter
 }
 
+// fileRow draws a row of the files panel: its mark, from the changes, or
+// a dot for a folder with changes in it, and its name in the colour of what
+// it is.
+func fileRow(row ui.Row, inner int, mk string, dirty, touched map[string]bool) string {
+	name := row.Name
+
+	switch {
+	case row.Dir && row.Open:
+		name = "▾ " + name + "/"
+	case row.Dir:
+		name = "▸ " + name + "/"
+	default:
+		name = "  " + name
+	}
+
+	switch {
+	case row.Ignored:
+		name = ui.Dim.Render(name)
+	case row.Dir:
+		name = ui.Info.Render(name)
+	}
+
+	tail := ""
+	if row.Dir && dirty[row.Path] {
+		tail = ui.Dim.Render("•")
+	} else if mk != "" {
+		tail = mark(mk)
+	}
+
+	if touched[row.Path] {
+		name = ui.Accent.Render(name)
+	}
+
+	text := strings.Repeat(" ", row.Depth) + name
+	if tail != "" {
+		text = ui.Fit(text, inner-2) + " " + tail
+	}
+
+	return text
+}
+
 func (m *Model) renderFiles(r rect) []string {
 	focused := m.focus == focusFiles
 	inner, height := r.w-2, r.h-2
@@ -577,41 +618,7 @@ func (m *Model) renderFiles(r rect) []string {
 	var lines []string
 
 	for i := tree.Top; i < min(tree.Top+height, len(rows)); i++ {
-		row := rows[i]
-		name := row.Name
-		tail := ""
-
-		switch {
-		case row.Dir && row.Open:
-			name = "▾ " + name + "/"
-		case row.Dir:
-			name = "▸ " + name + "/"
-		default:
-			name = "  " + name
-		}
-
-		switch {
-		case row.Ignored:
-			name = ui.Dim.Render(name)
-		case row.Dir:
-			name = ui.Info.Render(name)
-		}
-
-		if row.Dir && dirty[row.Path] {
-			tail = ui.Dim.Render("•")
-		} else if mk, ok := marks[row.Path]; ok {
-			tail = mark(mk)
-		}
-
-		if touched[row.Path] {
-			name = ui.Accent.Render(name)
-		}
-
-		text := strings.Repeat(" ", row.Depth) + name
-		if tail != "" {
-			text = ui.Fit(text, inner-2) + " " + tail
-		}
-
+		text := fileRow(rows[i], inner, marks[rows[i].Path], dirty, touched)
 		lines = append(lines, ui.Selected(text, inner, i == tree.Cursor, focused))
 	}
 
