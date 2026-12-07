@@ -17,11 +17,35 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/ui"
 )
+
+// Each service gets a usage box at the bottom of the left column, as many
+// as leave the files room.
+func TestUsageBoxes(t *testing.T) {
+	m := &Model{width: 120, height: 30, limits: map[string]*agent.Limits{
+		"Claude":  {Service: "Claude"},
+		"ChatGPT": {Service: "ChatGPT", Plan: "Plus"},
+	}}
+	l := m.layout()
+	if len(l.usage) != 2 || l.usage[1].y != l.body.h-usageH || l.usage[0].y != l.body.h-2*usageH {
+		t.Fatalf("usage = %v, body %v", l.usage, l.body)
+	}
+	if got := ansi.Strip(m.renderUsage(l.usage[0], m.limits["ChatGPT"], time.Now())[0]); !strings.Contains(got, "Usage · ChatGPT Plus") {
+		t.Errorf("title = %q", got)
+	}
+	// 13 rows of body leave the files 10 after the sessions: room for one
+	// box, as the files keep at least 3.
+	m.height = 14
+	if l := m.layout(); len(l.usage) != 1 || l.usage[0].y != l.body.h-usageH || l.files.h < 3 {
+		t.Errorf("on a short window usage = %v", l.usage)
+	}
+}
 
 // When the file list stopped at the cap, the panel says so below the last
 // row, without hiding the row under the cursor.
