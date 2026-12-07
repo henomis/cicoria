@@ -46,6 +46,12 @@ type Change struct {
 }
 
 // Untracked reports whether the file is new and not yet added.
+// head is the commit checked out; cmdDiff the git command that compares.
+const (
+	head    = "HEAD"
+	cmdDiff = "diff"
+)
+
 func (c Change) Untracked() bool { return c.Code == "??" }
 
 // Mark is the single letter shown for the change.
@@ -98,14 +104,14 @@ func Root(dir string) (string, bool) {
 }
 
 func hasHead(dir string) bool {
-	_, err := run(dir, "rev-parse", "--verify", "--quiet", "HEAD")
+	_, err := run(dir, "rev-parse", "--verify", "--quiet", head)
 	return err == nil
 }
 
 // Head returns the commit the work tree containing dir is on, and whether
 // there is one.
 func Head(dir string) (string, bool) {
-	out, err := run(dir, "rev-parse", "--verify", "--quiet", "HEAD")
+	out, err := run(dir, "rev-parse", "--verify", "--quiet", head)
 	if err != nil {
 		return "", false
 	}
@@ -116,9 +122,9 @@ func Head(dir string) (string, bool) {
 // Branch returns the branch the work tree containing dir is on, or the short
 // name of its commit when it is on none. It is empty outside a repository.
 func Branch(dir string) string {
-	out, err := run(dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	out, err := run(dir, "symbolic-ref", "--quiet", "--short", head)
 	if err != nil {
-		out, err = run(dir, "rev-parse", "--verify", "--quiet", "--short", "HEAD")
+		out, err = run(dir, "rev-parse", "--verify", "--quiet", "--short", head)
 	}
 
 	if err != nil {
@@ -214,7 +220,7 @@ func CommitStatus(dir, hash string) ([]Change, error) {
 
 	against := []string{parent(dir, hash), hash, "--no-renames"}
 
-	out, err := run(dir, append([]string{"diff", "--name-status", "-z"}, against...)...)
+	out, err := run(dir, append([]string{cmdDiff, "--name-status", "-z"}, against...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +234,7 @@ func CommitStatus(dir, hash string) ([]Change, error) {
 // CommitDiff returns the unified diff of a commit, or of the files of it
 // that are named.
 func CommitDiff(dir, hash string, paths ...string) (string, error) {
-	out, err := run(dir, append([]string{"diff", parent(dir, hash), hash, "--"}, paths...)...)
+	out, err := run(dir, append([]string{cmdDiff, parent(dir, hash), hash, "--"}, paths...)...)
 	return string(out), err
 }
 
@@ -252,12 +258,12 @@ func Status(dir, base string) ([]Change, error) {
 	// that every path stands for itself.
 	against := []string{base, "--no-renames"}
 	if base == "" {
-		against = []string{"HEAD"}
+		against = []string{head}
 		if !hasHead(dir) {
 			against = []string{"--cached"}
 		}
 	} else {
-		diffOut, diffErr := run(dir, append([]string{"diff", "--name-status", "-z"}, against...)...)
+		diffOut, diffErr := run(dir, append([]string{cmdDiff, "--name-status", "-z"}, against...)...)
 		if diffErr != nil {
 			return nil, diffErr
 		}
@@ -276,7 +282,7 @@ func Status(dir, base string) ([]Change, error) {
 func count(dir, root string, changes []Change, against []string) {
 	// Line counts are a nicety: without them the list is still right.
 	stats := map[string][2]int{}
-	if out, err := run(dir, append([]string{"diff", "--numstat", "-z"}, against...)...); err == nil {
+	if out, err := run(dir, append([]string{cmdDiff, "--numstat", "-z"}, against...)...); err == nil {
 		stats = parseNumstat(out)
 	}
 
@@ -387,7 +393,7 @@ func Diff(dir string, c Change, base string) (string, error) {
 	if c.Untracked() {
 		// Comparing against nothing shows the whole file as added. git exits
 		// with 1 when the two sides differ, which here is always.
-		out, err := run(dir, "diff", "--no-index", "--", os.DevNull, c.Path)
+		out, err := run(dir, cmdDiff, "--no-index", "--", os.DevNull, c.Path)
 		if len(out) > 0 {
 			return string(out), nil
 		}
@@ -396,13 +402,13 @@ func Diff(dir string, c Change, base string) (string, error) {
 	}
 
 	if base == "" {
-		base = "HEAD"
+		base = head
 		if !hasHead(dir) {
 			base = "--cached"
 		}
 	}
 
-	out, err := run(dir, "diff", base, "--", c.Path)
+	out, err := run(dir, cmdDiff, base, "--", c.Path)
 
 	return string(out), err
 }
@@ -679,7 +685,7 @@ func Undeletable(dir string) string {
 // one counts too. One a branch was on, as the reflog of the branch tells,
 // was left on purpose, by an amend or a rebase, and does not count.
 func OnBranch(dir string) bool {
-	out, err := run(dir, "log", "--walk-reflogs", "--format=%H", "HEAD")
+	out, err := run(dir, "log", "--walk-reflogs", "--format=%H", head)
 	if err != nil {
 		return false
 	}
@@ -687,7 +693,7 @@ func OnBranch(dir string) bool {
 	left, _ := run(dir, "log", "--walk-reflogs", "--format=%H", "--branches")
 	was := strings.Fields(string(left))
 
-	commits := []string{"HEAD"}
+	commits := []string{head}
 	for _, c := range strings.Fields(string(out)) {
 		if !slices.Contains(commits, c) && !slices.Contains(was, c) {
 			commits = append(commits, c)

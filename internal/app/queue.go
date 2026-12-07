@@ -303,9 +303,9 @@ func (m *Model) queueKey(key string) tea.Cmd {
 	i := m.queueCursor
 
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.queueCursor = min(i+1, len(s.Queue)-1)
-	case "k", "up":
+	case "k", keyUp:
 		m.queueCursor = max(i-1, 0)
 	case "J":
 		m.queueCursor = s.MoveQueued(i, 1)
@@ -327,7 +327,7 @@ func (m *Model) queueKey(key string) tea.Cmd {
 		m.save()
 
 		return m.trySend(s)
-	case "enter":
+	case keyEnter:
 		return m.sendNext(s)
 	case "m":
 		return m.askQueue()

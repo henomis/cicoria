@@ -106,11 +106,11 @@ func (m *Model) stopWeb() {
 
 func (m *Model) webKey(key string) tea.Cmd {
 	switch key {
-	case "j", "down":
+	case "j", keyDown:
 		m.webCursor = min(m.webCursor+1, len(m.sessions)-1)
-	case "k", "up":
+	case "k", keyUp:
 		m.webCursor = max(m.webCursor-1, 0)
-	case "space", " ", "enter":
+	case keySpace, " ", keyEnter:
 		if m.webCursor >= 0 && m.webCursor < len(m.sessions) {
 			s := m.sessions[m.webCursor]
 			s.Web = !s.Web
@@ -129,7 +129,7 @@ func (m *Model) webKey(key string) tea.Cmd {
 		m.stopWeb()
 		m.mode = modeWorkspace
 		m.say("stopped the web cockpit")
-	case "esc", "q":
+	case keyEsc, "q":
 		m.mode = modeWorkspace
 	}
 
@@ -141,6 +141,8 @@ func (m *Model) webKey(key string) tea.Cmd {
 // publish hands the web cockpit what it shows: the shared sessions, with
 // the screen of those a page looks at.
 // lanes names the columns of the board for the page.
+//
+//nolint:goconst // the names the page knows
 var lanes = [session.Lanes]string{
 	session.LaneNeedsYou: "needs", session.LaneWorking: "working",
 	session.LaneReview: "review", session.LaneSettled: "settled",

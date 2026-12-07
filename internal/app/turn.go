@@ -197,7 +197,7 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 		st := evs[start]
 		why := m.turnPurpose(evs[:start], st)
 		// A prompt typed in the pane is recorded just before its turn.
-		for j := start - 1; j >= 0 && st.V == "typed" && st.T.Sub(evs[j].T) <= fromQueueWithin; j-- {
+		for j := start - 1; j >= 0 && st.V == turnTyped && st.T.Sub(evs[j].T) <= fromQueueWithin; j-- {
 			if evs[j].K == session.KindPromptTyped && evs[j].X != "" {
 				why = "your prompt" + quoted(evs[j])
 				break
@@ -227,7 +227,7 @@ const turnSoon = 2 * time.Minute
 // turnPurpose says what a turn that started was for, from the events before
 // it.
 func (m *Model) turnPurpose(before []session.Event, start session.Event) string {
-	if start.V == "typed" {
+	if start.V == turnTyped {
 		return "a prompt you typed in the agent's pane"
 	}
 
@@ -254,17 +254,17 @@ func (m *Model) turnKey(key string) tea.Cmd {
 	items := len(tv.files) + len(tv.commits)
 
 	switch key {
-	case "esc", "q":
+	case keyEsc, "q":
 		m.timeline.turn = nil
-	case "j", "down":
+	case "j", keyDown:
 		tv.cursor = min(tv.cursor+1, max(items-1, 0))
-	case "k", "up":
+	case "k", keyUp:
 		tv.cursor = max(tv.cursor-1, 0)
-	case "g", "home":
+	case "g", keyHome:
 		tv.cursor = 0
-	case "G", "end":
+	case "G", keyEnd:
 		tv.cursor = max(items-1, 0)
-	case "enter", "d", "v":
+	case keyEnter, "d", "v":
 		s, i := m.byID(tv.id)
 		switch {
 		case s == nil:
