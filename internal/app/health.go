@@ -640,5 +640,5 @@ func (m *Model) renderMeter(r rect) []string {
 		text += ui.Dim.Render(" · " + t.short)
 	}
 	barW := max(r.w-4-ansi.StringWidth(text), 1)
-	return ui.Box("Load meter", []string{meterBar(m.meter, barW) + " " + text}, r.w, r.h, false)
+	return ui.Box("Load", []string{meterBar(m.meter, barW) + " " + text}, r.w, r.h, false)
 }
