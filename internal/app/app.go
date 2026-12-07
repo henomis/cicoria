@@ -852,27 +852,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
-		if m.started {
-			m.resize()
-			return nil
-		}
-
-		m.started = true
-		if m.twice {
-			// Two of them would run the same agents on the same conversations.
-			m.confirm = &confirm{
-				question: tilde(m.dir) + " is open in another cicoria, and its agents would run twice. open it here too?",
-				yes:      m.startAll,
-				// What happens then is the other cicoria's to record.
-				no:     func() tea.Cmd { m.declined, m.history = true, nil; return tea.Quit },
-				always: true,
-			}
-
-			return nil
-		}
-
-		return m.startAll()
+		return m.sized(msg)
 
 	case frameMsg:
 		if m.anim != nil && time.Since(m.anim.start) < animFor {
@@ -891,52 +871,40 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.BlurMsg:
 		m.blurred = true
 
-	case outputMsg:
-		s, i := m.byID(msg.id)
-		if s == nil || s.Term != msg.term {
+	case hookMsg:
+		cmd := m.handleHook(ipc.Event(msg))
+		m.publish()
+
+		return tea.Batch(cmd, waitHook(m.ipc))
+
+	case webMsg:
+		// A server that was stopped since is not listened to again.
+		if msg.srv != m.web {
 			return nil
 		}
 
-		s.NoteOutput(m.watching(i), time.Now())
+		return tea.Batch(m.handleWeb(msg.Action), waitWeb(m.web))
 
-		return waitOutput(msg.id, msg.term)
+	case tickMsg:
+		return tea.Batch(m.handleTick(time.Time(msg)), tick())
 
-	case exitMsg:
-		s, i := m.byID(msg.id)
-		if s == nil || s.Term != msg.term {
-			return nil
-		}
+	case tea.KeyPressMsg:
+		return m.handleKey(msg)
 
-		if m.closesOnExit(s) {
-			m.say(s.Name + " exited")
-			return m.closeSession(i)
-		}
+	case tea.PasteMsg:
+		return m.pasted(msg)
 
-		s.Exit(m.watching(i))
-		// Over the full-screen view the status of the session is not on
-		// screen; in the workspace it is, and a restart said there is over.
-		if m.mode != modeWorkspace {
-			m.say(s.Name + " exited")
-		} else if m.message == "restarting "+s.Name {
-			m.message = ""
-		}
-		// An agent that could not continue its conversation, as when the
-		// agent deleted it, starts a new one the next time.
-		if s.Conversation != "" && time.Since(s.Started) < startupGrace {
-			s.Conversation = ""
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
+	}
 
-			m.save()
-			m.say(s.Name + " could not continue its conversation: restart it to start a new one")
-		}
+	return m.done(msg)
+}
 
-	case stoppedMsg:
-		m.stopping = slices.DeleteFunc(
-			m.stopping,
-			func(s *session.Session) bool { return s == msg.s || slices.Contains(msg.setups, s) },
-		)
-
-		return m.askRemoveWorktree(msg.s.Worktree)
-
+// done takes what work done in the background, or by an agent's terminal,
+// came to.
+func (m *Model) done(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
 	case worktreesMsg:
 		m.showWorktrees(msg)
 
@@ -972,52 +940,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case describedMsg:
 		m.described(msg)
 
-	case readyMsg:
-		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term {
-			return m.trySend(s)
-		}
-
-	case submitMsg:
-		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term && s.Status != agent.Exited {
-			s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
-		}
-
-	case hookMsg:
-		cmd := m.handleHook(ipc.Event(msg))
-		m.publish()
-
-		return tea.Batch(cmd, waitHook(m.ipc))
-
-	case webMsg:
-		// A server that was stopped since is not listened to again.
-		if msg.srv != m.web {
-			return nil
-		}
-
-		return tea.Batch(m.handleWeb(msg.Action), waitWeb(m.web))
-
-	case tickMsg:
-		return tea.Batch(m.handleTick(time.Time(msg)), tick())
-
 	case refreshMsg:
-		m.refreshing = false
-		// A look at a project that is no longer on screen is of no use, and
-		// the one that is on screen has not been looked at yet.
-		if msg.dir != m.project() || msg.base != m.reviewBase() || msg.since != m.sessionBase() ||
-			msg.commit != m.commit || m.stale {
-			m.stale = false
-			return m.refresh()
-		}
-
-		if s := m.current(); msg.lost && s != nil {
-			// A history that was rewritten took the starting point with it.
-			s.Base = ""
-
-			m.save()
-			m.say("the commit " + s.Name + " started from is gone: showing what is not committed")
-		}
-
-		m.applyRefresh(msg)
+		return m.refreshed(msg)
 
 	case openedMsg:
 		m.say(msg.err.Error())
@@ -1028,6 +952,57 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		} else {
 			m.history.Record(session.Event{K: session.KindWorktreeGone, V: msg.path, Src: session.FromTUI})
 			m.say("removed the worktree " + tilde(msg.path))
+		}
+
+	case editorMsg:
+		if msg.err != nil {
+			m.say("editor: " + msg.err.Error())
+		}
+
+		if m.mode == modeView {
+			m.reloadView()
+		}
+
+		return m.refresh()
+
+	}
+
+	return m.terminalDone(msg)
+}
+
+// terminalDone takes what came of the terminal of an agent, or of a command
+// cicoria runs.
+func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case outputMsg:
+		s, i := m.byID(msg.id)
+		if s == nil || s.Term != msg.term {
+			return nil
+		}
+
+		s.NoteOutput(m.watching(i), time.Now())
+
+		return waitOutput(msg.id, msg.term)
+
+	case exitMsg:
+		return m.exited(msg)
+
+	case stoppedMsg:
+		m.stopping = slices.DeleteFunc(
+			m.stopping,
+			func(s *session.Session) bool { return s == msg.s || slices.Contains(msg.setups, s) },
+		)
+
+		return m.askRemoveWorktree(msg.s.Worktree)
+
+	case readyMsg:
+		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term {
+			return m.trySend(s)
+		}
+
+	case submitMsg:
+		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term && s.Status != agent.Exited {
+			s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
 		}
 
 	case runDoneMsg:
@@ -1041,36 +1016,105 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 		return nil
 
-	case editorMsg:
-		if msg.err != nil {
-			m.say("editor: " + msg.err.Error())
+	}
+
+	return nil
+}
+
+// sized takes the size of the terminal. The first one starts the agents.
+func (m *Model) sized(msg tea.WindowSizeMsg) tea.Cmd {
+	m.width, m.height = msg.Width, msg.Height
+	if m.started {
+		m.resize()
+		return nil
+	}
+
+	m.started = true
+	if m.twice {
+		// Two of them would run the same agents on the same conversations.
+		m.confirm = &confirm{
+			question: tilde(m.dir) + " is open in another cicoria, and its agents would run twice. open it here too?",
+			yes:      m.startAll,
+			// What happens then is the other cicoria's to record.
+			no:     func() tea.Cmd { m.declined, m.history = true, nil; return tea.Quit },
+			always: true,
 		}
 
-		if m.mode == modeView {
-			m.reloadView()
-		}
+		return nil
+	}
 
+	return m.startAll()
+}
+
+// exited handles the end of the agent of a session.
+func (m *Model) exited(msg exitMsg) tea.Cmd {
+	s, i := m.byID(msg.id)
+	if s == nil || s.Term != msg.term {
+		return nil
+	}
+
+	if m.closesOnExit(s) {
+		m.say(s.Name + " exited")
+		return m.closeSession(i)
+	}
+
+	s.Exit(m.watching(i))
+	// Over the full-screen view the status of the session is not on
+	// screen; in the workspace it is, and a restart said there is over.
+	if m.mode != modeWorkspace {
+		m.say(s.Name + " exited")
+	} else if m.message == "restarting "+s.Name {
+		m.message = ""
+	}
+	// An agent that could not continue its conversation, as when the
+	// agent deleted it, starts a new one the next time.
+	if s.Conversation != "" && time.Since(s.Started) < startupGrace {
+		s.Conversation = ""
+
+		m.save()
+		m.say(s.Name + " could not continue its conversation: restart it to start a new one")
+	}
+
+	return nil
+}
+
+// refreshed takes a look at the project, unless it is of no use.
+func (m *Model) refreshed(msg refreshMsg) tea.Cmd {
+	m.refreshing = false
+	// A look at a project that is no longer on screen is of no use, and
+	// the one that is on screen has not been looked at yet.
+	if msg.dir != m.project() || msg.base != m.reviewBase() || msg.since != m.sessionBase() ||
+		msg.commit != m.commit || m.stale {
+		m.stale = false
 		return m.refresh()
+	}
 
-	case tea.KeyPressMsg:
-		return m.handleKey(msg)
+	if s := m.current(); msg.lost && s != nil {
+		// A history that was rewritten took the starting point with it.
+		s.Base = ""
 
-	case tea.PasteMsg:
-		// A prompt of cicoria's own takes the paste before the agent.
-		if m.prompt != nil {
-			m.prompt.input.Insert(msg.Content)
-			return nil
-		}
-		// Nothing reaches an agent during a hold, past a question, or behind
-		// a screen frozen for a quote.
-		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
-			m.typing() && m.hold == nil && m.quoting() == nil {
-			s.NoteInput(time.Now())
-			s.Term.Paste(msg.Content)
-		}
+		m.save()
+		m.say("the commit " + s.Name + " started from is gone: showing what is not committed")
+	}
 
-	case tea.MouseMsg:
-		return m.handleMouse(msg)
+	m.applyRefresh(msg)
+
+	return nil
+}
+
+// pasted passes a paste to the prompt, or to the agent on screen.
+func (m *Model) pasted(msg tea.PasteMsg) tea.Cmd {
+	// A prompt of cicoria's own takes the paste before the agent.
+	if m.prompt != nil {
+		m.prompt.input.Insert(msg.Content)
+		return nil
+	}
+	// Nothing reaches an agent during a hold, past a question, or behind
+	// a screen frozen for a quote.
+	if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
+		m.typing() && m.hold == nil && m.quoting() == nil {
+		s.NoteInput(time.Now())
+		s.Term.Paste(msg.Content)
 	}
 
 	return nil
