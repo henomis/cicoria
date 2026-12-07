@@ -54,17 +54,17 @@ func TestRenderUsage(t *testing.T) {
 		}
 	}
 	rows := renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
-	if got := ansi.Strip(rows[2]); got != "│5h    █████··········· 31% · 12:00    │" {
+	if got := ansi.Strip(rows[2]); got != "│5h    █████··········· 31% · 2h0m     │" {
 		t.Errorf("5h row = %q", got)
 	}
-	if got := ansi.Strip(rows[3]); got != "│week  ███████████████· 95% · Thu 10:00│" {
+	if got := ansi.Strip(rows[3]); got != "│week  ███████████████· 95% · 3d0h     │" {
 		t.Errorf("week row = %q", got)
 	}
 
 	// The longest label still leaves its text whole.
 	u.Limits = append(u.Limits, agent.Limit{Label: "spend", Percent: 42, Resets: now.Add(72 * time.Hour)})
 	rows = renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
-	if got := ansi.Strip(rows[4]); got != "│spend ███████········· 42% · Thu 10:00│" {
+	if got := ansi.Strip(rows[4]); got != "│spend ███████········· 42% · 3d0h     │" {
 		t.Errorf("spend row = %q", got)
 	}
 }
@@ -101,5 +101,24 @@ func TestUsagePercentPadding(t *testing.T) {
 	rows := renderUsage(u, rect{0, 0, 30, usageH(u)}, time.Now())
 	if got := ansi.Strip(rows[1]); !strings.Contains(got, "  5% · 50/1k") {
 		t.Errorf("ctx row = %q", got)
+	}
+}
+
+// TestResets says how long until a limit resets, in minutes, hours or days.
+func TestResets(t *testing.T) {
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
+	for d, want := range map[time.Duration]string{
+		42 * time.Minute:             "42m",
+		2*time.Hour + 5*time.Minute:  "2h5m",
+		4*24*time.Hour + 7*time.Hour: "4d7h",
+		-time.Minute:                 "0m",
+	} {
+		if got := resets(now.Add(d), now); got != want {
+			t.Errorf("resets(%v) = %q, want %q", d, got, want)
+		}
+	}
+
+	if resets(time.Time{}, now) != "" {
+		t.Error("a zero time has a countdown")
 	}
 }

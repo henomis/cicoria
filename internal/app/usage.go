@@ -110,14 +110,20 @@ func tokens(n int) string {
 	return fmt.Sprint(n)
 }
 
-// resets says when a limit resets: the time today, else the day and time.
+// resets says how long until a limit resets: 42m, 2h5m, 4d7h.
 func resets(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	t, now = t.Local(), now.Local()
-	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
-		return t.Format("15:04")
+	d := max(t.Sub(now), 0).Round(time.Minute)
+	h, mins := int(d.Hours()), int(d.Minutes())%60
+
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", mins)
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh%dm", h, mins)
 	}
-	return t.Format("Mon 15:04")
+
+	return fmt.Sprintf("%dd%dh", h/24, h%24)
 }
