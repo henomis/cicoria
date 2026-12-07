@@ -30,6 +30,8 @@ var csiKeys = map[rune]byte{
 
 // tildeKeys are the keys xterm sends as CSI <number>;<modifier> ~ once a
 // modifier is held, such as ctrl+delete for CSI 3;5 ~.
+//
+//nolint:mnd // the numbers xterm sends
 var tildeKeys = map[rune]int{
 	uv.KeyInsert: 2, uv.KeyDelete: 3, uv.KeyPgUp: 5, uv.KeyPgDown: 6,
 	uv.KeyF5: 15, uv.KeyF6: 17, uv.KeyF7: 18, uv.KeyF8: 19,
@@ -48,6 +50,7 @@ func encodeKey(k uv.Key) (string, bool) {
 		// for ctrl and 8 for meta.
 		param := 1
 
+		//nolint:mnd // the bits xterm gives each modifier
 		for bit, v := range map[uv.KeyMod]int{uv.ModShift: 1, uv.ModAlt: 2, uv.ModCtrl: 4, uv.ModMeta: 8} {
 			if mod&bit != 0 {
 				param += v

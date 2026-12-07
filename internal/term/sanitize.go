@@ -37,19 +37,28 @@ const (
 	filterStringEscape
 )
 
+// Control bytes that start or end a control string.
+const (
+	esc = 0x1b // starts an escape sequence
+	can = 0x18 // cancels a string
+	sub = 0x1a // cancels a string too
+	bel = 0x07 // ends an OSC string
+	st  = 0x9c // the 8-bit string terminator
+)
+
 // filter rewrites p in place. A control string may span several calls.
 func (f *stringFilter) filter(p []byte) {
 	for i, b := range p {
 		switch f.state {
 		case filterGround:
-			if b == 0x1b {
+			if b == esc {
 				f.state = filterEscape
 			}
 		case filterEscape, filterStringEscape:
 			switch b {
 			case ']', 'P', '_', '^', 'X':
 				f.state, f.osc = filterString, b == ']'
-			case 0x1b:
+			case esc:
 				f.state = filterEscape
 			default:
 				// Among the rest is the \ of ST, which ends a string.
@@ -57,11 +66,11 @@ func (f *stringFilter) filter(p []byte) {
 			}
 		case filterString:
 			switch {
-			case b == 0x1b:
+			case b == esc:
 				f.state = filterStringEscape
-			case b == 0x18, b == 0x1a, b == 0x07 && f.osc:
+			case b == can, b == sub, b == bel && f.osc:
 				f.state = filterGround
-			case b == 0x9c:
+			case b == st:
 				p[i] = '?'
 			}
 		}
