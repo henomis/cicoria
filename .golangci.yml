@@ -49,6 +49,17 @@ linters:
       min-len: 2
       min-occurrences: 2
 
+    gosec:
+      excludes:
+        # cicoria runs the agents and commands the user names, and opens
+        # the files the user picks, and its socket is where the environment
+        # says: that is what it is for.
+        - G204
+        - G304
+        - G702
+        - G703
+        - G704
+
     exhaustive:
       # A default case handles the values a switch leaves out.
       default-signifies-exhaustive: true

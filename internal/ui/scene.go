@@ -96,7 +96,7 @@ func (c *canvas) rows() []string {
 // scatter gives a number that looks random but is always the same for the
 // same place.
 func scatter(x, y int) int {
-	n := uint32(x)*73856093 ^ uint32(y)*19349663
+	n := uint32(x)*73856093 ^ uint32(y)*19349663 //nolint:gosec // wrapping is the point of a hash
 	n ^= n >> 13
 	n *= 0x5bd1e995
 
