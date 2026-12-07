@@ -664,7 +664,8 @@ func statsHours(sum summary, w int) []string {
 
 // statsDays draws the turns by day of the week.
 func statsDays(sum summary, w int) []string {
-	out := []string{section("turns by day", w)}
+	days := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+	out := append(make([]string, 0, 1+len(days)), section("turns by day", w))
 	most := slices.Max(sum.days[:])
 
 	barW := w - 13
@@ -672,7 +673,7 @@ func statsDays(sum summary, w int) []string {
 		barW = 0
 	}
 
-	for d, name := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+	for d, name := range days {
 		out = append(out, fmt.Sprintf("  %s %s %s", name, ui.Accent.Render(bar(sum.days[d], most, barW)), ui.Dim.Render(fmt.Sprint(sum.days[d]))))
 	}
 
@@ -681,8 +682,6 @@ func statsDays(sum summary, w int) []string {
 
 // statsStarts says how the turns started, and how many were cut short.
 func statsStarts(sum summary, w int) []string {
-	out := []string{section("how turns start", w)}
-
 	barW := w - 37
 	if w < timelineNarrow {
 		barW = 0
@@ -697,12 +696,13 @@ func statsStarts(sum summary, w int) []string {
 		return fmt.Sprintf("  %-22s %4d %3d%% %s", label, n, share, style(bar(n, sum.turns, barW)))
 	}
 
-	return append(out,
+	return []string{
+		section("how turns start", w),
 		line("typed by you", sum.typed, ui.Accent.Render),
 		line("sent by cicoria", sum.sent, ui.Accent.Render),
 		line("interrupted", sum.interrupted, ui.Warn.Render),
 		line("failed", sum.failed, ui.Bad.Render),
-	)
+	}
 }
 
 // statsLengths says how long the turns took.
@@ -774,7 +774,7 @@ func statsAgents(sum summary, w int) []string {
 		nameW = max(nameW, min(ansi.StringWidth(a.name), 16))
 	}
 
-	var out []string
+	out := make([]string, 0, len(sum.agents))
 
 	for _, a := range sum.agents {
 		share := 0

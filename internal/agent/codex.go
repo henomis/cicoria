@@ -65,7 +65,7 @@ var codexHookEvents = []string{
 // as it finds the binary through the environment: Codex CLI asks the user to
 // trust a hook once, and again whenever its command changes.
 func codexHooks() []string {
-	var argv []string
+	argv := make([]string, 0, len(codexHookEvents))
 	for _, name := range codexHookEvents {
 		// An interrupted turn waits three seconds for its hooks at most.
 		argv = append(argv, "-c", "hooks."+name+`=[{hooks=[{type="command",command='"$`+ipc.EnvSelf+`" hook',timeout=3}]}]`)

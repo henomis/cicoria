@@ -25,7 +25,7 @@ import (
 var t0 = time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 
 func kinds(events []Event) string {
-	var b []string
+	b := make([]string, 0, len(events))
 
 	for _, e := range events {
 		s := string(e.K)

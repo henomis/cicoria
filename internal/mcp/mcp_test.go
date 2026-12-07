@@ -75,7 +75,7 @@ func TestTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var names []string
+	names := make([]string, 0, len(r.Tools))
 	for _, tool := range r.Tools {
 		names = append(names, tool.Name)
 	}

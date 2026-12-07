@@ -61,10 +61,11 @@ func usageH(u *agent.Usage) int { return max(len(u.Limits), 2) + 3 }
 // renderUsage draws how full the context is and how much of each usage
 // limit is used, the bars all as wide as there is room for.
 func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
-	labels := []string{"ctx"}
-	percents := []float64{u.Context}
+	n := 1 + len(u.Limits)
+	labels := append(make([]string, 0, n), "ctx")
+	percents := append(make([]float64, 0, n), u.Context)
 
-	texts := []string{fmt.Sprintf("%2.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window))}
+	texts := append(make([]string, 0, n), fmt.Sprintf("%2.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window)))
 	for _, l := range u.Limits {
 		labels = append(labels, l.Label)
 		percents = append(percents, l.Percent)
