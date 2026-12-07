@@ -586,3 +586,36 @@ func TestHoldAwayEnter(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffRead(t *testing.T) {
+	m, s := historyModel(t)
+	at := time.Now()
+	s.Touched["api.go"] = at.Add(-time.Minute)
+	show := func() {
+		m.mode, m.view.diff, m.view.commit, m.view.path = modeView, true, nil, "api.go"
+		m.view.readID, m.view.readPath, m.view.readAt, m.view.readTop, m.view.pager.Top = s.ID, "api.go", at, 0, 0
+	}
+	// Opened and closed at once: not read.
+	show()
+	m.checkRead(at.Add(time.Second))
+	m.mode = modeWorkspace
+	m.checkRead(at.Add(readFor))
+	if !s.Unread("api.go") || m.view.readID != "" {
+		t.Errorf("a diff closed at once was read: unread %v, waiting for %q", s.Unread("api.go"), m.view.readID)
+	}
+	// On screen readFor: read.
+	show()
+	m.checkRead(at.Add(readFor))
+	if s.Unread("api.go") {
+		t.Error("a diff on screen for readFor is still unread")
+	}
+	// Scrolled at once: read.
+	s.Touched["api.go"], s.Read = at.Add(time.Millisecond), nil
+	show()
+	at = at.Add(time.Second)
+	m.view.readAt, m.view.pager.Top = at, 3
+	m.checkRead(at.Add(time.Second))
+	if s.Unread("api.go") {
+		t.Error("a scrolled diff is still unread")
+	}
+}

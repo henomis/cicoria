@@ -1040,6 +1040,7 @@ func whenReady(s *session.Session, before agent.Status) tea.Cmd {
 }
 
 func (m *Model) handleTick(now time.Time) tea.Cmd {
+	m.checkRead(now)
 	var ready []tea.Cmd
 	for i, s := range m.sessions {
 		before := s.Status

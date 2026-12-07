@@ -52,9 +52,10 @@ const (
 	switchesRaised = 10
 	switchesHigh   = 20
 	// unreadRaised and unreadHigh are how many files changed by agents and
-	// not opened raise the load.
+	// not read raise the load: reviews of 20 files or more find less
+	// (Czerwonka et al. 2015); raised is half of it.
 	unreadRaised = 10
-	unreadHigh   = 30
+	unreadHigh   = 20
 	// activeRaised and activeHigh are how long of acting in the last day
 	// raise the load, pauses of breakMin or more left out.
 	activeRaised = 4 * time.Hour

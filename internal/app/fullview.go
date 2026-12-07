@@ -67,7 +67,17 @@ type fullView struct {
 	// back is where q goes: the timeline, when it was opened from there, or
 	// else the workspace.
 	back mode
+	// readID and readPath are the session and file whose diff is on screen
+	// and not yet read, readAt when it came on screen and readTop its scroll
+	// then: it is read after readFor on screen, or once scrolled.
+	readID, readPath string
+	readAt           time.Time
+	readTop          int
 }
+
+// readFor is how long a diff stays on screen to count as read: opened and
+// closed at once, it was not.
+const readFor = 5 * time.Second
 
 // viewHeight is the number of text rows of the full-screen view.
 func (m *Model) viewHeight() int { return max(m.height-2, 1) }
@@ -100,12 +110,30 @@ func (m *Model) openDiff(c git.Change) {
 		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
 		m.view.refs = ui.DiffRefs(diff)
 	}
-	// shortcut: opening a diff counts as reading it, scrolled to its end or
-	// not; the diff of a commit marks nothing.
-	if s := m.current(); s != nil && m.commit == "" {
-		s.MarkRead(c.Path, time.Now())
+	// shortcut: a diff on screen readFor counts as read, scrolled to its
+	// end or not; the diff of a commit marks nothing. A reload of the same
+	// diff keeps the time it came on screen.
+	if s := m.current(); s != nil && m.commit == "" && (m.view.readID != s.ID || m.view.readPath != c.Path) {
+		m.view.readID, m.view.readPath, m.view.readAt, m.view.readTop = s.ID, c.Path, time.Now(), m.view.pager.Top
 	}
 	m.markNotes()
+}
+
+// checkRead marks the diff on screen read once it was there readFor, or was
+// scrolled, and forgets it once it is gone.
+func (m *Model) checkRead(now time.Time) {
+	if m.view.readID == "" {
+		return
+	}
+	s, _ := m.byID(m.view.readID)
+	if s == nil || m.mode != modeView || !m.view.diff || m.view.commit != nil || m.view.path != m.view.readPath {
+		m.view.readID = ""
+		return
+	}
+	if now.Sub(m.view.readAt) >= readFor || m.view.pager.Top != m.view.readTop {
+		s.MarkRead(m.view.readPath, m.view.readAt)
+		m.view.readID = ""
+	}
 }
 
 // openCommit shows the whole diff of a commit on the screen, every file of
