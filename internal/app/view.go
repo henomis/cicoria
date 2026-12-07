@@ -545,7 +545,7 @@ func (m *Model) renderChanges(r rect) []string {
 		if c.Deleted > 0 {
 			stat += ui.Bad.Render(fmt.Sprintf(" -%d", c.Deleted))
 		}
-		// A file the agent changed since its diff was last opened has a dot
+		// A file the agent changed since its diff was last read has a dot
 		// between its mark and its name.
 		gap := " "
 		if s := m.current(); s != nil && m.commit == "" && s.Unread(c.Path) {
@@ -719,8 +719,8 @@ func (m *Model) renderHelp() []string {
 		"    shows what happened meanwhile.",
 		"    A 4th agent at once is warned of before it starts.",
 		"    In the changes panel a • after the mark, as M•api.go, marks a file the",
-		"    agent changed since you last opened its diff; the diff starts with the",
-		"    turn that changed it.",
+		"    agent changed since you last read its diff (5 s on screen, or a",
+		"    scroll); the diff starts with the turn that changed it.",
 		"    [health]: meter = true · warn_agents = 4 (0 = never)",
 		"",
 		ui.Bold.Render("  Workspaces"),

@@ -634,3 +634,33 @@ func TestDiffRead(t *testing.T) {
 		t.Error("a scrolled diff is still unread")
 	}
 }
+
+// A diff read again after the editor, with the agent's change made
+// meanwhile, is not read until it was on screen readFor or scrolled.
+func TestDiffReadAfterReload(t *testing.T) {
+	m, s := historyModel(t)
+	m.width, m.height = 100, 20
+	if err := os.WriteFile(filepath.Join(m.dir, "api.go"), []byte(strings.Repeat("line\n", 200)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := git.Change{Path: "api.go", Code: "??"}
+	m.changes = []git.Change{c}
+	s.Touched["api.go"] = time.Now().Add(-time.Minute)
+	m.openDiff(c)
+	m.view.pager.Scroll(10, m.viewHeight())
+	m.checkRead(time.Now())
+	if s.Unread("api.go") || m.view.pager.Top == 0 {
+		t.Fatalf("a scrolled diff is still unread, at top %d", m.view.pager.Top)
+	}
+	time.Sleep(time.Millisecond)
+	s.Touched["api.go"] = time.Now()
+	m.reloadView()
+	m.checkRead(time.Now())
+	if !s.Unread("api.go") {
+		t.Error("the scroll put back by a reload read the agent's new change")
+	}
+	m.checkRead(time.Now().Add(readFor))
+	if s.Unread("api.go") {
+		t.Error("the reloaded diff on screen for readFor is still unread")
+	}
+}

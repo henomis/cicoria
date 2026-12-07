@@ -512,6 +512,8 @@ func (m *Model) reloadView() {
 	m.view.pager.Top, m.view.pager.Wrap = top, wrap
 	m.view.pager.Slide(left)
 	m.view.pager.SetCursor(cursor, m.viewHeight())
+	// The scroll put back is not the user scrolling the diff.
+	m.view.readTop = m.view.pager.Top
 }
 
 // toggleView switches between a file and its diff.
