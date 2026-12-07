@@ -16,8 +16,6 @@ package agent
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -104,55 +102,25 @@ func TestClaudeCommand(t *testing.T) {
 		}
 	}
 
-	// Once a transcript exists, the same session is resumed.
-	transcript := claudeTranscript(o.Dir, o.SessionID)
-	if !strings.HasSuffix(transcript, filepath.Join("projects", "-work-my-repo", "abc.jsonl")) {
-		t.Errorf("transcript path = %q", transcript)
-	}
-	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(transcript, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := c.Command(o).Args[:3]; !slices.Equal(got, []string{"claude", "--resume", "abc"}) {
-		t.Errorf("resumed session args = %v", got)
-	}
-
-	// The conversation Claude Code was last in is the one to continue, as
-	// long as it left a transcript.
+	// A conversation the user sent a message in is resumed, under its own
+	// ID.
 	o.Resume = "later"
-	if got := c.Command(o).Args[:3]; !slices.Equal(got, []string{"claude", "--resume", "abc"}) {
-		t.Errorf("args with a conversation that has no transcript = %v", got)
-	}
-	if err := os.WriteFile(claudeTranscript(o.Dir, "later"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	cmd = c.Command(o)
 	if got := cmd.Args[:3]; !slices.Equal(got, []string{"claude", "--resume", "later"}) {
-		t.Errorf("args with a later conversation = %v", got)
+		t.Errorf("args with a conversation = %v", got)
 	}
 	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") {
 		t.Error("the session lost its own ID")
 	}
 }
 
-// TestClaudeStatusLine makes cicoria the status line only when asked to,
-// keeping what else the user set for theirs.
+// TestClaudeStatusLine makes cicoria the status line only when asked to.
 func TestClaudeStatusLine(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"statusLine":{"type":"command","command":"mine","refreshInterval":2,"padding":1}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	for _, usage := range []bool{false, true} {
 		o := LaunchOpts{SessionID: "abc", Dir: "/w", Self: "/bin/cicoria", Socket: "/run/c.sock", Usage: usage}
 		args := NewClaude(nil).Command(o).Args
 		var settings struct {
-			StatusLine *struct {
-				Type, Command            string
-				RefreshInterval, Padding int
-			}
+			StatusLine *struct{ Type, Command string }
 		}
 		if err := json.Unmarshal([]byte(args[len(args)-1]), &settings); err != nil {
 			t.Fatal(err)
@@ -160,8 +128,7 @@ func TestClaudeStatusLine(t *testing.T) {
 		switch {
 		case !usage && settings.StatusLine != nil:
 			t.Errorf("status line without usage: %+v", settings.StatusLine)
-		case usage && (settings.StatusLine == nil || settings.StatusLine.Command != `"/bin/cicoria" hook statusline` ||
-			settings.StatusLine.RefreshInterval != 2 || settings.StatusLine.Padding != 1):
+		case usage && (settings.StatusLine == nil || settings.StatusLine.Type != "command" || settings.StatusLine.Command != `"/bin/cicoria" hook statusline`):
 			t.Errorf("status line = %+v", settings.StatusLine)
 		}
 	}
@@ -192,38 +159,6 @@ func TestClaudeUsage(t *testing.T) {
 		if _, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(p)}); ok {
 			t.Errorf("MapEvent(%s) reported usage", p)
 		}
-	}
-}
-
-// TestUserStatusLine finds the status line the user set, the project's
-// local settings first.
-func TestUserStatusLine(t *testing.T) {
-	home, project := t.TempDir(), t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", home)
-	input := []byte(`{"workspace":{"project_dir":"` + project + `"}}`)
-	write := func(path, command string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(`{"statusLine":{"type":"command","command":"`+command+`"}}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := UserStatusLine(input); got != "" {
-		t.Errorf("no settings: %q", got)
-	}
-	write(filepath.Join(home, "settings.json"), "user")
-	if got := UserStatusLine(input); got != "user" {
-		t.Errorf("user settings: %q", got)
-	}
-	write(filepath.Join(project, ".claude", "settings.json"), "project")
-	if got := UserStatusLine(input); got != "project" {
-		t.Errorf("project settings: %q", got)
-	}
-	write(filepath.Join(project, ".claude", "settings.local.json"), "local")
-	if got := UserStatusLine(input); got != "local" {
-		t.Errorf("local settings: %q", got)
 	}
 }
 

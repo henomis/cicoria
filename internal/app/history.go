@@ -79,6 +79,25 @@ func (m *Model) openHistory(alone bool) {
 	}
 }
 
+// conversationsFromHistory fills in, for sessions saved before their
+// Conversation was saved under their own ID, the Claude Code conversations
+// the history shows a turn of: Claude Code would refuse to start a new one
+// under an ID it already has.
+func (m *Model) conversationsFromHistory(saved []session.Saved) {
+	started := map[string]bool{}
+	events, _ := session.LoadEvents(session.EventsPath(m.dir), time.Time{}, historyKeep)
+	for _, e := range events {
+		if e.K == session.KindTurnStart {
+			started[e.S] = true
+		}
+	}
+	for i, s := range saved {
+		if _, claude := m.adapter(s.Agent).(*agent.Claude); claude && s.Conversation == "" && started[s.ID] {
+			saved[i].Conversation = s.ID
+		}
+	}
+}
+
 // beginRun records that cicoria runs on the workspace from now on.
 func (m *Model) beginRun() {
 	if !m.running {

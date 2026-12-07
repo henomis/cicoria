@@ -16,7 +16,6 @@ package agent
 
 import (
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -95,26 +94,10 @@ func (c *Codex) Command(o LaunchOpts) *exec.Cmd {
 	}
 	// Codex CLI names its conversations itself, and tells the name through
 	// the hooks: one that it told is continued.
-	if o.Resume != "" && codexTranscript(o.Resume) != "" {
+	if o.Resume != "" {
 		argv = append(argv, "resume", o.Resume)
 	}
 	return baseCommand(o, argv)
-}
-
-// codexTranscript returns where Codex CLI keeps the transcript of a
-// conversation, or nothing when it has none.
-func codexTranscript(conversation string) string {
-	root := os.Getenv("CODEX_HOME")
-	if root == "" {
-		home, _ := os.UserHomeDir()
-		root = filepath.Join(home, ".codex")
-	}
-	// Transcripts are filed by the day they were started on.
-	found, _ := filepath.Glob(filepath.Join(root, "sessions", "*", "*", "*", "rollout-*-"+conversation+".jsonl"))
-	if len(found) == 0 {
-		return ""
-	}
-	return found[0]
 }
 
 // codexHook is the part of a Codex CLI hook payload cicoria reads.

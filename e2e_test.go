@@ -61,7 +61,7 @@ while read -r cmd arg; do
     size) echo "size $(stty size)" ;;
     pwd)  echo "in $PWD" ;;
     many) seq 1 100 ;;
-    usage) printf '{"workspace":{"project_dir":"%s"},"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' "$PWD" |
+    usage) printf '{"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' |
           "$CICORIA_BIN" hook statusline
           echo "status line exit $?" ;;
     *)    echo "got $cmd $arg" ;;
@@ -867,7 +867,7 @@ func TestIgnoredFilesHiddenBySetting(t *testing.T) {
 }
 
 // Claude Code runs cicoria as its status line: the box shows the usage it
-// reports, and the agent still shows the status line the user set.
+// reports. The status line the user set is not run.
 func TestUsage(t *testing.T) {
 	w := newWorkspace(t)
 	settings := filepath.Join(filepath.Dir(w.dir), "claude", "settings.json")
@@ -882,14 +882,8 @@ func TestUsage(t *testing.T) {
 	w.gone("─ Usage ─")
 
 	w.line("usage")
-	w.see("my-own-status", "status line exit 0", "─ Usage ─", "ctx", "62% · 124k/200k", "5h", "95% · ")
-
-	// Claude Code hides a status line that fails: it is told it did.
-	if err := os.WriteFile(settings, []byte(`{"statusLine":{"type":"command","command":"echo broken; exit 3"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	w.line("usage")
-	w.see("status line exit 3")
+	w.see("status line exit 0", "─ Usage ─", "ctx", "62% · 124k/200k", "5h", "95% · ")
+	w.gone("my-own-status")
 	w.quit()
 }
 

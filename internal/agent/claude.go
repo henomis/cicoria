@@ -16,10 +16,7 @@ package agent
 
 import (
 	"encoding/json"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -63,10 +60,10 @@ var claudeHookEvents = []string{
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
-// cicoria listens to and, given a statusLine, as the status line too, whose
-// input is the only place Claude Code tells its usage limits. The rest of
-// statusLine, such as its refreshInterval, is kept.
-func hookSettings(command string, statusLine map[string]any) string {
+// cicoria listens to and, with usage, as the status line too, whose input is
+// the only place Claude Code tells its usage limits. It takes the place of
+// the user's own status line, which is not run.
+func hookSettings(command string, usage bool) string {
 	type hook struct {
 		Type    string `json:"type"`
 		Command string `json:"command"`
@@ -80,9 +77,8 @@ func hookSettings(command string, statusLine map[string]any) string {
 		hooks[name] = []matcher{{Hooks: []hook{{Type: "command", Command: command}}}}
 	}
 	settings := map[string]any{"hooks": hooks}
-	if statusLine != nil {
-		statusLine["type"], statusLine["command"] = "command", command+" "+StatusLineEvent
-		settings["statusLine"] = statusLine
+	if usage {
+		settings["statusLine"] = hook{Type: "command", Command: command + " " + StatusLineEvent}
 	}
 	b, _ := json.Marshal(settings)
 	return string(b)
@@ -92,18 +88,11 @@ func hookSettings(command string, statusLine map[string]any) string {
 func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 	argv := append([]string{}, c.argv...)
 
-	// A session that already has a transcript is resumed; otherwise a new one
-	// is started under the same ID, so that it can be resumed next time. The
-	// conversation Claude Code was last in comes first: /clear starts another
-	// one, under an ID of its own.
-	resume := ""
-	for _, id := range []string{o.Resume, o.SessionID} {
-		if _, err := os.Stat(claudeTranscript(o.Dir, id)); id != "" && resume == "" && err == nil {
-			resume = id
-		}
-	}
-	if resume != "" {
-		argv = append(argv, "--resume", resume)
+	// A conversation the user sent a message in is resumed: after /clear it
+	// is another one, under an ID of its own. Otherwise a new one is started
+	// under the session's ID.
+	if o.Resume != "" {
+		argv = append(argv, "--resume", o.Resume)
 	} else {
 		argv = append(argv, "--session-id", o.SessionID)
 	}
@@ -114,33 +103,9 @@ func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 		argv = append(argv, "--mcp-config="+mcpJSON(command, args, nil))
 	}
 	if o.Self != "" && o.Socket != "" {
-		var statusLine map[string]any
-		if o.Usage {
-			statusLine = userStatusLine(o.Dir)
-			if statusLine == nil {
-				statusLine = map[string]any{}
-			}
-		}
-		argv = append(argv, "--settings", hookSettings(strconv.Quote(o.Self)+" hook", statusLine))
+		argv = append(argv, "--settings", hookSettings(strconv.Quote(o.Self)+" hook", o.Usage))
 	}
 	return baseCommand(o, argv)
-}
-
-var nonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
-
-// claudeConfigDir is where Claude Code keeps its settings and transcripts.
-func claudeConfigDir() string {
-	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
-		return root
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude")
-}
-
-// claudeTranscript returns where Claude Code keeps the transcript of a
-// session started in dir.
-func claudeTranscript(dir, sessionID string) string {
-	return filepath.Join(claudeConfigDir(), "projects", nonAlnum.ReplaceAllString(dir, "-"), sessionID+".jsonl")
 }
 
 // claudeHook is the part of a Claude Code hook payload cicoria reads.
@@ -173,9 +138,6 @@ type claudeStatus struct {
 		// Resets is Unix seconds or an RFC 3339 time: both are read.
 		Resets json.RawMessage `json:"resets_at"`
 	} `json:"rate_limits"`
-	Workspace struct {
-		ProjectDir string `json:"project_dir"`
-	} `json:"workspace"`
 }
 
 // claudeLimits are the usage limits Claude Code reports, in the order shown.
@@ -214,36 +176,6 @@ func resetsAt(raw json.RawMessage) time.Time {
 		return t
 	}
 	return time.Time{}
-}
-
-// UserStatusLine returns the status line command the user set for Claude
-// Code, which cicoria's own replaces, given the status line input.
-func UserStatusLine(input []byte) string {
-	var st claudeStatus
-	_ = json.Unmarshal(input, &st)
-	command, _ := userStatusLine(st.Workspace.ProjectDir)["command"].(string)
-	return command
-}
-
-// userStatusLine returns the status line the user set for Claude Code in a
-// project: the project's local settings come first, then its shared ones,
-// then the user's. nil if there is none.
-func userStatusLine(dir string) map[string]any {
-	var files []string
-	if dir != "" {
-		files = append(files, filepath.Join(dir, ".claude", "settings.local.json"), filepath.Join(dir, ".claude", "settings.json"))
-	}
-	for _, f := range append(files, filepath.Join(claudeConfigDir(), "settings.json")) {
-		var s struct {
-			StatusLine map[string]any `json:"statusLine"`
-		}
-		b, err := os.ReadFile(f)
-		if err != nil || json.Unmarshal(b, &s) != nil || s.StatusLine == nil {
-			continue
-		}
-		return s.StatusLine
-	}
-	return nil
 }
 
 // MapEvent implements Adapter.

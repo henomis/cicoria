@@ -562,3 +562,38 @@ func TestShellNotInTimeline(t *testing.T) {
 		t.Errorf("lanes = %d", len(lanes))
 	}
 }
+
+// A Claude Code session saved before its conversation was saved under its
+// own ID is resumed if the history shows a turn of it; one with no turn,
+// or of another agent, starts anew.
+func TestConversationsFromHistory(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := &Model{cfg: config.Default(), dir: t.TempDir(), adapters: []agent.Adapter{agent.NewClaude(nil), agent.NewCodex(nil)}}
+	l, err := session.OpenLedger(session.EventsPath(m.dir), time.Time{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, id := range []string{"used", "codex", "cleared"} {
+		l.Record(session.Event{T: now, S: id, K: session.KindTurnStart})
+	}
+	l.Record(session.Event{T: now, S: "unused", K: session.KindSessionOpen})
+	if err := l.Flush(now); err != nil {
+		t.Fatal(err)
+	}
+
+	saved := []session.Saved{
+		{ID: "used", Agent: "claude"},
+		{ID: "unused", Agent: "claude"},
+		{ID: "codex", Agent: "codex"},
+		{ID: "cleared", Agent: "claude", Conversation: "other"},
+	}
+	m.conversationsFromHistory(saved)
+	var got []string
+	for _, s := range saved {
+		got = append(got, s.Conversation)
+	}
+	if want := []string{"used", "", "", "other"}; !slices.Equal(got, want) {
+		t.Errorf("conversations = %q, want %q", got, want)
+	}
+}

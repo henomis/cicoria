@@ -83,12 +83,17 @@ func TestApply(t *testing.T) {
 		t.Errorf("touched = %v", s.Touched)
 	}
 
-	// The conversation the agent is in is remembered when it is another one.
-	s.Apply(agent.Update{Conversation: "1"}, true, now)
-	if s.Conversation != "" {
-		t.Errorf("conversation = %q, want none", s.Conversation)
-	}
+	// The conversation the agent is in is remembered once a turn starts in
+	// it, even under the session's own ID.
 	s.Apply(agent.Update{Conversation: "2"}, true, now)
+	if s.Conversation != "" {
+		t.Errorf("conversation before a turn = %q, want none", s.Conversation)
+	}
+	s.Apply(agent.Update{Conversation: "1", TurnStarted: true}, true, now)
+	if s.Conversation != "1" {
+		t.Errorf("conversation = %q, want 1", s.Conversation)
+	}
+	s.Apply(agent.Update{Conversation: "2", TurnStarted: true}, true, now)
 	if s.Conversation != "2" {
 		t.Errorf("conversation = %q, want 2", s.Conversation)
 	}

@@ -38,7 +38,7 @@ type Saved struct {
 	// recorded have none, and work in the directory cicoria was opened on.
 	Dir string `json:"dir,omitempty"`
 	// Conversation is the agent's own name for the conversation to continue,
-	// when it is not ID.
+	// if the user sent a message in one.
 	Conversation string `json:"conversation,omitempty"`
 	// Base is the commit the session's changes are counted from.
 	Base string `json:"base,omitempty"`
@@ -54,8 +54,13 @@ type Saved struct {
 	Paused bool      `json:"paused,omitempty"`
 }
 
+// StateVersion is the version of the saved workspace. From 1 on, a
+// session's Conversation is saved even when it is its ID.
+const StateVersion = 1
+
 // State is a saved workspace.
 type State struct {
+	Version int `json:"version,omitempty"`
 	// Dir is the directory the workspace was opened on. Workspaces saved
 	// before it was recorded have none, and are not listed.
 	Dir      string  `json:"dir,omitempty"`

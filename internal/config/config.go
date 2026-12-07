@@ -62,7 +62,7 @@ type Config struct {
 	AgentMessages bool `toml:"agent_messages"`
 	// Usage shows how full the context of a Claude Code session is, and
 	// how much of its usage limits is used. It makes cicoria Claude Code's
-	// status line, which shows the user's own status line if they set one.
+	// status line in place of the user's own, which is not shown.
 	Usage bool `toml:"usage"`
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
