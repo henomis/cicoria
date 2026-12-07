@@ -96,6 +96,9 @@ type rule struct {
 	// start: minutes when dur is set, else a count.
 	val, raised, high int
 	dur               bool
+	// general says it counts any long work, not supervision: the health
+	// view shows it, the load meter does not.
+	general bool
 	// hint says what lowers it.
 	hint string
 }
@@ -137,23 +140,27 @@ type live struct {
 	shells          []string
 }
 
-// levelOf is the highest level of the rules.
+// levelOf is the load: the highest level of the rules that are not
+// general.
 func levelOf(rules []rule) level {
 	l := levelLow
 	for _, r := range rules {
-		l = max(l, r.lvl)
+		if !r.general {
+			l = max(l, r.lvl)
+		}
 	}
 	return l
 }
 
-// top returns the first of the rules at the highest level.
+// top returns the first of the rules that are not general at the load's
+// level.
 func top(rules []rule) (rule, bool) {
 	l := levelOf(rules)
 	if l == levelLow {
 		return rule{}, false
 	}
 	for _, r := range rules {
-		if r.lvl == l {
+		if r.lvl == l && !r.general {
 			return r, true
 		}
 	}
@@ -192,10 +199,10 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 	}
 	return []rule{
 		at(rule{label: "acting without a 15-minute pause", short: "no 15-min pause",
-			val: minutes(in.active), raised: minutes(stretchRaised), high: minutes(stretchHigh), dur: true,
+			val: minutes(in.active), raised: minutes(stretchRaised), high: minutes(stretchHigh), dur: true, general: true,
 			hint: "a 15-minute pause ends it; z holds everything"}),
 		at(rule{label: "active in the last 24 hours", short: "active, 24 h",
-			val: minutes(active), raised: minutes(activeRaised), high: minutes(activeHigh), dur: true,
+			val: minutes(active), raised: minutes(activeRaised), high: minutes(activeHigh), dur: true, general: true,
 			hint: "pauses left out; a pause stops it growing"}),
 		crowdRule,
 		at(rule{label: "acts in another session, last hour", short: "switches, 1 h",
@@ -496,15 +503,23 @@ func (m *Model) renderHealth() []string {
 		risk += " (" + r.label + ")"
 	}
 	title := fmt.Sprintf(" health  %s · %s", filepath.Base(m.dir), risk)
-	rows := []string{ui.Reverse.Render(ui.Fit(title, w)), "", section("now · live: the last hour, the last 24 hours", w)}
-	for _, r := range rules {
-		rows = append(rows, ui.Fit(healthRow(r, wide), w))
-		if r.lvl > levelLow || r.near() {
-			hint := fmt.Sprintf("            raised %s · high %s · %s", r.of(r.raised), r.of(r.high), r.hint)
-			if !wide {
-				hint = "   " + r.hint
+	rows := []string{ui.Reverse.Render(ui.Fit(title, w)), "", section("load now · live", w)}
+	for _, general := range []bool{false, true} {
+		if general {
+			rows = append(rows, "", section("general workload · not in the load meter", w))
+		}
+		for _, r := range rules {
+			if r.general != general {
+				continue
 			}
-			rows = append(rows, ui.Dim.Render(ui.Fit(hint, w)))
+			rows = append(rows, ui.Fit(healthRow(r, wide), w))
+			if r.lvl > levelLow || r.near() {
+				hint := fmt.Sprintf("            raised %s · high %s · %s", r.of(r.raised), r.of(r.high), r.hint)
+				if !wide {
+					hint = "   " + r.hint
+				}
+				rows = append(rows, ui.Dim.Render(ui.Fit(hint, w)))
+			}
 		}
 	}
 

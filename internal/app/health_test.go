@@ -73,20 +73,24 @@ func TestHealthRules(t *testing.T) {
 		rules  int
 	}{
 		{"nothing", nil, with(func(l *live) { l.active = 30 * time.Minute }), now, levelLow, 0},
-		{"long stretch", nil, with(func(l *live) { l.active = 2 * time.Hour }), now, levelRaised, 1},
-		{"longer stretch", nil, with(func(l *live) { l.active = 3 * time.Hour }), now, levelHigh, 1},
+		// The time rules are general workload: up in the health view, not in
+		// the load.
+		{"long stretch", nil, with(func(l *live) { l.active = 2 * time.Hour }), now, levelLow, 1},
+		{"longer stretch", nil, with(func(l *live) { l.active = 3 * time.Hour }), now, levelLow, 1},
 		{"crowd for long", working(at(14, 20), "a", "b", "c", "d"), day, now, levelHigh, 1},
 		{"crowd for a while", working(at(14, 45), "a", "b", "c", "d"), day, now, levelRaised, 1},
 		{"crowd right now", nil, with(func(l *live) { l.working = 4 }), now, levelRaised, 1},
 		{"switches", switches(12), day, now, levelRaised, 1},
 		{"many switches", switches(25), day, now, levelHigh, 1},
 		{"unread", nil, with(func(l *live) { l.unread = 12 }), now, levelRaised, 1},
-		{"active for long", prompts(at(5, 0), 5), day, now, levelRaised, 1},
-		{"active for longer", prompts(at(6, 0), 7), day, at(16, 0), levelHigh, 1},
+		{"active for long", prompts(at(5, 0), 5), day, now, levelLow, 1},
+		{"active for longer", prompts(at(6, 0), 7), day, at(16, 0), levelLow, 1},
+		// A 6-hour day with two agents and every diff read leaves the load low.
+		{"long calm day", append(working(at(9, 0), "a", "b"), prompts(at(9, 0), 6)...), with(func(l *live) { l.active = 6 * time.Hour; l.working = 2 }), now, levelLow, 2},
 		{"active yesterday", prompts(at(5, 0), 7), day, at(5, 0).Add(30 * time.Hour), levelLow, 0},
 		// Three hours of prompts, then 1h20 of keys on now with no prompt:
 		// 4h20 in all.
-		{"active with keys now", prompts(at(9, 0), 3), with(func(l *live) { l.active = 80 * time.Minute }), at(13, 20), levelRaised, 1},
+		{"active with keys now", prompts(at(9, 0), 3), with(func(l *live) { l.active = 80 * time.Minute }), at(13, 20), levelLow, 1},
 		{"near but low", prompts(at(9, 0), 3), day, at(12, 5), levelLow, 0},
 		{"highest wins", working(at(14, 20), "a", "b", "c", "d"), with(func(l *live) { l.active = 2 * time.Hour }), now, levelHigh, 2},
 	} {
@@ -197,7 +201,7 @@ func TestHealthKeys(t *testing.T) {
 	}
 	// A narrow screen draws the rules without bars.
 	m.width = 40
-	for _, row := range m.renderHealth()[3:8] {
+	for _, row := range m.renderHealth()[3:10] {
 		if strings.Contains(row, "█") {
 			t.Errorf("a bar at 40 columns: %q", ansi.Strip(row))
 		}
