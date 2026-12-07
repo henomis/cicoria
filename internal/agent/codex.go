@@ -35,6 +35,7 @@ func NewCodex(argv []string) *Codex {
 	if len(argv) == 0 {
 		argv = []string{"codex"}
 	}
+
 	return &Codex{argv: argv}
 }
 
@@ -69,6 +70,7 @@ func codexHooks() []string {
 		// An interrupted turn waits three seconds for its hooks at most.
 		argv = append(argv, "-c", "hooks."+name+`=[{hooks=[{type="command",command='"$`+ipc.EnvSelf+`" hook',timeout=3}]}]`)
 	}
+
 	return argv
 }
 
@@ -76,10 +78,12 @@ func codexHooks() []string {
 // MCP server. A JSON string is a TOML string too.
 func codexMCP(command string, args []string) string {
 	quote := func(v string) string { b, _ := json.Marshal(v); return string(b) }
+
 	quoted := make([]string, len(args))
 	for i, a := range args {
 		quoted[i] = quote(a)
 	}
+
 	return "mcp_servers." + mcpName + "={command=" + quote(command) + ",args=[" + strings.Join(quoted, ",") + "]}"
 }
 
@@ -89,6 +93,7 @@ func (c *Codex) Command(o LaunchOpts) *exec.Cmd {
 	if o.Self != "" && o.Socket != "" {
 		argv = append(argv, codexHooks()...)
 	}
+
 	if command, args, ok := mcpServer(o); ok {
 		argv = append(argv, "-c", codexMCP(command, args))
 	}
@@ -97,6 +102,7 @@ func (c *Codex) Command(o LaunchOpts) *exec.Cmd {
 	if o.Resume != "" {
 		argv = append(argv, "resume", o.Resume)
 	}
+
 	return baseCommand(o, argv)
 }
 
@@ -118,10 +124,12 @@ func (c *Codex) MapEvent(ev ipc.Event) (Update, bool) {
 	if err := json.Unmarshal(ev.Payload, &h); err != nil {
 		return Update{}, false
 	}
+
 	u, ok := c.mapHook(h)
 	if ok {
 		u.Conversation = h.SessionID
 	}
+
 	return u, ok
 }
 
@@ -151,6 +159,7 @@ func (c *Codex) mapHook(h codexHook) (Update, bool) {
 			Answer:    h.LastMessage,
 		}, true
 	}
+
 	return Update{}, false
 }
 
@@ -160,9 +169,11 @@ func (h codexHook) edited() string {
 	if h.ToolName != "apply_patch" {
 		return ""
 	}
+
 	var input struct {
 		Command string `json:"command"`
 	}
+
 	_ = json.Unmarshal(h.ToolInput, &input)
 	for line := range strings.SplitSeq(input.Command, "\n") {
 		for _, mark := range []string{"*** Add File: ", "*** Update File: "} {
@@ -171,9 +182,11 @@ func (h codexHook) edited() string {
 				if !filepath.IsAbs(path) {
 					path = filepath.Join(h.Cwd, path)
 				}
+
 				return path
 			}
 		}
 	}
+
 	return ""
 }

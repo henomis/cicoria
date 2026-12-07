@@ -51,6 +51,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	// A pending question or text field takes every key.
 	if c := m.confirm; c != nil {
 		m.confirm = nil
+
 		if key == "y" || key == "Y" || key == "enter" && c.yesFirst {
 			return c.yes()
 		}
@@ -58,8 +59,10 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		if c.no != nil && (c.always || key == "n" || key == "N" || key == "enter") {
 			return c.no()
 		}
+
 		return nil
 	}
+
 	if p := m.prompt; p != nil {
 		switch key {
 		case "enter":
@@ -76,6 +79,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		default:
 			p.input.Key(k)
 		}
+
 		return nil
 	}
 	// While text is being selected, esc stops; nothing reaches the agent.
@@ -83,6 +87,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		if key == "esc" {
 			m.quote = nil
 		}
+
 		return nil
 	}
 	// Enter ends a hold; any other key does nothing, so that one pressed to
@@ -91,6 +96,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		if key == "enter" {
 			return m.endHold()
 		}
+
 		return nil
 	}
 
@@ -98,6 +104,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	case modeHelp:
 		// The keys that scroll elsewhere scroll help; any other closes it.
 		page := max(m.height-4, 1)
+
 		switch key {
 		case "j", "down":
 			m.helpTop++
@@ -114,6 +121,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		default:
 			m.mode = m.helpFrom
 		}
+
 		return nil
 	case modeWeb:
 		return m.webKey(key)
@@ -130,9 +138,11 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 			m.mode, m.palette = m.paletteFrom, nil
 			return nil
 		}
+
 		if it, ok := m.palette.Key(k); ok {
 			return m.choose(it)
 		}
+
 		return nil
 	case modeView:
 		// The prefix works here too, except while a search is typed.
@@ -141,11 +151,13 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 				m.prefix = false
 				return m.runPrefix(k)
 			}
+
 			if key == m.cfg.Prefix {
 				m.prefix = true
 				return nil
 			}
 		}
+
 		return m.viewKey(k)
 	}
 
@@ -153,6 +165,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		m.prefix = false
 		return m.runPrefix(k)
 	}
+
 	if key == m.cfg.Prefix {
 		m.prefix = true
 		return nil
@@ -170,7 +183,9 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	case focusQueue:
 		return m.queueKey(key)
 	}
+
 	m.send(k)
+
 	return nil
 }
 
@@ -183,25 +198,30 @@ func (m *Model) panelKey(key string) bool {
 	case "tab":
 		// Only the panels on screen take part in the round.
 		l := m.layout()
+
 		var round []focus
 		if l.left {
 			round = append(round, focusSessions, focusFiles)
 		}
+
 		if l.right {
 			round = append(round, focusChanges)
 			if l.log.h > 0 {
 				round = append(round, focusCommits)
 			}
+
 			if l.queue.h > 0 {
 				round = append(round, focusQueue)
 			}
 		}
+
 		if i := slices.Index(round, m.focus); i >= 0 {
 			m.focus = round[(i+1)%len(round)]
 		}
 	default:
 		return false
 	}
+
 	return true
 }
 
@@ -209,6 +229,7 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 	if m.panelKey(key) {
 		return nil
 	}
+
 	switch key {
 	case "j", "down":
 		m.sessionCursor = max(min(m.sessionCursor+1, len(m.sessions)-1), 0)
@@ -227,6 +248,7 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 	case "c":
 		return m.askNewSession()
 	}
+
 	return nil
 }
 
@@ -234,7 +256,9 @@ func (m *Model) filesKey(key string) tea.Cmd {
 	if m.panelKey(key) {
 		return nil
 	}
+
 	row := m.tree().Selected()
+
 	switch key {
 	case "j", "down":
 		m.tree().Move(1)
@@ -249,6 +273,7 @@ func (m *Model) filesKey(key string) tea.Cmd {
 	case "enter", "l", "right":
 		if row.Dir {
 			m.tree().SetOpen(key != "enter" || !row.Open)
+
 			if row.Ignored || !m.repo {
 				return m.refreshNow()
 			}
@@ -276,8 +301,10 @@ func (m *Model) filesKey(key string) tea.Cmd {
 		} else {
 			m.say("ignored files hidden")
 		}
+
 		return m.refreshNow()
 	}
+
 	return nil
 }
 
@@ -285,10 +312,12 @@ func (m *Model) changesKey(key string) tea.Cmd {
 	if m.panelKey(key) {
 		return nil
 	}
+
 	var path string
 	if m.changeCursor < len(m.changes) {
 		path = m.changes[m.changeCursor].Path
 	}
+
 	switch key {
 	case "j", "down":
 		m.changeCursor = max(min(m.changeCursor+1, len(m.changes)-1), 0)
@@ -312,16 +341,20 @@ func (m *Model) changesKey(key string) tea.Cmd {
 		// Everything since the session started, or what is not committed.
 		if s := m.current(); s != nil && s.Base != "" {
 			s.Uncommitted = !s.Uncommitted
+
 			m.commit = ""
 			if s.Uncommitted {
 				m.say("changes of " + s.Name + ": what is not committed")
 			} else {
 				m.say("changes of " + s.Name + ": everything since it started")
 			}
+
 			return m.refresh()
 		}
+
 		m.say("this session has no commit to count its changes from")
 	}
+
 	return nil
 }
 
@@ -330,10 +363,12 @@ func (m *Model) logKey(key string) tea.Cmd {
 	if m.panelKey(key) {
 		return nil
 	}
+
 	var c git.Commit
 	if m.logCursor < len(m.log) {
 		c = m.log[m.logCursor]
 	}
+
 	switch key {
 	case "j", "down":
 		m.logCursor = max(min(m.logCursor+1, len(m.log)-1), 0)
@@ -348,8 +383,10 @@ func (m *Model) logKey(key string) tea.Cmd {
 			m.say("all the changes since the session started")
 			return m.narrow("")
 		}
+
 		m.focus = focusChanges
 		m.say("changes of " + c.Short + ": " + c.Subject)
+
 		return m.narrow(c.Hash)
 	case "d":
 		if c.Hash != "" {
@@ -358,9 +395,11 @@ func (m *Model) logKey(key string) tea.Cmd {
 	case "@":
 		if s := m.current(); c.Hash != "" && s != nil && s.Term != nil && s.Status != agent.Exited {
 			s.Term.Type(c.Short + " ")
+
 			m.focus = focusAgent
 		}
 	}
+
 	return nil
 }
 
@@ -374,6 +413,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if isClick && m.prompt == nil {
 			return m.endHold()
 		}
+
 		return nil
 	}
 	// Scrolling or clicking is acting, as a key is; a moved mouse may be a
@@ -383,6 +423,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	}
 
 	wheel := 0
+
 	if isWheel {
 		switch mouse.Button {
 		case tea.MouseWheelUp:
@@ -395,6 +436,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	switch m.mode {
 	case modeView:
 		m.view.pager.Scroll(wheel, m.viewHeight())
+
 		switch {
 		case isWheel && mouse.Button == tea.MouseWheelRight:
 			m.view.pager.Slide(wheelSlide)
@@ -405,6 +447,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if isClick && mouse.Y >= 1 && mouse.Y <= m.viewHeight() {
 			m.view.pager.SetCursor(m.view.pager.LineAt(mouse.Y-1, m.viewHeight()), m.viewHeight())
 		}
+
 		return nil
 	case modeHelp:
 		m.helpTop = max(m.helpTop+wheel, 0)
@@ -420,14 +463,17 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if m.prompt != nil {
 			return nil
 		}
+
 		return m.quoteMouse(q, msg, l.agent)
 	}
+
 	x, y := mouse.X, mouse.Y
 	switch {
 	case l.agent.contains(x, y):
 		if isClick {
 			m.focus = focusAgent
 		}
+
 		m.forwardMouse(msg, m.current(), l.agent)
 
 	case l.other.contains(x, y):
@@ -435,6 +481,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if isClick {
 			return m.focusOther()
 		}
+
 		if isWheel {
 			m.forwardMouse(msg, m.other(), l.other)
 		}
@@ -443,6 +490,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if row := m.sessionTop + y - l.sessions.y - 1; isClick && row >= 0 && row < len(m.sessions) && y > l.sessions.y && y < l.sessions.y+l.sessions.h-1 {
 			cmd := m.switchTo(row)
 			m.focus = focusSessions
+
 			return cmd
 		}
 
@@ -454,11 +502,13 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	case l.files.contains(x, y):
 		if isClick {
 			m.focus = focusFiles
+
 			tree := m.tree()
 			if row := tree.Top + y - l.files.y - 1; row >= 0 && row < len(tree.Rows()) && y > l.files.y && y < l.files.y+l.files.h-1 {
 				tree.Cursor = row
 			}
 		}
+
 		m.tree().Move(wheel)
 
 	case l.changes.contains(x, y):
@@ -468,6 +518,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 				m.changeCursor = row
 			}
 		}
+
 		m.changeCursor = max(min(m.changeCursor+wheel, len(m.changes)-1), 0)
 
 	case l.log.contains(x, y):
@@ -477,6 +528,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 				m.logCursor = row
 			}
 		}
+
 		m.logCursor = max(min(m.logCursor+wheel, len(m.log)-1), 0)
 
 	case l.queue.contains(x, y):
@@ -486,10 +538,12 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 				m.queueCursor = row
 			}
 		}
+
 		if s := m.current(); s != nil {
 			m.queueCursor = max(min(m.queueCursor+wheel, len(s.Queue)-1), 0)
 		}
 	}
+
 	return nil
 }
 
@@ -507,8 +561,10 @@ func (m *Model) forwardMouse(msg tea.MouseMsg, s *session.Session, pane rect) {
 		case tea.MouseWheelDown:
 			s.Term.Scroll(-wheelStep)
 		}
+
 		return
 	}
+
 	mouse := uv.Mouse(msg.Mouse())
 	mouse.X -= pane.x
 	mouse.Y -= pane.y

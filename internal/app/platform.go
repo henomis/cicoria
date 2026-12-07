@@ -29,6 +29,7 @@ func system() string {
 			return "wsl"
 		}
 	}
+
 	return runtime.GOOS
 }
 
@@ -48,5 +49,6 @@ func opener(system string) string {
 	case "wsl":
 		return "explorer.exe"
 	}
+
 	return "xdg-open"
 }

@@ -39,14 +39,17 @@ func (m *Model) usage() *agent.Usage {
 	if s == nil || s.Usage == nil || !m.cfg.Usage {
 		return nil
 	}
+
 	u := *s.Usage
 	u.Limits = nil
+
 	now := time.Now()
 	for _, l := range m.limits {
 		if l.Resets.IsZero() || l.Resets.After(now) {
 			u.Limits = append(u.Limits, l)
 		}
 	}
+
 	return &u
 }
 
@@ -60,21 +63,26 @@ func usageH(u *agent.Usage) int { return max(len(u.Limits), 2) + 3 }
 func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	labels := []string{"ctx"}
 	percents := []float64{u.Context}
+
 	texts := []string{fmt.Sprintf("%2.0f%% · %s/%s", u.Context, tokens(int(u.Context*float64(u.Window)/100)), tokens(u.Window))}
 	for _, l := range u.Limits {
 		labels = append(labels, l.Label)
 		percents = append(percents, l.Percent)
 		texts = append(texts, fmt.Sprintf("%2.0f%% · %s", l.Percent, resets(l.Resets, now)))
 	}
+
 	textW := 0
 	for _, t := range texts {
 		textW = max(textW, ansi.StringWidth(t))
 	}
+
 	barW := r.w - 2 - 6 - 1 - textW
+
 	rows := make([]string, len(texts))
 	for i := range texts {
 		rows[i] = usageRow(labels[i], percents[i], texts[i], barW)
 	}
+
 	return ui.Box("Usage", rows, r.w, r.h, false)
 }
 
@@ -83,17 +91,21 @@ func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 // out.
 func usageRow(label string, percent float64, text string, barW int) string {
 	lvl := levelLow
+
 	switch {
 	case percent >= usageHigh:
 		lvl = levelHigh
 	case percent >= usageRaised:
 		lvl = levelRaised
 	}
+
 	if barW < 3 {
 		return fmt.Sprintf("%-5s %s", label, lvl.render(text))
 	}
+
 	n := min(max(int(percent*float64(barW)/100+0.5), 0), barW)
 	bar := lvl.render(strings.Repeat("█", n)) + ui.Dim.Render(strings.Repeat("·", barW-n))
+
 	return fmt.Sprintf("%-5s %s %s", label, bar, lvl.render(text))
 }
 
@@ -107,6 +119,7 @@ func tokens(n int) string {
 	case n >= 1000:
 		return fmt.Sprintf("%dk", n/1000)
 	}
+
 	return fmt.Sprint(n)
 }
 
@@ -115,6 +128,7 @@ func resets(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
+
 	d := max(t.Sub(now), 0).Round(time.Minute)
 	h, mins := int(d.Hours()), int(d.Minutes())%60
 

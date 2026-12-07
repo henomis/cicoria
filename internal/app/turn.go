@@ -48,12 +48,15 @@ type turnView struct {
 // else the last one before it.
 func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 	var turns []*turnView
+
 	for k, e := range l.events {
 		if e.K != session.KindTurnStart {
 			continue
 		}
+
 		tv := &turnView{id: l.id, name: l.name, start: e.T, end: now, open: true}
 		tv.from = m.turnPurpose(l.events[:k], e)
+
 	scan:
 		for _, f := range l.events[k+1:] {
 			switch f.K {
@@ -67,9 +70,12 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 			default:
 				continue
 			}
+
 			tv.end, tv.open = f.T, false
+
 			break scan
 		}
+
 		turns = append(turns, tv)
 	}
 	// An agent that does not say when it works has turns of its output.
@@ -80,12 +86,14 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 				if tv.open {
 					tv.end = now
 				}
+
 				turns = append(turns, tv)
 			}
 		}
 	}
 
 	var pick *turnView
+
 	for _, tv := range turns {
 		switch {
 		case !tv.start.After(at) && !tv.end.Before(at):
@@ -94,6 +102,7 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 			pick = tv
 		}
 	}
+
 	if pick == nil {
 		for _, tv := range turns {
 			if tv.end.Before(at) {
@@ -101,15 +110,18 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 			}
 		}
 	}
+
 	if pick == nil {
 		return nil
 	}
+
 	for _, c := range m.timeline.commits[l.id] {
 		// Commits are told to the second.
 		if !c.When.Before(pick.start.Truncate(time.Second)) && !c.When.After(pick.end) {
 			pick.commits = append(pick.commits, c)
 		}
 	}
+
 	return pick
 }
 
@@ -120,20 +132,24 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 // and none looks like a line of a diff.
 func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 	var evs []session.Event
+
 	for _, e := range m.history.Events() {
 		if e.S == id {
 			evs = append(evs, e)
 		}
 	}
+
 	ends := func(k session.Kind) bool {
 		return k == session.KindTurnEnd || k == session.KindTurnFailed || k == session.KindInterrupted
 	}
 	start, end := -1, -1
+
 	if !touched.IsZero() {
 		for k, e := range evs {
 			if e.K == session.KindTurnStart && !e.T.After(touched) {
 				start, end = k, -1
 			}
+
 			if start >= 0 && end < 0 && k > start && ends(e.K) {
 				end = k
 			}
@@ -143,12 +159,14 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 			start, end = -1, -1
 		}
 	}
+
 	if start < 0 {
 		for k, e := range evs {
 			if e.K == session.KindTurnEnd && slices.Contains(e.Files, path) {
 				end = k
 			}
 		}
+
 		for k := end - 1; k >= 0 && end >= 0; k-- {
 			if evs[k].K == session.KindTurnStart {
 				start = k
@@ -156,6 +174,7 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 			}
 		}
 	}
+
 	if start < 0 && end < 0 {
 		return nil
 	}
@@ -164,6 +183,7 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 	if before < 0 {
 		before = end
 	}
+
 	for _, e := range evs[:before] {
 		if e.K == session.KindTurnEnd && slices.Contains(e.Files, path) {
 			earlier++
@@ -172,6 +192,7 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 
 	oneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	out := []string{"why   the agent changed it in a turn\n"}
+
 	if start >= 0 {
 		st := evs[start]
 		why := m.turnPurpose(evs[:start], st)
@@ -182,16 +203,20 @@ func (m *Model) fileIntent(id, path string, touched time.Time) []string {
 				break
 			}
 		}
+
 		out[0] = fmt.Sprintf("why   %s for %s\n", st.T.Format("15:04"), oneLine(why))
 	}
+
 	if end >= 0 && evs[end].K == session.KindTurnEnd {
 		if said := oneLine(evs[end].X); said != "" {
 			out = append(out, "      the agent said “"+said+"”\n")
 		}
 	}
+
 	if earlier > 0 {
 		out = append(out, fmt.Sprintf("      and %d earlier turn(s)\n", earlier))
 	}
+
 	return append(out, "\n")
 }
 
@@ -205,15 +230,18 @@ func (m *Model) turnPurpose(before []session.Event, start session.Event) string 
 	if start.V == "typed" {
 		return "a prompt you typed in the agent's pane"
 	}
+
 	for k := len(before) - 1; k >= 0; k-- {
 		e := before[k]
 		if start.T.Sub(e.T) > fromQueueWithin {
 			break
 		}
+
 		if e.K == session.KindSend {
 			return sentFrom(e.V) + quoted(e)
 		}
 	}
+
 	return "a message from cicoria"
 }
 
@@ -224,6 +252,7 @@ func (m *Model) turnPurpose(before []session.Event, start session.Event) string 
 func (m *Model) turnKey(key string) tea.Cmd {
 	tv := m.timeline.turn
 	items := len(tv.files) + len(tv.commits)
+
 	switch key {
 	case "esc", "q":
 		m.timeline.turn = nil
@@ -245,6 +274,7 @@ func (m *Model) turnKey(key string) tea.Cmd {
 			// Nothing to open: the session itself is what there is.
 			m.timeline.back = modeWorkspace
 			m.closeTimeline()
+
 			return m.switchTo(i)
 		}
 		// Notes written in what opens are for this session.
@@ -254,9 +284,12 @@ func (m *Model) turnKey(key string) tea.Cmd {
 		} else {
 			m.openCommit(tv.commits[tv.cursor-len(tv.files)])
 		}
+
 		m.view.back = modeTimeline
+
 		return cmd
 	}
+
 	return nil
 }
 
@@ -267,6 +300,7 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 		m.showFile(path)
 		return
 	}
+
 	m.view.dir, m.view.path, m.view.diff, m.view.commit = s.Dir, path, true, nil
 	m.view.output = nil
 	m.view.plain, m.view.refs = nil, nil
@@ -275,6 +309,7 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 	m.mode = modeView
 
 	c := git.Change{Path: path}
+
 	if changes, err := git.Status(s.Dir, s.Base); err == nil {
 		for _, ch := range changes {
 			if ch.Path == path {
@@ -282,6 +317,7 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 			}
 		}
 	}
+
 	diff, err := git.Diff(s.Dir, c, s.Base)
 	switch {
 	case err != nil:
@@ -293,6 +329,7 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
 		m.view.refs = ui.DiffRefs(diff)
 	}
+
 	m.markNotes()
 }
 
@@ -301,29 +338,36 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 func (m *Model) renderTurn(width, height int) []string {
 	tv := m.timeline.turn
 	inner := width - 2
+
 	when := tv.start.Format("15:04") + " → " + tv.end.Format("15:04")
 	if tv.open {
 		when = tv.start.Format("15:04") + " → now"
 	}
+
 	lines := []string{" " + when + " · " + span(tv.end.Sub(tv.start))}
 	if tv.guessed {
 		lines = append(lines, ui.Dim.Render(" this agent does not say when it works: the turn is guessed from its screen"))
 	} else {
 		lines = append(lines, " for "+tv.from)
 	}
+
 	if tv.said != "" {
 		lines = append(lines, "", ui.Dim.Render(" it said: ")+tv.said)
 	}
+
 	k := 0
 	item := func(text string) string {
 		selected := k == tv.cursor
 		k++
+
 		lead := "   "
 		if selected {
 			lead = " ▸ "
 		}
+
 		return ui.Selected(lead+text, inner, selected, true)
 	}
+
 	if len(tv.files) > 0 {
 		lines = append(lines, "", fmt.Sprintf(" changed %d file(s)", len(tv.files)))
 		for _, f := range tv.files {
@@ -332,16 +376,19 @@ func (m *Model) renderTurn(width, height int) []string {
 	} else if !tv.guessed && !tv.open {
 		lines = append(lines, "", ui.Dim.Render(" no file was changed through the agent's tools"))
 	}
+
 	if len(tv.commits) > 0 {
 		lines = append(lines, "", fmt.Sprintf(" %d commit(s)", len(tv.commits)))
 		for _, c := range tv.commits {
 			lines = append(lines, item(c.Short+" "+c.Subject))
 		}
 	}
+
 	h := min(len(lines)+2, height)
 	// The cursor stays in sight.
 	if over := len(lines) - (h - 2); over > 0 {
 		lines = lines[min(over, max(tv.cursor, 0)):]
 	}
+
 	return ui.Box(tv.name+" · turn", lines, width, h, true)
 }

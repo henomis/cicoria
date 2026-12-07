@@ -33,6 +33,7 @@ func TestFilesMore(t *testing.T) {
 	if got := ansi.Strip(strings.Join(m.renderFiles(rect{w: 30, h: 10}), "\n")); !strings.Contains(got, "… more") || !strings.Contains(got, "c.go") {
 		t.Errorf("tall panel:\n%s", got)
 	}
+
 	if got := ansi.Strip(strings.Join(m.renderFiles(rect{w: 30, h: 3}), "\n")); !strings.Contains(got, "c.go") {
 		t.Errorf("one-row panel hides the cursor row:\n%s", got)
 	}

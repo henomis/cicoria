@@ -254,9 +254,11 @@ func (p *prompt) step(back bool) {
 	if len(p.history) == 0 {
 		return
 	}
+
 	if p.hist == -1 {
 		p.draft = p.input.Value()
 	}
+
 	switch {
 	case back && p.hist < len(p.history)-1:
 		p.hist++
@@ -265,10 +267,12 @@ func (p *prompt) step(back bool) {
 	default:
 		return
 	}
+
 	if p.hist == -1 {
 		p.input.Set(p.draft)
 		return
 	}
+
 	p.input.Set(p.history[p.hist])
 }
 
@@ -377,6 +381,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	self, _ := os.Executable()
 	alone := !session.InUse(dir)
 
@@ -405,15 +410,18 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	} else if len(st.Sessions) == 0 {
 		m.hintWorkspaces()
 	}
+
 	if st.Version < session.StateVersion {
 		m.conversationsFromHistory(st.Sessions)
 	}
+
 	for _, saved := range st.Sessions {
 		if a := m.adapter(saved.Agent); a != nil {
 			sdir := saved.Dir
 			if sdir == "" {
 				sdir = dir
 			}
+
 			s := session.New(saved.ID, saved.Name, sdir, a)
 			s.Conversation, s.Base, s.Notes = saved.Conversation, saved.Base, saved.Notes
 			s.Worktree, s.Description = saved.Worktree, saved.Description
@@ -421,6 +429,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			if m.ownPorts(saved.Port) {
 				s.Port = saved.Port
 			}
+
 			s.Uncommitted = cfg.Changes != config.ChangesSession
 			// A queue left from last time waits for a go: opening cicoria
 			// must not send messages by itself.
@@ -428,26 +437,33 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			m.sessions = append(m.sessions, s)
 		}
 	}
+
 	if len(m.sessions) == 0 {
 		a := m.adapter(cfg.DefaultAgent)
 		if a == nil {
 			m.unlock()
+
 			_ = srv.Close()
+
 			return nil, fmt.Errorf("default agent %q is not configured", cfg.DefaultAgent)
 		}
+
 		s := session.New(session.NewID(), m.newName(a, nil), dir, a)
 		s.Base, _ = git.Head(dir)
 		s.Uncommitted = cfg.Changes != config.ChangesSession
+
 		m.sessions = append(m.sessions, s)
 		if !m.twice {
 			m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
 		}
 	}
+
 	for _, s := range m.sessions {
 		if s.Port == 0 {
 			s.Port = m.freePorts()
 		}
 	}
+
 	m.active = max(min(st.Active, len(m.sessions)-1), 0)
 	m.sessionCursor = m.active
 	m.cards = st.Cards
@@ -463,6 +479,7 @@ func (m *Model) adapter(name string) agent.Adapter {
 			return a
 		}
 	}
+
 	return nil
 }
 
@@ -471,10 +488,12 @@ func (m *Model) adapter(name string) agent.Adapter {
 func (m *Model) newName(a agent.Adapter, free func(name string) bool) string {
 	for n := 1; ; n++ {
 		name := fmt.Sprintf("%s-%d", a.Name(), n)
+
 		taken := free != nil && !free(name)
 		for _, s := range m.sessions {
 			taken = taken || s.Name == name
 		}
+
 		if !taken {
 			return name
 		}
@@ -487,6 +506,7 @@ func (m *Model) project() string {
 	if s := m.current(); s != nil {
 		return s.Dir
 	}
+
 	return m.dir
 }
 
@@ -497,6 +517,7 @@ func (m *Model) tree() *ui.Tree {
 	if m.trees[dir] == nil {
 		m.trees[dir] = ui.NewTree()
 	}
+
 	return m.trees[dir]
 }
 
@@ -505,6 +526,7 @@ func (m *Model) current() *session.Session {
 	if m.active < 0 || m.active >= len(m.sessions) {
 		return nil
 	}
+
 	return m.sessions[m.active]
 }
 
@@ -516,13 +538,16 @@ func (m *Model) target() *session.Session {
 	if m.mode == modeBoard {
 		return m.boardItem().s
 	}
+
 	i := m.active
 	if m.focus == focusSessions {
 		i = m.sessionCursor
 	}
+
 	if i < 0 || i >= len(m.sessions) {
 		return nil
 	}
+
 	return m.sessions[i]
 }
 
@@ -533,6 +558,7 @@ func (m *Model) byID(id string) (*session.Session, int) {
 			return s, i
 		}
 	}
+
 	return nil, -1
 }
 
@@ -542,6 +568,7 @@ func (m *Model) splitWith() *session.Session {
 	if s, i := m.byID(m.split); s != nil && i != m.active {
 		return s
 	}
+
 	return nil
 }
 
@@ -551,6 +578,7 @@ func (m *Model) other() *session.Session {
 	if m.layout().other.h == 0 {
 		return nil
 	}
+
 	return m.splitWith()
 }
 
@@ -560,6 +588,7 @@ func (m *Model) pane(s *session.Session) rect {
 	if l.other.h > 0 && s == m.splitWith() {
 		return l.other
 	}
+
 	return l.agent
 }
 
@@ -581,9 +610,11 @@ func (m *Model) save() {
 		if s.Setup {
 			continue
 		}
+
 		if i <= m.active {
 			st.Active = len(st.Sessions)
 		}
+
 		st.Sessions = append(st.Sessions, session.Saved{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Dir: s.Dir, Conversation: s.Conversation, Base: s.Base,
 			Description: s.Description, Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
@@ -591,6 +622,7 @@ func (m *Model) save() {
 			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
 		})
 	}
+
 	if err := session.SaveState(session.StatePath(m.dir), st); err != nil {
 		m.say("could not save sessions: " + err.Error())
 	}
@@ -610,13 +642,17 @@ func (m *Model) Close() error {
 	for _, s := range slices.Concat(m.sessions, m.stopping) {
 		stopping.Go(s.Close)
 	}
+
 	stopping.Wait()
 	m.stopWeb()
 	m.history.Record(session.Event{K: session.KindRunEnd})
+
 	if err := m.history.Close(); err != nil && !m.declined {
 		fmt.Fprintln(os.Stderr, "cicoria: could not write the history:", err)
 	}
+
 	m.unlock()
+
 	return m.ipc.Close()
 }
 
@@ -666,6 +702,7 @@ func waitHook(srv *ipc.Server) tea.Cmd {
 		if !ok {
 			return nil
 		}
+
 		return hookMsg(ev)
 	}
 }
@@ -676,6 +713,7 @@ func (m *Model) reviewBase() string {
 	if s := m.current(); s != nil && !s.Uncommitted {
 		return s.Base
 	}
+
 	return ""
 }
 
@@ -685,6 +723,7 @@ func (m *Model) sessionBase() string {
 	if s := m.current(); s != nil {
 		return s.Base
 	}
+
 	return ""
 }
 
@@ -700,25 +739,32 @@ func (m *Model) refresh() tea.Cmd {
 	if m.refreshing {
 		return nil
 	}
+
 	m.refreshing = true
 	dir, base, since, commit := m.project(), m.reviewBase(), m.sessionBase(), m.commit
 	// What an ignored directory, or one outside a repository, holds is only
 	// read while it is open.
 	ignored, open := m.showIgnored, m.tree().Open()
+
 	return func() tea.Msg {
 		msg := refreshMsg{dir: dir, base: base, since: since, commit: commit}
+
 		msg.files, msg.more, _ = git.Files(dir, open)
 		if ignored {
 			var more bool
+
 			msg.ignored, more = git.Ignored(dir, open)
 			msg.more = msg.more || more
 		}
+
 		if base != "" && !git.Exists(dir, base) {
 			base, msg.lost = "", true
 		}
+
 		if base != "" {
 			msg.commits = git.Commits(dir, base)
 		}
+
 		if since != "" && git.Exists(dir, since) {
 			msg.log, _ = git.Log(dir, since)
 		}
@@ -726,14 +772,17 @@ func (m *Model) refresh() tea.Cmd {
 		if commit != "" && !slices.ContainsFunc(msg.log, func(c git.Commit) bool { return c.Hash == commit }) {
 			commit = ""
 		}
+
 		changes, err := git.Status(dir, base)
 		if commit != "" {
 			changes, err = git.CommitStatus(dir, commit)
 		}
+
 		if err == nil {
 			msg.changes, msg.repo = changes, true
 			msg.branch = git.Branch(dir)
 		}
+
 		return msg
 	}
 }
@@ -742,10 +791,12 @@ func (m *Model) refresh() tea.Cmd {
 func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
 	m.play(ui.Bloom, "cicoria", nil)
+
 	var cmds []tea.Cmd
 	for _, s := range m.sessions {
 		cmds = append(cmds, m.start(s))
 	}
+
 	return tea.Batch(cmds...)
 }
 
@@ -753,11 +804,13 @@ func (m *Model) startAll() tea.Cmd {
 func (m *Model) start(s *session.Session) tea.Cmd {
 	pane := m.pane(s)
 	m.track(s)
+
 	err := s.Start(agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage}, pane.w, pane.h)
 	if err != nil {
 		m.say(err.Error())
 		return nil
 	}
+
 	return waitOutput(s.ID, s.Term)
 }
 
@@ -779,13 +832,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if s := m.current(); m.focus == focusQueue && (s == nil || len(s.Queue) == 0) {
 		m.focus = focusAgent
 	}
+
 	if m.focus == focusCommits && !m.showsLog() {
 		m.focus = focusAgent
 	}
+
 	if m.anim != nil && !m.animating {
 		m.animating = true
 		cmd = tea.Batch(cmd, frame())
 	}
+
 	return m, cmd
 }
 
@@ -797,6 +853,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.resize()
 			return nil
 		}
+
 		m.started = true
 		if m.twice {
 			// Two of them would run the same agents on the same conversations.
@@ -807,15 +864,19 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				no:     func() tea.Cmd { m.declined, m.history = true, nil; return tea.Quit },
 				always: true,
 			}
+
 			return nil
 		}
+
 		return m.startAll()
 
 	case frameMsg:
 		if m.anim != nil && time.Since(m.anim.start) < animFor {
 			return frame()
 		}
+
 		m.animating = false
+
 		return m.stopAnim()
 
 	case tea.FocusMsg:
@@ -831,7 +892,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if s == nil || s.Term != msg.term {
 			return nil
 		}
+
 		s.NoteOutput(m.watching(i), time.Now())
+
 		return waitOutput(msg.id, msg.term)
 
 	case exitMsg:
@@ -839,10 +902,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if s == nil || s.Term != msg.term {
 			return nil
 		}
+
 		if m.closesOnExit(s) {
 			m.say(s.Name + " exited")
 			return m.closeSession(i)
 		}
+
 		s.Exit(m.watching(i))
 		// Over the full-screen view the status of the session is not on
 		// screen; in the workspace it is, and a restart said there is over.
@@ -855,6 +920,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// agent deleted it, starts a new one the next time.
 		if s.Conversation != "" && time.Since(s.Started) < startupGrace {
 			s.Conversation = ""
+
 			m.save()
 			m.say(s.Name + " could not continue its conversation: restart it to start a new one")
 		}
@@ -882,10 +948,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case statsMsg:
 		m.stats.loading = false
+
 		m.stats.file = msg.events
 		if m.mode == modeHealth {
 			m.countHealth(time.Now())
 		}
+
 		if msg.err != nil {
 			m.say("could not read the history: " + msg.err.Error())
 		}
@@ -909,6 +977,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case hookMsg:
 		cmd := m.handleHook(ipc.Event(msg))
 		m.publish()
+
 		return tea.Batch(cmd, waitHook(m.ipc))
 
 	case webMsg:
@@ -916,6 +985,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.srv != m.web {
 			return nil
 		}
+
 		return tea.Batch(m.handleWeb(msg.Action), waitWeb(m.web))
 
 	case tickMsg:
@@ -929,12 +999,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.stale = false
 			return m.refresh()
 		}
+
 		if s := m.current(); msg.lost && s != nil {
 			// A history that was rewritten took the starting point with it.
 			s.Base = ""
+
 			m.save()
 			m.say("the commit " + s.Name + " started from is gone: showing what is not committed")
 		}
+
 		m.applyRefresh(msg)
 
 	case openedMsg:
@@ -956,15 +1029,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.showOutput(msg.r)
 			return m.tickOutput(msg.r)
 		}
+
 		return nil
 
 	case editorMsg:
 		if msg.err != nil {
 			m.say("editor: " + msg.err.Error())
 		}
+
 		if m.mode == modeView {
 			m.reloadView()
 		}
+
 		return m.refresh()
 
 	case tea.KeyPressMsg:
@@ -1006,14 +1082,18 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 			m.say("a call from an agent came too late and was dropped")
 			return nil
 		}
+
 		r, cmd := m.handleCall(ev.Session, *ev.Call)
 		ev.Answer(r)
+
 		return cmd
 	}
+
 	s, i := m.byID(ev.Session)
 	if s == nil {
 		return nil
 	}
+
 	u, ok := s.Adapter.MapEvent(ev)
 	if !ok {
 		return nil
@@ -1022,19 +1102,23 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	if u.Usage != nil && len(u.Usage.Limits) > 0 {
 		m.limits = u.Usage.Limits
 	}
+
 	before, conversation := s.Status, s.Conversation
 	now := time.Now()
 	turnStart, inTurn := m.turnFrom[s.ID]
 	s.Apply(u, m.watching(i), now)
 	m.recordTurn(s, u, now)
+
 	if s.Conversation != conversation {
 		m.save()
 	}
+
 	if u.Failed {
 		m.say(s.Name + ": the turn ended on an error")
 	}
 
 	var cmds []tea.Cmd
+
 	cmds = append(cmds, m.answer(s, u))
 	if u.TurnEnded {
 		cmds = append(cmds, m.trySend(s))
@@ -1042,13 +1126,16 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 			cmds = append(cmds, touchedSince(s, turnStart))
 		}
 	}
+
 	cmds = append(cmds, whenReady(s, before))
 	if u.File != "" && i == m.active {
 		cmds = append(cmds, m.refresh())
 	}
+
 	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.cfg.Notify && m.hold == nil {
 		cmds = append(cmds, notify(s.Name+" needs input"))
 	}
+
 	return tea.Batch(cmds...)
 }
 
@@ -1059,21 +1146,27 @@ func whenReady(s *session.Session, before agent.Status) tea.Cmd {
 	if before != agent.Starting || s.Status != agent.Idle || len(s.Queue) == 0 || s.Paused {
 		return nil
 	}
+
 	id, t := s.ID, s.Term
+
 	return tea.Tick(readyAfter, func(time.Time) tea.Msg { return readyMsg{id, t} })
 }
 
 func (m *Model) handleTick(now time.Time) tea.Cmd {
 	m.checkRead(now)
+
 	var ready []tea.Cmd
+
 	for i, s := range m.sessions {
 		before := s.Status
 		s.Tick(m.watching(i), now)
 		ready = append(ready, whenReady(s, before))
 	}
+
 	if m.message != "" && now.Sub(m.messageAt) > messageFor {
 		m.message = ""
 	}
+
 	m.ticks++
 	if m.ticks%meterTicks == 0 {
 		// The history the health view counts changes slowly: it is looked at
@@ -1086,7 +1179,9 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 			m.meter = levelOf(m.health.rules)
 		}
 	}
+
 	m.publish()
+
 	if err := m.history.Flush(now); err != nil && m.ticks%120 == 0 {
 		m.say("could not write the history: " + err.Error())
 	}
@@ -1098,13 +1193,16 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 		if !m.blurred {
 			ready = append(ready, m.refresh())
 		}
+
 		if m.mode == modeBoard && !m.blurred || m.web != nil {
 			ready = append(ready, m.pollBoard())
 		}
+
 		if m.mode == modeTimeline && !m.blurred && m.ticks%(refreshTicks*5) == 0 {
 			ready = append(ready, m.pollTimeline())
 		}
 	}
+
 	return tea.Batch(ready...)
 }
 
@@ -1113,26 +1211,31 @@ func (m *Model) applyRefresh(msg refreshMsg) {
 	m.files, m.filesMore, m.ignored = msg.files, msg.more, msg.ignored
 	m.tree().SetFiles(msg.files, msg.ignored)
 	m.repo = msg.repo
+
 	m.changesBase, m.commits, m.branch = msg.base, msg.commits, msg.branch
 	if msg.lost {
 		m.changesBase = ""
 	}
+
 	m.applyLog(msg.log)
 
 	// Keep the cursor on the same file while the list changes around it,
 	// unless this is another project altogether.
 	var selected string
+
 	if msg.dir != m.shown {
 		m.shown, m.changeCursor, m.changeTop = msg.dir, 0, 0
 	} else if m.changeCursor < len(m.changes) {
 		selected = m.changes[m.changeCursor].Path
 	}
+
 	m.changes = msg.changes
 	for i, c := range m.changes {
 		if c.Path == selected {
 			m.changeCursor = i
 		}
 	}
+
 	m.changeCursor = max(min(m.changeCursor, len(m.changes)-1), 0)
 
 	// A file the agent changed that is no longer among the changes, as one
@@ -1143,6 +1246,7 @@ func (m *Model) applyRefresh(msg refreshMsg) {
 		for _, c := range m.changes {
 			changed[c.Path] = true
 		}
+
 		for path := range s.Touched {
 			if !changed[path] && s.Unread(path) {
 				s.MarkRead(path, time.Now())
@@ -1158,14 +1262,18 @@ func (m *Model) applyLog(log []git.Commit) {
 	if m.logCursor < len(m.log) {
 		selected = m.log[m.logCursor].Hash
 	}
+
 	m.log = log
 	found := false
+
 	for i, c := range m.log {
 		if c.Hash == selected {
 			m.logCursor = i
 		}
+
 		found = found || c.Hash == m.commit
 	}
+
 	m.logCursor = max(min(m.logCursor, len(m.log)-1), 0)
 	if m.commit != "" && !found {
 		m.commit = ""
@@ -1180,8 +1288,10 @@ func (m *Model) narrow(hash string) tea.Cmd {
 	if s := m.current(); hash != "" && s != nil {
 		s.Uncommitted = false
 	}
+
 	m.commit = hash
 	m.changeCursor, m.changeTop = 0, 0
+
 	return m.refreshNow()
 }
 
@@ -1192,6 +1302,7 @@ func (m *Model) change(path string) (git.Change, bool) {
 			return c, true
 		}
 	}
+
 	return git.Change{}, false
 }
 
@@ -1203,6 +1314,7 @@ func notify(text string) tea.Cmd {
 				_ = exec.Command(path, argv[1:]...).Run()
 			}
 		}
+
 		return nil
 	}
 }
@@ -1221,6 +1333,7 @@ func notifier(goos, text string) []string {
 			"--", text,
 		}
 	}
+
 	return []string{"notify-send", "--app-name=cicoria", "cicoria", text}
 }
 
@@ -1230,9 +1343,11 @@ func (m *Model) send(k tea.KeyPressMsg) {
 	if s == nil || s.Term == nil || s.Status == agent.Exited {
 		return
 	}
+
 	if m.scrollKey(s, k.String()) {
 		return
 	}
+
 	now := time.Now()
 	m.recordKey(s, k.String(), now)
 	s.NoteInput(now)
@@ -1246,7 +1361,9 @@ func (m *Model) scrollKey(s *session.Session, key string) bool {
 	if s.Term.OwnsScrolling() {
 		return false
 	}
+
 	page := max(m.layout().agent.h-1, 1)
+
 	switch key {
 	case "pgup", "shift+pgup":
 		s.Term.Scroll(page)
@@ -1255,9 +1372,12 @@ func (m *Model) scrollKey(s *session.Session, key string) bool {
 		if s.Term.Scrolled() == 0 {
 			return false
 		}
+
 		s.Term.Scroll(-page)
+
 		return true
 	}
+
 	return false
 }
 

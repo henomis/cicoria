@@ -34,6 +34,7 @@ func TestTeardownTimeout(t *testing.T) {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
 	defer func(d time.Duration) { teardownTimeout = d }(teardownTimeout)
+
 	teardownTimeout = 200 * time.Millisecond
 	// The sleep is a program the shell starts, and holds its output open.
 	pidFile := filepath.Join(t.TempDir(), "pid")
@@ -46,13 +47,16 @@ func TestTeardownTimeout(t *testing.T) {
 	if d := time.Since(start); d >= time.Second {
 		t.Errorf("the teardown was stopped after %s", d)
 	}
+
 	if !strings.Contains(kept, "took more than") {
 		t.Errorf("teardown = %q, want it kept for taking too long", kept)
 	}
+
 	data, err := os.ReadFile(pidFile)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil {
 		t.Fatal(err)

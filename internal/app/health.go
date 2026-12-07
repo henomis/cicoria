@@ -110,6 +110,7 @@ func (r rule) of(n int) string {
 	if r.dur {
 		return orDash(time.Duration(n) * time.Minute)
 	}
+
 	return fmt.Sprint(n)
 }
 
@@ -121,6 +122,7 @@ func (r rule) next() (level, int, bool) {
 	case levelRaised:
 		return levelHigh, r.high, true
 	}
+
 	return levelRaised, r.raised, true
 }
 
@@ -146,11 +148,13 @@ type live struct {
 // general.
 func levelOf(rules []rule) level {
 	l := levelLow
+
 	for _, r := range rules {
 		if !r.general {
 			l = max(l, r.lvl)
 		}
 	}
+
 	return l
 }
 
@@ -161,11 +165,13 @@ func top(rules []rule) (rule, bool) {
 	if l == levelLow {
 		return rule{}, false
 	}
+
 	for _, r := range rules {
 		if r.lvl == l && !r.general {
 			return r, true
 		}
 	}
+
 	return rule{}, false
 }
 
@@ -180,6 +186,7 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 		case r.val >= r.raised:
 			r.lvl = levelRaised
 		}
+
 		return r
 	}
 
@@ -193,26 +200,37 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 	crowd := summarize(events, hour, now, 1, quietWho(in.shells)).together[crowdAgents-1]
 	switches := len(switchTimes(events, hour, now))
 
-	crowdRule := at(rule{label: fmt.Sprintf("%d+ agents at once, last hour", crowdAgents), short: fmt.Sprintf("%d+ agents, 1 h", crowdAgents),
+	crowdRule := at(rule{
+		label: fmt.Sprintf("%d+ agents at once, last hour", crowdAgents), short: fmt.Sprintf("%d+ agents, 1 h", crowdAgents),
 		val: minutes(crowd), raised: minutes(crowdRaised), high: minutes(crowdHigh), dur: true,
-		hint: fmt.Sprintf("%d working now; fewer agents at once lowers it", in.working)})
+		hint: fmt.Sprintf("%d working now; fewer agents at once lowers it", in.working),
+	})
 	if in.working >= crowdAgents && crowdRule.lvl == levelLow {
 		crowdRule.lvl = levelRaised
 	}
+
 	return []rule{
-		at(rule{label: "acting without a 15-minute pause", short: "no 15-min pause",
+		at(rule{
+			label: "acting without a 15-minute pause", short: "no 15-min pause",
 			val: minutes(in.active), raised: minutes(stretchRaised), high: minutes(stretchHigh), dur: true, general: true,
-			hint: "a 15-minute pause ends it; z holds everything"}),
-		at(rule{label: "active in the last 24 hours", short: "active, 24 h",
+			hint: "a 15-minute pause ends it; z holds everything",
+		}),
+		at(rule{
+			label: "active in the last 24 hours", short: "active, 24 h",
 			val: minutes(active), raised: minutes(activeRaised), high: minutes(activeHigh), dur: true, general: true,
-			hint: "pauses left out; a pause stops it growing"}),
+			hint: "pauses left out; a pause stops it growing",
+		}),
 		crowdRule,
-		at(rule{label: "acts in another session, last hour", short: "switches, 1 h",
+		at(rule{
+			label: "acts in another session, last hour", short: "switches, 1 h",
 			val: switches, raised: switchesRaised, high: switchesHigh,
-			hint: "stay longer on one session"}),
-		at(rule{label: "changed files not read", short: "not read",
+			hint: "stay longer on one session",
+		}),
+		at(rule{
+			label: "changed files not read", short: "not read",
 			val: in.unread, raised: unreadRaised, high: unreadHigh, general: true,
-			hint: "open their diffs in the changes panel, listed below"}),
+			hint: "open their diffs in the changes panel, listed below",
+		}),
 	}
 }
 
@@ -221,8 +239,11 @@ func healthRules(events []session.Event, in live, now time.Time) []rule {
 // session, or its close, which ends its period, and the runs of cicoria.
 func eventsSince(events []session.Event, from time.Time) []session.Event {
 	i, _ := slices.BinarySearchFunc(events, from, func(e session.Event, t time.Time) int { return e.T.Compare(t) })
+
 	var before []session.Event
+
 	seen := map[string]bool{}
+
 	for k := i - 1; k >= 0; k-- {
 		switch e := events[k]; {
 		case e.K == session.KindRunStart || e.K == session.KindRunEnd:
@@ -232,7 +253,9 @@ func eventsSince(events []session.Event, from time.Time) []session.Event {
 			before = append(before, e)
 		}
 	}
+
 	slices.Reverse(before)
+
 	return append(before, events[i:]...)
 }
 
@@ -254,6 +277,7 @@ func humanAct(e session.Event) bool {
 	case session.KindSend, session.KindQueue:
 		return e.Src == session.FromTUI || e.Src == session.FromWeb
 	}
+
 	return false
 }
 
@@ -262,16 +286,21 @@ func humanAct(e session.Event) bool {
 // without acting there is no switch.
 func switchTimes(events []session.Event, from, now time.Time) []time.Time {
 	var out []time.Time
+
 	last := ""
+
 	for _, e := range events {
 		if !humanAct(e) || e.S == "" || e.T.After(now) {
 			continue
 		}
+
 		if last != "" && e.S != last && !e.T.Before(from) {
 			out = append(out, e.T)
 		}
+
 		last = e.S
 	}
+
 	return out
 }
 
@@ -279,12 +308,15 @@ func switchTimes(events []session.Event, from, now time.Time) []time.Time {
 // order.
 func humanActs(events []session.Event, from, now time.Time) []time.Time {
 	var acts []time.Time
+
 	for _, e := range events {
 		if humanAct(e) && !e.T.Before(from) && !e.T.After(now) {
 			acts = append(acts, e.T)
 		}
 	}
+
 	slices.SortFunc(acts, time.Time.Compare)
+
 	return acts
 }
 
@@ -299,6 +331,7 @@ func stretches(acts []time.Time, now time.Time) (longest, total, last time.Durat
 	if len(acts) == 0 {
 		return 0, 0, 0, 0
 	}
+
 	start := acts[0]
 	for i := 1; i < len(acts); i++ {
 		if acts[i].Sub(acts[i-1]) >= breakMin {
@@ -308,12 +341,14 @@ func stretches(acts []time.Time, now time.Time) (longest, total, last time.Durat
 			start = acts[i]
 		}
 	}
+
 	end := now
 	if a := acts[len(acts)-1]; now.Sub(a) >= breakMin {
 		end = a
 	} else {
 		last = now.Sub(start)
 	}
+
 	return max(longest, end.Sub(start)), total + end.Sub(start), last, breaks
 }
 
@@ -345,10 +380,12 @@ func healthSum(events []session.Event, from, now time.Time, days int, in live) h
 		y, mo, d := t.Date()
 		return time.Date(y, mo, d, 0, 0, 0, 0, t.Location())
 	}
+
 	byDay := map[time.Time][]time.Time{dayOf(now): nil}
 	for _, t := range acts {
 		byDay[dayOf(t)] = append(byDay[dayOf(t)], t)
 	}
+
 	for day, dayActs := range byDay {
 		_, active, _, _ := stretches(dayActs, minTime(day.AddDate(0, 0, 1), since))
 		// shortcut: the stretch on now counts for today alone, even when
@@ -356,26 +393,32 @@ func healthSum(events []session.Event, from, now time.Time, days int, in live) h
 		if day.Equal(dayOf(now)) {
 			active += live
 		}
+
 		h.dayPeak = max(h.dayPeak, active)
 	}
+
 	perHour := map[time.Time]int{}
 	for _, t := range switchTimes(events, from, now) {
 		perHour[t.Truncate(time.Hour)]++
 	}
+
 	for _, n := range perHour {
 		h.switchPeak = max(h.switchPeak, n)
 	}
+
 	return h
 }
 
 // workingNow is how many agents work now.
 func (m *Model) workingNow() int {
 	n := 0
+
 	for _, s := range m.sessions {
 		if !isShell(s.Adapter) && s.Status == agent.Working {
 			n++
 		}
 	}
+
 	return n
 }
 
@@ -385,13 +428,16 @@ func (m *Model) liveHealth(now time.Time) live {
 	if !m.lastKey.IsZero() && now.Sub(m.lastKey) < breakMin {
 		in.active = now.Sub(m.activeFrom)
 	}
+
 	for _, s := range m.sessions {
 		if isShell(s.Adapter) {
 			in.shells = append(in.shells, s.ID)
 			continue
 		}
+
 		in.unread += s.UnreadCount()
 	}
+
 	return in
 }
 
@@ -427,10 +473,12 @@ func (m *Model) openHealth() tea.Cmd {
 		m.closeHealth()
 		return nil
 	}
+
 	m.health.back = modeWorkspace
 	if m.mode == modeBoard || m.commandFrom == modeBoard {
 		m.health.back = modeBoard
 	}
+
 	m.health.rng, m.health.top = 0, 0
 	m.countHealth(time.Now())
 	m.mode = modeHealth
@@ -444,6 +492,7 @@ func (m *Model) closeHealth() { m.mode = m.health.back }
 // healthKey handles the keys of the health view.
 func (m *Model) healthKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
+
 	if m.prefix {
 		m.prefix = false
 		// The key that opened the view closes it.
@@ -451,13 +500,17 @@ func (m *Model) healthKey(k tea.KeyPressMsg) tea.Cmd {
 			m.closeHealth()
 			return nil
 		}
+
 		return m.runPrefix(k)
 	}
+
 	if key == m.cfg.Prefix {
 		m.prefix = true
 		return nil
 	}
+
 	page := max(m.height-2, 1)
+
 	switch key {
 	case "esc", "q":
 		m.closeHealth()
@@ -483,6 +536,7 @@ func (m *Model) healthKey(k tea.KeyPressMsg) tea.Cmd {
 		m.closeHealth()
 		return m.startHold()
 	}
+
 	return nil
 }
 
@@ -504,54 +558,67 @@ func (m *Model) renderHealth() []string {
 	if r, ok := top(rules); ok {
 		risk += " (" + r.label + ")"
 	}
+
 	title := fmt.Sprintf(" health  %s · %s", filepath.Base(m.dir), risk)
 	rows := []string{ui.Reverse.Render(ui.Fit(title, w)), "", section("load now · live", w)}
+
 	for _, general := range []bool{false, true} {
 		if general {
 			rows = append(rows, "", section("general workload · not in the load meter", w))
 		}
+
 		for _, r := range rules {
 			if r.general != general {
 				continue
 			}
+
 			rows = append(rows, ui.Fit(healthRow(r, wide), w))
 			if r.lvl > levelLow || r.near() {
 				hint := fmt.Sprintf("            raised %s · high %s · %s", r.of(r.raised), r.of(r.high), r.hint)
 				if !wide {
 					hint = "   " + r.hint
 				}
+
 				rows = append(rows, ui.Dim.Render(ui.Fit(hint, w)))
 			}
 		}
 	}
 
 	var ranges []string
+
 	for i := range statsRanges {
 		name := "today"
 		if statsRanges[i] > 1 {
 			name = fmt.Sprintf("%d days", statsRanges[i])
 		}
+
 		if i == m.health.rng {
 			name = "[" + name + "]"
 		}
+
 		ranges = append(ranges, name)
 	}
+
 	head := strings.Join(ranges, "  ") + " · from the history, h/l"
 	if m.stats.loading {
 		head += " · reading…"
 	}
+
 	over := func(d, mark time.Duration) string {
 		if d >= mark && mark > 0 {
 			return "over the raised mark of " + span(mark)
 		}
+
 		return ""
 	}
 	line := func(label, value, note string) string {
 		if !wide {
 			return ui.Fit(fmt.Sprintf("  %-6s %s", value, label), w)
 		}
+
 		return ui.Fit(fmt.Sprintf("  %-42s %-6s %s", label, value, ui.Warn.Render(note)), w)
 	}
+
 	rows = append(rows, "", section(head, w),
 		line("longest stretch without a 15-minute pause", orDash(sum.longest), over(sum.longest, stretchRaised)),
 		line("breaks of 15 minutes or more", fmt.Sprint(sum.breaks), ""),
@@ -563,10 +630,12 @@ func (m *Model) renderHealth() []string {
 			line("active time, pauses left out", orDash(sum.active), ""),
 			line("most active time in one day", orDash(sum.dayPeak), over(sum.dayPeak, activeRaised)))
 	}
+
 	switchNote := ""
 	if sum.switchPeak >= switchesRaised {
 		switchNote = fmt.Sprintf("over the raised mark of %d", switchesRaised)
 	}
+
 	rows = append(rows,
 		line(fmt.Sprintf("time with %d+ agents at once, in all", crowdAgents), orDash(sum.crowd), ""),
 		line("most switches in one hour", fmt.Sprint(sum.switchPeak), switchNote),
@@ -574,21 +643,25 @@ func (m *Model) renderHealth() []string {
 
 	rows = append(rows, "", section("review · files changed and not read", w))
 	reviewed := true
+
 	for _, s := range m.sessions {
 		if n := s.UnreadCount(); n > 0 && !isShell(s.Adapter) {
 			rows = append(rows, ui.Fit(fmt.Sprintf("  %-20s %d", s.Name, n), w))
 			reviewed = false
 		}
 	}
+
 	if reviewed {
 		rows = append(rows, ui.Dim.Render(ui.Fit("  every file the agents changed in this run was opened", w)))
 	} else {
 		rows = append(rows, ui.Dim.Render(ui.Fit("  "+m.cfg.Prefix+" g opens the changes panel of the session on screen", w)))
 	}
+
 	rows = append(rows, "", ui.Dim.Render(ui.Fit("  Counted from keys, the mouse and the history: reading without them looks like a pause.", w)))
 
 	room := height - 1
 	m.health.top = max(min(m.health.top, len(rows)-1-room), 0)
+
 	return ui.Block(append(rows[:1], rows[1+m.health.top:]...), w, height)
 }
 
@@ -603,6 +676,7 @@ func healthMark(r rule) string {
 	case r.near():
 		return ui.Dim.Render("◇ near  ")
 	}
+
 	return ui.Good.Render("· low   ")
 }
 
@@ -611,19 +685,24 @@ func healthMark(r rule) string {
 // bar.
 func healthRow(r rule, wide bool) string {
 	lvl, at, more := r.next()
+
 	next := "the highest level"
 	if more {
 		next = fmt.Sprintf("next: %s at %s", lvl, r.of(at))
 	}
+
 	if !wide {
 		mark := []rune(ansi.Strip(healthMark(r)))[0]
 		return fmt.Sprintf(" %c %s %s · %s", mark, r.short, r.of(r.val), strings.TrimPrefix(next, "next: "))
 	}
+
 	filled := 10
 	if more && at > 0 {
 		filled = min(r.val*10/at, 10)
 	}
+
 	bar := strings.Repeat("█", filled) + ui.Dim.Render(strings.Repeat("·", 10-filled))
+
 	return fmt.Sprintf("  %s  %-34s %6s  %s  %s", healthMark(r), r.label, r.of(r.val), bar, next)
 }
 
@@ -641,6 +720,8 @@ func (m *Model) renderMeter(r rect) []string {
 	if t, ok := top(m.health.rules); ok && r.w-4-ansi.StringWidth(m.meter.String()+" · "+t.short) >= meterBarMin {
 		text += ui.Dim.Render(" · " + t.short)
 	}
+
 	barW := max(r.w-4-ansi.StringWidth(text), 1)
+
 	return ui.Box("Load", []string{meterBar(m.meter, barW) + " " + text}, r.w, r.h, false)
 }

@@ -59,14 +59,17 @@ const (
 func (m *Model) openHistory(alone bool) {
 	path := session.EventsPath(m.dir)
 	now := time.Now()
+
 	if alone {
 		keep := time.Duration(m.cfg.Timeline.KeepDays) * 24 * time.Hour
 		_ = session.CompactLedger(path, now.Add(-keep), historyKeep)
 	}
+
 	l, err := session.OpenLedger(path, now.Add(-historyLoad), historyBytes)
 	if err != nil {
 		m.say("could not read the history: " + err.Error())
 	}
+
 	m.history = l
 	// The user was away since the last thing that happened.
 	if events := l.Events(); len(events) > 0 {
@@ -85,12 +88,14 @@ func (m *Model) openHistory(alone bool) {
 // under an ID it already has.
 func (m *Model) conversationsFromHistory(saved []session.Saved) {
 	started := map[string]bool{}
+
 	events, _ := session.LoadEvents(session.EventsPath(m.dir), time.Time{}, historyKeep)
 	for _, e := range events {
 		if e.K == session.KindTurnStart {
 			started[e.S] = true
 		}
 	}
+
 	for i, s := range saved {
 		if _, claude := m.adapter(s.Agent).(*agent.Claude); claude && s.Conversation == "" && started[s.ID] {
 			saved[i].Conversation = s.ID
@@ -113,6 +118,7 @@ func (m *Model) track(s *session.Session) {
 	if isShell(s.Adapter) {
 		return
 	}
+
 	s.OnStatus = func(s *session.Session) {
 		m.history.Status(s.ID, s.Status.String(), !s.Adapter.ReportsStatus(), s.Since)
 	}
@@ -124,11 +130,13 @@ func (m *Model) record(s *session.Session, e session.Event) {
 		if isShell(s.Adapter) {
 			return
 		}
+
 		e.S = s.ID
 		if e.K == session.KindSessionOpen {
 			e.Agent = s.Adapter.Name()
 		}
 	}
+
 	m.history.Record(e)
 }
 
@@ -152,9 +160,11 @@ func (m *Model) noteKey(now time.Time) {
 	if !m.lastKey.IsZero() && now.Sub(m.lastKey) >= awayAfter {
 		m.awayFrom = m.lastKey
 	}
+
 	if m.lastKey.IsZero() || now.Sub(m.lastKey) >= breakMin {
 		m.activeFrom = now
 	}
+
 	m.lastKey = now
 }
 
@@ -169,24 +179,30 @@ func (m *Model) recordTurn(s *session.Session, u agent.Update, now time.Time) {
 		} else {
 			m.recordText(s, session.Event{T: now, K: session.KindPromptTyped, Src: session.FromTUI}, u.Text)
 		}
+
 		delete(m.delivered, s.ID)
 		m.turnFrom[s.ID] = now
 		m.record(s, session.Event{T: now, K: session.KindTurnStart, V: from, Src: session.FromHook})
 	}
+
 	if u.Failed {
 		m.record(s, session.Event{T: now, K: session.KindTurnFailed, Src: session.FromHook})
 	}
+
 	if u.TurnEnded {
 		start, ok := m.turnFrom[s.ID]
 		if !ok {
 			start = s.Started
 		}
+
 		var files []string
+
 		for path, at := range s.Touched {
 			if !at.Before(start) {
 				files = append(files, path)
 			}
 		}
+
 		slices.Sort(files)
 		delete(m.turnFrom, s.ID)
 		m.recordText(s, session.Event{T: now, K: session.KindTurnEnd, Src: session.FromHook, Files: files}, u.Answer)
@@ -217,15 +233,19 @@ func writtenSince(dir string, since time.Time) map[string]time.Time {
 	if err != nil {
 		return nil
 	}
+
 	out := map[string]time.Time{}
+
 	for _, c := range changes {
 		if !filepath.IsLocal(c.Path) {
 			continue
 		}
+
 		if fi, err := os.Stat(filepath.Join(dir, c.Path)); err == nil && !fi.IsDir() && fi.ModTime().After(since) {
 			out[c.Path] = fi.ModTime()
 		}
 	}
+
 	return out
 }
 
@@ -236,6 +256,7 @@ func (m *Model) applyTouched(msg touchedMsg) {
 	if s == nil {
 		return
 	}
+
 	for path, at := range msg.files {
 		if at.After(s.Touched[path]) {
 			s.Touched[path] = at
@@ -253,11 +274,14 @@ func (m *Model) recordKey(s *session.Session, key string, now time.Time) {
 		if m.answered[s.ID].Equal(s.Since) {
 			return
 		}
+
 		m.answered[s.ID] = s.Since
+
 		label := ""
 		if menu, ok := agent.ReadMenu(s.Term.String()); ok && menu.Selected >= 0 && menu.Selected < len(menu.Choices) {
 			label = menu.Choices[menu.Selected]
 		}
+
 		m.record(s, session.Event{T: now, K: session.KindAnswer, V: label, Src: session.FromTUI})
 	case s.Status == agent.Working && (key == "esc" || key == "ctrl+c"):
 		m.record(s, session.Event{T: now, K: session.KindInterrupted, Src: session.FromTUI})

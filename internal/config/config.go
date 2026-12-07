@@ -148,8 +148,10 @@ func Path() string {
 		if err != nil {
 			return ""
 		}
+
 		dir = filepath.Join(home, ".config")
 	}
+
 	path := filepath.Join(dir, "cicoria", "config.toml")
 
 	// It used to be looked for where the system keeps settings, which on
@@ -162,6 +164,7 @@ func Path() string {
 			}
 		}
 	}
+
 	return path
 }
 
@@ -176,55 +179,70 @@ func Load(path string) (Config, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return cfg, nil
 	}
+
 	if err != nil {
 		return cfg, fmt.Errorf("%s: %w", path, err)
 	}
+
 	if u := md.Undecoded(); len(u) > 0 {
 		return cfg, fmt.Errorf("%s: unknown setting %q", path, u[0].String())
 	}
+
 	if cfg.Changes != ChangesUncommitted && cfg.Changes != ChangesSession {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
 	}
+
 	if _, port, err := net.SplitHostPort(cfg.WebAddress); err != nil {
 		return cfg, fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q", path, cfg.WebAddress, "0.0.0.0:7777")
 	} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
 		return cfg, fmt.Errorf("%s: web_address is %q: the port is a number up to 65535", path, cfg.WebAddress)
 	}
+
 	if t := cfg.Timeline.Text; t != "none" && t != "preview" && t != "full" {
 		return cfg, fmt.Errorf("%s: timeline text is %q: it can be \"none\", \"preview\" or \"full\"", path, t)
 	}
+
 	if cfg.Timeline.KeepDays < 1 {
 		return cfg, fmt.Errorf("%s: timeline keep_days is %d: it is at least 1", path, cfg.Timeline.KeepDays)
 	}
+
 	if cfg.Health.WarnAgents < 0 {
 		return cfg, fmt.Errorf("%s: health warn_agents is %d: it is 0 or more", path, cfg.Health.WarnAgents)
 	}
+
 	for name, a := range cfg.Agents {
 		if len(a.Command) == 0 {
 			return cfg, fmt.Errorf("%s: agent %q has no command", path, name)
 		}
 	}
+
 	if cfg.PortsPerSession < 1 {
 		return cfg, fmt.Errorf("%s: ports_per_session is %d: it is at least 1", path, cfg.PortsPerSession)
 	}
+
 	if cfg.PortBase != 0 && (cfg.PortBase < 1024 || cfg.PortBase+cfg.PortsPerSession-1 > 65535) {
 		return cfg, fmt.Errorf("%s: port_base is %d: it is 0, or a port from 1024 that leaves room for ports_per_session", path, cfg.PortBase)
 	}
+
 	if cfg.WorktreeDir != "" {
 		cfg.WorktreeDir = expandHome(cfg.WorktreeDir)
 		if !filepath.IsAbs(cfg.WorktreeDir) {
 			return cfg, fmt.Errorf("%s: worktree_dir is %q: it is an absolute path, or one that starts with ~", path, cfg.WorktreeDir)
 		}
+
 		cfg.WorktreeDir = filepath.Clean(cfg.WorktreeDir)
 	}
+
 	for _, w := range cfg.Worktrees {
 		if w.Repo == "" {
 			return cfg, fmt.Errorf("%s: a worktree has no repo", path)
 		}
+
 		if len(w.Setup) == 0 && len(w.Teardown) == 0 {
 			return cfg, fmt.Errorf("%s: the worktree of %q has no setup and no teardown", path, w.Repo)
 		}
 	}
+
 	return cfg, nil
 }
 
@@ -236,6 +254,7 @@ func (c Config) Worktree(main string) WorktreeConfig {
 			return w
 		}
 	}
+
 	return WorktreeConfig{}
 }
 
@@ -245,10 +264,12 @@ func expandHome(path string) string {
 	if !ok || rest != "" && rest[0] != '/' {
 		return path
 	}
+
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return path
 	}
+
 	return filepath.Join(home, rest)
 }
 
@@ -259,8 +280,10 @@ func samePath(a, b string) bool {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
 			return r
 		}
+
 		return filepath.Clean(p)
 	}
+
 	return resolve(a) == resolve(b)
 }
 
@@ -283,7 +306,9 @@ func (c Config) Adapters() []agent.Adapter {
 			names = append(names, name)
 		}
 	}
+
 	slices.Sort(names)
+
 	for _, name := range names {
 		adapters = append(adapters, agent.NewGeneric(name, c.Agents[name].Command))
 	}
@@ -294,5 +319,6 @@ func (c Config) Adapters() []agent.Adapter {
 	} else if shell[0] == "" {
 		shell[0] = "sh"
 	}
+
 	return append(adapters, agent.NewGeneric(Shell, shell))
 }

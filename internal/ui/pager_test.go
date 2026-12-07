@@ -24,6 +24,7 @@ func numbered(n int) []string {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("line %d of a long text that is cut on the right", i)
 	}
+
 	return lines
 }
 
@@ -38,15 +39,18 @@ func TestPagerUpdateKeepsThePlace(t *testing.T) {
 	match := p.matches[p.match]
 
 	p.Update(numbered(60))
+
 	if p.Top != 12 || p.Cursor != 20 || p.Left != 5 {
 		t.Errorf("top %d, cursor %d, left %d", p.Top, p.Cursor, p.Left)
 	}
+
 	if p.Len() != 60 || p.matches[p.match] != match {
 		t.Errorf("%d lines, match on line %d, want %d", p.Len(), p.matches[p.match], match)
 	}
 
 	// Shorter text keeps the cursor on it.
 	p.Update(numbered(3))
+
 	if p.Cursor > 2 || p.Top > 2 {
 		t.Errorf("top %d, cursor %d of 3 lines", p.Top, p.Cursor)
 	}

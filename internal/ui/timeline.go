@@ -85,10 +85,12 @@ func (t Timeline) CellAt(at time.Time) int {
 	if t.Step <= 0 {
 		return 0
 	}
+
 	d := at.Sub(t.From)
 	if d < 0 {
 		return int(d/t.Step) - 1
 	}
+
 	return int(d / t.Step)
 }
 
@@ -101,20 +103,24 @@ func (t Timeline) CellTime(cell int) time.Time {
 func (t Timeline) States(periods []Period) []State {
 	cells := make([]State, t.Cells())
 	last := min(t.CellAt(t.Now), len(cells)-1)
+
 	for _, p := range periods {
 		to := p.To
 		if to.IsZero() {
 			to = t.Now
 		}
+
 		first, end := max(t.CellAt(p.From), 0), min(t.CellAt(to), last)
 		// A period that ended where a cell starts does not reach into it.
 		if !p.To.IsZero() && to.After(p.From) && end >= 0 && t.CellTime(end).Equal(to) {
 			end--
 		}
+
 		for c := first; c <= end; c++ {
 			cells[c] = max(cells[c], p.State)
 		}
 	}
+
 	return cells
 }
 
@@ -130,55 +136,70 @@ func (t Timeline) AxisSpan(from, to time.Time) string {
 	n := t.Cells()
 	row := []rune(Fit("", t.Width))
 	tick := axisTick(t.Step)
+
 	first := t.From.Truncate(tick)
 	if first.Before(t.From) {
 		first = first.Add(tick)
 	}
+
 	format := "15:04"
 	if t.Step*time.Duration(n) > 24*time.Hour {
 		format = "Mon 15h"
 	}
+
 	free := func(from, to int) bool {
 		for x := max(from, 0); x < min(to, len(row)); x++ {
 			if row[x] != ' ' {
 				return false
 			}
 		}
+
 		return true
 	}
 	// Room is kept for "now" at the end.
 	for at := first; t.CellAt(at) < n; at = at.Add(tick) {
 		c := t.CellAt(at)
+
 		label := []rune("┊" + at.Format(format))
 		if c+len(label) > n-4 {
 			break
 		}
+
 		copy(row[t.LabelWidth+c:], label)
 	}
+
 	if n >= 4 && free(t.Width-4, t.Width) {
 		copy(row[t.Width-3:], []rune("now"))
 	}
+
 	start := t.CellAt(from)
 	if from.IsZero() || start >= n {
 		return Dim.Render(string(row))
 	}
+
 	if to.IsZero() {
 		to = t.Now
 	}
+
 	last := min(t.CellAt(to), n-1)
+
 	if start < 0 {
 		// It starts before the time shown: only its end is in sight.
 		start = -1
 	}
+
 	mark := []rune{}
 	if start >= 0 {
 		mark = append(mark, '▼')
 	}
+
 	for c := max(start+1, 0); c <= last; c++ {
 		mark = append(mark, '━')
 	}
+
 	x := t.LabelWidth + max(start, 0)
 	end := min(x+len(mark), len(row))
+
 	return Dim.Render(string(row[:x])) + Accent.Render(string(mark[:end-x])) + Dim.Render(string(row[end:]))
 }
 
@@ -193,6 +214,7 @@ func axisTick(step time.Duration) time.Duration {
 			return d
 		}
 	}
+
 	return 24 * time.Hour
 }
 
@@ -200,9 +222,11 @@ func axisTick(step time.Duration) time.Duration {
 func (t Timeline) Render(bars []Bar) []string {
 	n := t.Cells()
 	now := t.CellAt(t.Now)
+
 	rows := make([]string, 0, len(bars))
 	for _, bar := range bars {
 		c := newCanvas(n, 1)
+
 		for x, s := range t.States(bar.Periods) {
 			if s == StateNone {
 				continue
@@ -212,12 +236,14 @@ func (t Timeline) Render(bars []Bar) []string {
 			if bar.Dim {
 				st = st.Faint(true)
 			}
+
 			c.put(x, 0, block, &st)
 		}
 		// Now is where the bars end.
 		if now >= 0 && now+1 < n {
 			c.put(now+1, 0, '│', &Dim)
 		}
+
 		label := Fit(" "+bar.Label, t.LabelWidth)
 		switch {
 		case bar.Selected:
@@ -225,7 +251,9 @@ func (t Timeline) Render(bars []Bar) []string {
 		case bar.Dim:
 			label = Dim.Render(label)
 		}
+
 		rows = append(rows, label+c.rows()[0])
 	}
+
 	return rows
 }

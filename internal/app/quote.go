@@ -42,8 +42,10 @@ func (m *Model) startQuote() tea.Cmd {
 		m.say(errNoSession.Error())
 		return nil
 	}
+
 	m.focus = focusAgent
 	m.quote = &quote{id: s.ID, lines: s.Term.Snapshot(), a: [2]int{-1, -1}, b: [2]int{-1, -1}}
+
 	return nil
 }
 
@@ -54,8 +56,10 @@ func (m *Model) quoting() *quote {
 		if s := m.current(); s != nil && s.ID == q.id && m.mode == modeWorkspace {
 			return q
 		}
+
 		m.quote = nil
 	}
+
 	return nil
 }
 
@@ -64,11 +68,13 @@ func (m *Model) quoting() *quote {
 func (m *Model) quoteMouse(q *quote, msg tea.MouseMsg, pane rect) tea.Cmd {
 	mouse := msg.Mouse()
 	at := [2]int{max(min(mouse.X-pane.x, pane.w-1), 0), max(min(mouse.Y-pane.y, pane.h-1), 0)}
+
 	switch msg.(type) {
 	case tea.MouseClickMsg:
 		if !pane.contains(mouse.X, mouse.Y) {
 			return nil
 		}
+
 		q.a, q.b, q.dragging = at, at, true
 	case tea.MouseMotionMsg:
 		if q.dragging {
@@ -78,12 +84,14 @@ func (m *Model) quoteMouse(q *quote, msg tea.MouseMsg, pane rect) tea.Cmd {
 		if !q.dragging {
 			return nil
 		}
+
 		q.b, q.dragging = at, false
 		// A click is no selection.
 		if q.a != q.b && blockquote(q.text()) != "" {
 			m.askQuote(q)
 		}
 	}
+
 	return nil
 }
 
@@ -96,7 +104,9 @@ func (m *Model) askQuote(q *quote) {
 		if s == nil || text == "" {
 			return nil
 		}
+
 		m.quote = nil
+
 		return m.enqueue(s, session.Message{Text: blockquote(q.text()) + "\n\n" + text})
 	}
 	m.prompt = p
@@ -108,6 +118,7 @@ func (q *quote) span() (from, to [2]int) {
 	if to[1] < from[1] || to[1] == from[1] && to[0] < from[0] {
 		from, to = to, from
 	}
+
 	return from, to
 }
 
@@ -117,6 +128,7 @@ func (q *quote) selected(x, y int) bool {
 	if q.a[1] < 0 {
 		return false
 	}
+
 	from, to := q.span()
 	switch {
 	case y < from[1] || y > to[1]:
@@ -126,6 +138,7 @@ func (q *quote) selected(x, y int) bool {
 	case y == to[1] && x > to[0]:
 		return false
 	}
+
 	return true
 }
 
@@ -139,8 +152,10 @@ func (q *quote) render() string {
 				line[x].Style.Attrs |= uv.AttrReverse
 			}
 		}
+
 		rows[y] = line.Render()
 	}
+
 	return strings.Join(rows, "\n")
 }
 
@@ -150,14 +165,19 @@ func (q *quote) text() string {
 	if q.a[1] < 0 {
 		return ""
 	}
+
 	from, to := q.span()
+
 	var rows []string
+
 	for y := from[1]; y <= to[1] && y < len(q.lines); y++ {
 		line := q.lines[y]
+
 		start, end := 0, len(line)-1
 		if y == from[1] {
 			start = from[0]
 		}
+
 		if y == to[1] {
 			end = to[0]
 		}
@@ -165,7 +185,9 @@ func (q *quote) text() string {
 		for start > 0 && start < len(line) && line[start].Width == 0 && line[start].Content == "" && line[start-1].Width > 1 {
 			start--
 		}
+
 		var b strings.Builder
+
 		for x := start; x <= end && x < len(line); x++ {
 			switch c := line[x]; {
 			case c.Width == 0:
@@ -175,8 +197,10 @@ func (q *quote) text() string {
 				b.WriteString(c.Content)
 			}
 		}
+
 		rows = append(rows, b.String())
 	}
+
 	return strings.Join(rows, "\n")
 }
 
@@ -187,26 +211,33 @@ func (q *quote) text() string {
 func blockquote(text string) string {
 	lines := strings.Split(text, "\n")
 	indent := -1
+
 	for i, l := range lines {
 		// Only the mark that starts a line, not one inside the text.
 		if rest := strings.TrimLeft(l, " "); strings.HasPrefix(rest, "⏺") {
 			l = l[:len(l)-len(rest)] + " " + strings.TrimPrefix(rest, "⏺")
 		}
+
 		l = strings.TrimRight(l, " ")
+
 		lines[i] = l
 		if l == "" {
 			continue
 		}
+
 		if n := len(l) - len(strings.TrimLeft(l, " ")); indent < 0 || n < indent {
 			indent = n
 		}
 	}
+
 	for len(lines) > 0 && lines[0] == "" {
 		lines = lines[1:]
 	}
+
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
+
 	for i, l := range lines {
 		if l == "" {
 			lines[i] = ">"
@@ -214,5 +245,6 @@ func blockquote(text string) string {
 			lines[i] = "> " + l[indent:]
 		}
 	}
+
 	return strings.Join(lines, "\n")
 }

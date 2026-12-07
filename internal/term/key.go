@@ -47,14 +47,17 @@ func encodeKey(k uv.Key) (string, bool) {
 		// The xterm modifier parameter: 1, plus 1 for shift, 2 for alt, 4
 		// for ctrl and 8 for meta.
 		param := 1
+
 		for bit, v := range map[uv.KeyMod]int{uv.ModShift: 1, uv.ModAlt: 2, uv.ModCtrl: 4, uv.ModMeta: 8} {
 			if mod&bit != 0 {
 				param += v
 			}
 		}
+
 		if final, ok := csiKeys[k.Code]; ok {
 			return fmt.Sprintf("\x1b[1;%d%c", param, final), true
 		}
+
 		if n, ok := tildeKeys[k.Code]; ok {
 			return fmt.Sprintf("\x1b[%d;%d~", n, param), true
 		}

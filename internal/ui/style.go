@@ -42,12 +42,15 @@ func Fit(s string, width int) string {
 	if width <= 0 {
 		return ""
 	}
+
 	if w := ansi.StringWidth(s); w > width {
 		s = ansi.Truncate(s, width, "…")
 	}
+
 	if w := ansi.StringWidth(s); w < width {
 		s += strings.Repeat(" ", width-w)
 	}
+
 	return s
 }
 
@@ -61,6 +64,7 @@ func Block(lines []string, width, height int) []string {
 			out[i] = strings.Repeat(" ", max(width, 0))
 		}
 	}
+
 	return out
 }
 
@@ -76,36 +80,43 @@ func Box(title string, lines []string, width, height int, focused bool) []string
 	}
 
 	top := "╭"
+
 	if title != "" && width > 6 {
 		title = ansi.Truncate(title, width-6, "…")
 		top += "─ " + title + " "
 	}
+
 	fill := width - 1 - ansi.StringWidth(top)
 	top = border.Render(top + strings.Repeat("─", max(fill, 0)) + "╮")
 
 	out := make([]string, 0, height)
 	out = append(out, top)
+
 	side := border.Render("│")
 	for _, l := range Block(lines, width-2, height-2) {
 		out = append(out, side+l+side)
 	}
+
 	return append(out, border.Render("╰"+strings.Repeat("─", width-2)+"╯"))
 }
 
 // JoinColumns puts blocks of equal height side by side.
 func JoinColumns(cols ...[]string) []string {
 	var out []string
+
 	for i, col := range cols {
 		if i == 0 {
 			out = append(out, col...)
 			continue
 		}
+
 		for j := range out {
 			if j < len(col) {
 				out[j] += col[j]
 			}
 		}
 	}
+
 	return out
 }
 
@@ -115,9 +126,11 @@ func Window(cursor, top, height, total int) int {
 	if cursor < top {
 		top = cursor
 	}
+
 	if cursor >= top+height {
 		top = cursor - height + 1
 	}
+
 	return max(min(top, total-height), 0)
 }
 
@@ -125,12 +138,14 @@ func Window(cursor, top, height, total int) int {
 // focused list.
 func Selected(row string, width int, selected, focused bool) string {
 	row = Fit(row, width)
+
 	switch {
 	case selected && focused:
 		return Reverse.Render(ansi.Strip(row))
 	case selected:
 		return Bold.Render(row)
 	}
+
 	return row
 }
 
@@ -141,9 +156,11 @@ func Overlay(base, top []string, x, y int) []string {
 		if y+i < 0 || y+i >= len(out) {
 			continue
 		}
+
 		line := out[y+i]
 		w := ansi.StringWidth(row)
 		out[y+i] = ansi.Cut(line, 0, x) + "\x1b[m" + row + "\x1b[m" + ansi.Cut(line, x+w, ansi.StringWidth(line))
 	}
+
 	return out
 }

@@ -112,16 +112,19 @@ func EventsPath(dir string) string {
 // Clip returns the length of a text and what of it is kept under mode.
 func Clip(text, mode string) (n int, kept string) {
 	n = len([]rune(text))
+
 	switch mode {
 	case TextFull:
 		return n, text
 	case TextNone:
 		return n, ""
 	}
+
 	kept = strings.Join(strings.Fields(text), " ")
 	if r := []rune(kept); len(r) > previewLen {
 		kept = string(r[:previewLen-1]) + "…"
 	}
+
 	return n, kept
 }
 
@@ -144,6 +147,7 @@ func OpenLedger(path string, since time.Time, maxBytes int64) (*Ledger, error) {
 	l := &Ledger{path: path, pending: map[string]Event{}, last: map[string]string{}}
 	events, err := LoadEvents(path, since, maxBytes)
 	l.events = events
+
 	return l, err
 }
 
@@ -153,14 +157,18 @@ func (l *Ledger) Events() []Event {
 	if l == nil {
 		return nil
 	}
+
 	if len(l.pending) == 0 {
 		return l.events
 	}
+
 	all := slices.Clone(l.events)
 	for _, e := range l.pending {
 		all = append(all, e)
 	}
+
 	slices.SortStableFunc(all, func(a, b Event) int { return a.T.Compare(b.T) })
+
 	return all
 }
 
@@ -169,9 +177,11 @@ func (l *Ledger) Record(e Event) {
 	if l == nil {
 		return
 	}
+
 	if e.T.IsZero() {
 		e.T = time.Now()
 	}
+
 	e.T = e.T.Truncate(time.Millisecond)
 	if e.K == KindStatus {
 		l.last[e.S] = e.V
@@ -181,6 +191,7 @@ func (l *Ledger) Record(e Event) {
 	for i > 0 && l.events[i-1].T.After(e.T) {
 		i--
 	}
+
 	l.events = slices.Insert(l.events, i, e)
 	l.unwritten = append(l.unwritten, e)
 }
@@ -191,20 +202,25 @@ func (l *Ledger) Status(id, status string, guessed bool, now time.Time) {
 	if l == nil {
 		return
 	}
+
 	e := Event{T: now.Truncate(time.Millisecond), S: id, K: KindStatus, V: status}
 	if p, ok := l.pending[id]; ok {
 		delete(l.pending, id)
+
 		if !guessed || now.Sub(p.T) >= minSpan {
 			l.Record(p)
 		}
 	}
+
 	if l.last[id] == status {
 		return
 	}
+
 	if guessed {
 		l.pending[id] = e
 		return
 	}
+
 	l.Record(e)
 }
 
@@ -214,14 +230,17 @@ func (l *Ledger) Flush(now time.Time) error {
 	if l == nil {
 		return nil
 	}
+
 	for id, p := range l.pending {
 		if now.Sub(p.T) >= minSpan {
 			delete(l.pending, id)
+
 			if l.last[id] != p.V {
 				l.Record(p)
 			}
 		}
 	}
+
 	return l.write()
 }
 
@@ -230,12 +249,15 @@ func (l *Ledger) Close() error {
 	if l == nil {
 		return nil
 	}
+
 	for id, p := range l.pending {
 		delete(l.pending, id)
+
 		if l.last[id] != p.V {
 			l.Record(p)
 		}
 	}
+
 	return l.write()
 }
 
@@ -245,27 +267,34 @@ func (l *Ledger) write() error {
 	if len(l.unwritten) == 0 || l.path == "" {
 		return nil
 	}
+
 	var b bytes.Buffer
+
 	for _, e := range l.unwritten {
 		line, err := json.Marshal(e)
 		if err != nil {
 			continue
 		}
+
 		b.Write(line)
 		b.WriteByte('\n')
 	}
+
 	l.unwritten = nil
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return err
 	}
+
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
+
 	_, err = f.Write(b.Bytes())
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+
 	return err
 }
 
@@ -277,14 +306,17 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
+
 	cut := maxBytes > 0 && info.Size() > maxBytes
 	if cut {
 		if _, err := f.Seek(info.Size()-maxBytes, io.SeekStart); err != nil {
@@ -293,6 +325,7 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 	}
 
 	var events []Event
+
 	r := bufio.NewReader(f)
 	for first := true; ; first = false {
 		// A line is read whole, however long the text it keeps.
@@ -304,14 +337,18 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 				events = append(events, e)
 			}
 		}
+
 		if errors.Is(err, io.EOF) {
 			break
 		}
+
 		if err != nil {
 			return nil, err
 		}
 	}
+
 	slices.SortStableFunc(events, func(a, b Event) int { return a.T.Compare(b.T) })
+
 	return events, nil
 }
 
@@ -321,32 +358,42 @@ func CompactLedger(path string, since time.Time, maxBytes int64) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+
 	events, err := LoadEvents(path, since, 0)
 	if err != nil {
 		return err
 	}
+
 	var lines [][]byte
+
 	size := int64(0)
+
 	for i := len(events) - 1; i >= 0; i-- {
 		line, err := json.Marshal(events[i])
 		if err != nil {
 			continue
 		}
+
 		if maxBytes > 0 && size+int64(len(line))+1 > maxBytes {
 			break
 		}
+
 		size += int64(len(line)) + 1
 		lines = append(lines, line)
 	}
+
 	slices.Reverse(lines)
+
 	var b bytes.Buffer
 	for _, line := range lines {
 		b.Write(line)
 		b.WriteByte('\n')
 	}
+
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
 		return err
 	}
+
 	return os.Rename(tmp, path)
 }

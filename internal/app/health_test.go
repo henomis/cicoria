@@ -42,6 +42,7 @@ func TestHealthRules(t *testing.T) {
 		for _, id := range ids {
 			out = append(out, session.Event{T: from, S: id, K: session.KindStatus, V: "working"})
 		}
+
 		return out
 	}
 	// switches are prompts typed in a and b in turn, one a minute: n
@@ -51,6 +52,7 @@ func TestHealthRules(t *testing.T) {
 		for i := n; i >= 0; i-- {
 			out = append(out, session.Event{T: now.Add(-time.Duration(i+1) * time.Minute), S: string(rune('a' + i%2)), K: session.KindPromptTyped})
 		}
+
 		return out
 	}
 	// prompts are typed every 10 minutes for some hours, ending at an hour.
@@ -59,6 +61,7 @@ func TestHealthRules(t *testing.T) {
 		for t := from; !t.After(from.Add(time.Duration(hours) * time.Hour)); t = t.Add(10 * time.Minute) {
 			out = append(out, session.Event{T: t, S: "a", K: session.KindPromptTyped})
 		}
+
 		return out
 	}
 	day := live{}
@@ -96,11 +99,13 @@ func TestHealthRules(t *testing.T) {
 	} {
 		rules := healthRules(c.events, c.in, c.now)
 		fired := 0
+
 		for _, r := range rules {
 			if r.lvl > levelLow {
 				fired++
 			}
 		}
+
 		if got := levelOf(rules); got != c.want || fired != c.rules || len(rules) != 5 {
 			t.Errorf("%s: level %s with %d rule(s) up of %d %v, want %s with %d", c.name, got, fired, len(rules), rules, c.want, c.rules)
 		}
@@ -110,6 +115,7 @@ func TestHealthRules(t *testing.T) {
 func TestSwitchTimes(t *testing.T) {
 	at := func(m int) time.Time { return time.Date(2026, 11, 24, 10, m, 0, 0, time.Local) }
 	act := func(m int, s string) session.Event { return session.Event{T: at(m), S: s, K: session.KindPromptTyped} }
+
 	look := func(m int, s string) session.Event { return session.Event{T: at(m), S: s, K: session.KindSwitch} }
 	for _, c := range []struct {
 		name   string
@@ -131,13 +137,16 @@ func TestSwitchTimes(t *testing.T) {
 
 func TestStretches(t *testing.T) {
 	at := func(h, m int) time.Time { return time.Date(2026, 11, 24, h, m, 0, 0, time.Local) }
+
 	acts := []time.Time{at(10, 0), at(10, 10), at(10, 40), at(10, 50)}
 	if longest, total, last, breaks := stretches(acts, at(10, 55)); longest != 15*time.Minute || total != 25*time.Minute || last != 15*time.Minute || breaks != 1 {
 		t.Errorf("still at it: longest %s, total %s, %d break(s)", longest, total, breaks)
 	}
+
 	if longest, total, last, breaks := stretches(acts, at(12, 0)); longest != 10*time.Minute || total != 20*time.Minute || last != 0 || breaks != 1 {
 		t.Errorf("gone since: longest %s, total %s, %d break(s)", longest, total, breaks)
 	}
+
 	if longest, total, _, breaks := stretches(nil, at(12, 0)); longest != 0 || total != 0 || breaks != 0 {
 		t.Errorf("nothing done: longest %s, total %s, %d break(s)", longest, total, breaks)
 	}
@@ -167,6 +176,7 @@ func TestHealthSum(t *testing.T) {
 	}
 	// Over two days, the busier one is the most in one day.
 	events = append(events, session.Event{T: at(10, 0).AddDate(0, 0, 1), S: "a", K: session.KindPromptTyped}, session.Event{T: at(10, 10).AddDate(0, 0, 1), S: "a", K: session.KindPromptTyped})
+
 	h = healthSum(events, statsFrom(1, at(21, 0).AddDate(0, 0, 1)), at(21, 0).AddDate(0, 0, 1), 7, live{})
 	if h.active != 17*time.Minute || h.dayPeak != 10*time.Minute {
 		t.Errorf("two days: active %s, most in a day %s", h.active, h.dayPeak)
@@ -179,14 +189,19 @@ func TestHealthKeys(t *testing.T) {
 		r := []rune(k)
 		return m.healthKey(tea.KeyPressMsg{Code: r[0], Text: k})
 	}
+
 	m.openHealth()
+
 	if m.mode != modeHealth || m.health.rng != 0 {
 		t.Fatalf("health did not open on today: mode %d, range %d", m.mode, m.health.rng)
 	}
+
 	key("l")
+
 	if m.health.rng != 1 {
 		t.Errorf("l shows range %d", m.health.rng)
 	}
+
 	for _, width := range []int{1, 40, 100} {
 		for _, height := range []int{1, 3, 30} {
 			m.width, m.height = width, height
@@ -195,6 +210,7 @@ func TestHealthKeys(t *testing.T) {
 			}
 		}
 	}
+
 	m.width, m.height = 100, 40
 	if text := ansi.Strip(strings.Join(m.renderHealth(), "\n")); !strings.Contains(text, "load now: low") || !strings.Contains(text, "next: raised at 1h30") || !strings.Contains(text, "review") {
 		t.Errorf("the health view misses its parts:\n%s", text)
@@ -206,13 +222,18 @@ func TestHealthKeys(t *testing.T) {
 			t.Errorf("a bar at 40 columns: %q", ansi.Strip(row))
 		}
 	}
+
 	m.width = 100
+
 	key("q")
+
 	if m.mode != modeWorkspace {
 		t.Error("q did not close the health view")
 	}
+
 	m.openHealth()
 	key("z")
+
 	if m.mode != modeWorkspace || m.hold == nil {
 		t.Errorf("z did not start a hold: mode %d", m.mode)
 	}
@@ -229,9 +250,11 @@ func TestHold(t *testing.T) {
 	key := func(k string) { m.handleKey(tea.KeyPressMsg{Code: []rune(k)[0], Text: k}) }
 
 	m.startHold()
+
 	if m.hold == nil || !s.Paused || !other.Paused || m.prompt == nil {
 		t.Fatalf("the hold did not pause everything: hold %v, paused %v %v", m.hold, s.Paused, other.Paused)
 	}
+
 	m.prompt.done("check the 429 path")
 	m.prompt = nil
 	// Killed now, cicoria would bring the queues back as they were.
@@ -247,14 +270,18 @@ func TestHold(t *testing.T) {
 	// A key pressed to wake the screen does not end the break, nor counts
 	// as the user back; enter does.
 	before := m.lastKey
+
 	key("x")
+
 	if m.hold == nil || !m.lastKey.Equal(before) {
 		t.Fatalf("a key other than enter ended the hold, or counted: hold %v, last key moved %v", m.hold, !m.lastKey.Equal(before))
 	}
 	// An agent that exited during the hold is sent nothing when it ends.
 	other.Queue = []session.Message{{Text: "for a dead agent"}}
 	other.Status = agent.Exited
+
 	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+
 	if len(other.Queue) != 1 {
 		t.Errorf("the exited agent's queue after the hold: %+v", other.Queue)
 	}
@@ -263,9 +290,11 @@ func TestHold(t *testing.T) {
 	if m.hold != nil || m.mode != modeWorkspace {
 		t.Fatalf("enter did not end the hold: hold %v, mode %d", m.hold, m.mode)
 	}
+
 	if s.Paused || other.Paused || !mine.Paused {
 		t.Errorf("after the hold: paused %v %v, the user's %v", s.Paused, other.Paused, mine.Paused)
 	}
+
 	if !m.awayFrom.Before(time.Now()) || m.awayFrom.IsZero() {
 		t.Error("the timeline does not know the user was away")
 	}
@@ -273,11 +302,14 @@ func TestHold(t *testing.T) {
 	// A click ends a hold too, once the note is written.
 	m.startHold()
 	m.handleMouse(tea.MouseClickMsg{X: 1, Y: 1})
+
 	if m.hold == nil || m.prompt == nil {
 		t.Fatal("a click while the note was written ended the hold")
 	}
+
 	m.prompt = nil
 	m.handleMouse(tea.MouseClickMsg{X: 1, Y: 1})
+
 	if m.hold != nil || m.mode != modeWorkspace {
 		t.Errorf("a click did not end the hold: hold %v, mode %d", m.hold, m.mode)
 	}
@@ -285,10 +317,13 @@ func TestHold(t *testing.T) {
 	// Out of a hold, the wheel counts as acting; a moved mouse does not.
 	m.lastKey = time.Time{}
 	m.handleMouse(tea.MouseMotionMsg{X: 1, Y: 1})
+
 	if !m.lastKey.IsZero() {
 		t.Error("a moved mouse counted as acting")
 	}
+
 	m.handleMouse(tea.MouseWheelMsg{X: 1, Y: 1, Button: tea.MouseWheelDown})
+
 	if m.lastKey.IsZero() {
 		t.Error("the wheel did not count as acting")
 	}
@@ -297,28 +332,37 @@ func TestHold(t *testing.T) {
 func TestWarnAgents(t *testing.T) {
 	m, s := historyModel(t)
 	s.Status = agent.Working
+
 	for i := range 2 {
 		o := session.New(fmt.Sprint("w", i), fmt.Sprint("w", i), m.dir, agent.NewClaude(nil))
 		o.Status = agent.Working
 		m.sessions = append(m.sessions, o)
 	}
+
 	m.askDir(agent.NewClaude(nil), nil)
+
 	if m.confirm == nil || !strings.Contains(m.confirm.question, "4 agents would work at once") {
 		t.Fatalf("no warning for a 4th agent: %+v", m.confirm)
 	}
+
 	m.confirm.yes()
+
 	if m.prompt == nil {
 		t.Error("starting anyway did not ask for the directory")
 	}
+
 	m.confirm, m.prompt = nil, nil
 
 	m.askDir(agent.NewGeneric(config.Shell, []string{"sh"}), nil)
+
 	if m.confirm != nil {
 		t.Error("a shell was warned of")
 	}
+
 	m.prompt = nil
 	m.cfg.Health.WarnAgents = 0
 	m.askDir(agent.NewClaude(nil), nil)
+
 	if m.confirm != nil {
 		t.Error("warn_agents 0 still warned")
 	}
@@ -333,9 +377,11 @@ func TestFileIntent(t *testing.T) {
 	if !strings.HasSuffix(text, "”\n\n") || strings.Count(text, "\n\n") != 1 {
 		t.Errorf("blank lines in the intent: %q", text)
 	}
+
 	if !strings.Contains(text, "your prompt “fix it”") || !strings.Contains(text, "“done”") || strings.Contains(text, "earlier") {
 		t.Errorf("intent = %q", text)
 	}
+
 	for _, l := range lines {
 		for _, p := range []string{"+", "-", "@@", "diff "} {
 			if strings.HasPrefix(l, p) {
@@ -348,6 +394,7 @@ func TestFileIntent(t *testing.T) {
 	start := time.Now()
 	m.history.Record(session.Event{T: start, S: id, K: session.KindTurnStart, V: "cicoria"})
 	m.history.Record(session.Event{T: start.Add(time.Minute), S: id, K: session.KindTurnEnd, X: "ran sed"})
+
 	text = strings.Join(m.fileIntent(id, "api.go", start.Add(30*time.Second)), "")
 	if !strings.Contains(text, "a message from cicoria") || !strings.Contains(text, "“ran sed”") || !strings.Contains(text, "and 1 earlier turn(s)") {
 		t.Errorf("written in the second turn: %q", text)
@@ -356,6 +403,7 @@ func TestFileIntent(t *testing.T) {
 	if text := strings.Join(m.fileIntent(id, "api.go", start.Add(time.Hour)), ""); !strings.Contains(text, "your prompt “fix it”") {
 		t.Errorf("written between turns: %q", text)
 	}
+
 	if lines := m.fileIntent(id, "other.go", time.Time{}); lines != nil {
 		t.Errorf("a file no turn changed has intent %q", lines)
 	}
@@ -368,10 +416,13 @@ func TestUnreadSettles(t *testing.T) {
 	m.shown, m.trees = m.project(), map[string]*ui.Tree{}
 	// A look that failed lists nothing: no file is taken to have left.
 	m.applyRefresh(refreshMsg{dir: m.project()})
+
 	if !s.Unread("api.go") || !s.Unread("done.go") {
 		t.Error("a failed look cleared the unread files")
 	}
+
 	m.applyRefresh(refreshMsg{dir: m.project(), repo: true, changes: []git.Change{{Path: "api.go"}}})
+
 	if !s.Unread("api.go") || s.Unread("done.go") {
 		t.Errorf("unread: api.go %v, committed done.go %v", s.Unread("api.go"), s.Unread("done.go"))
 	}
@@ -379,6 +430,7 @@ func TestUnreadSettles(t *testing.T) {
 	if rows := m.renderChanges(rect{0, 0, 40, 5}); !strings.Contains(ansi.Strip(rows[0]), "1 unread") || !strings.Contains(ansi.Strip(rows[1]), "M•api.go") {
 		t.Errorf("unread row:\n%s", ansi.Strip(strings.Join(rows, "\n")))
 	}
+
 	m.commit = "abc"
 	if rows := ansi.Strip(strings.Join(m.renderChanges(rect{0, 0, 40, 5}), "\n")); strings.Contains(rows, "unread") || strings.Contains(rows, "•") {
 		t.Errorf("narrowed to a commit:\n%s", rows)
@@ -391,7 +443,9 @@ func TestWrittenSince(t *testing.T) {
 	dir := t.TempDir()
 	git := func(args ...string) {
 		t.Helper()
+
 		cmd := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
@@ -399,10 +453,12 @@ func TestWrittenSince(t *testing.T) {
 	}
 	write := func(name, text string, at time.Time) {
 		t.Helper()
+
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
@@ -428,6 +484,7 @@ func TestWrittenSince(t *testing.T) {
 	hook := time.Now().Add(time.Hour)
 	s.Touched["new.txt"] = hook
 	m.applyTouched(touchedMsg{s.ID, got})
+
 	if !s.Touched["new.txt"].Equal(hook) || s.Touched["edited.txt"].IsZero() || !s.Unread("edited.txt") {
 		t.Errorf("touched = %v", s.Touched)
 	}
@@ -438,13 +495,16 @@ func TestHealthNear(t *testing.T) {
 	if !r.near() || healthMark(r) == healthMark(rule{raised: 10}) {
 		t.Error("3h20 of 4h is not near")
 	}
+
 	if lvl, at, more := r.next(); lvl != levelRaised || at != 4*60 || !more {
 		t.Errorf("next = %s at %d, %v", lvl, at, more)
 	}
+
 	r.lvl = levelHigh
 	if _, _, more := r.next(); more {
 		t.Error("high has a next level")
 	}
+
 	if row := ansi.Strip(healthRow(r, true)); !strings.Contains(row, "██████████") || !strings.Contains(row, "the highest level") {
 		t.Errorf("row at high = %q", row)
 	}
@@ -465,6 +525,7 @@ func TestHealthSumLive(t *testing.T) {
 		{T: at(10, 0), S: "a", K: session.KindPromptTyped},
 		{T: at(10, 10), S: "a", K: session.KindPromptTyped},
 	}
+
 	h := healthSum(events, statsFrom(0, at(10, 40)), at(10, 40), 1, live{active: 30 * time.Minute})
 	if h.longest != 40*time.Minute || h.active != 40*time.Minute || h.dayPeak != 40*time.Minute {
 		t.Errorf("with the stretch on now: longest %s, active %s, most in a day %s", h.longest, h.active, h.dayPeak)
@@ -481,13 +542,18 @@ func TestEventsSince(t *testing.T) {
 		{T: at(9), S: "a", K: session.KindPromptTyped},
 		{T: at(11), S: "a", K: session.KindSwitch},
 	}
+
 	got := eventsSince(events, at(10))
 	if len(got) != 3 || got[0].K != session.KindRunStart || got[1].V != "working" || got[2].K != session.KindSwitch {
 		t.Errorf("events since 10:00 = %+v", got)
 	}
 	// An agent working since 9:00 still counts at once at 10:30.
-	working := []session.Event{{T: at(9), S: "a", K: session.KindStatus, V: "working"}, {T: at(9), S: "b", K: session.KindStatus, V: "working"},
-		{T: at(9), S: "c", K: session.KindStatus, V: "working"}, {T: at(9), S: "d", K: session.KindStatus, V: "working"}}
+	working := []session.Event{
+		{T: at(9), S: "a", K: session.KindStatus, V: "working"},
+		{T: at(9), S: "b", K: session.KindStatus, V: "working"},
+		{T: at(9), S: "c", K: session.KindStatus, V: "working"},
+		{T: at(9), S: "d", K: session.KindStatus, V: "working"},
+	}
 	if rules := healthRules(working, live{}, at(10).Add(30*time.Minute)); rules[2].lvl != levelHigh {
 		t.Errorf("4 agents working for the last hour: %+v", rules[2])
 	}
@@ -507,14 +573,19 @@ func TestHoldRestartsWeb(t *testing.T) {
 	other := session.New("s2", "docs", m.dir, agent.NewClaude(nil))
 	m.sessions = append(m.sessions, other)
 	m.startWeb()
+
 	s.Web, other.Web = false, true
+
 	m.startHold()
+
 	m.prompt = nil
 	if m.web != nil || other.Web {
 		t.Fatal("the hold did not stop the web cockpit")
 	}
+
 	m.endHold()
 	defer m.stopWeb()
+
 	if m.web == nil || s.Web || !other.Web {
 		t.Errorf("after the hold: web %v, shared %v %v", m.web != nil, s.Web, other.Web)
 	}
@@ -522,20 +593,27 @@ func TestHoldRestartsWeb(t *testing.T) {
 
 func TestHoldWebFails(t *testing.T) {
 	m, s := historyModel(t)
+
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = taken.Close() }()
+
 	m.cfg.WebAddress = "127.0.0.1:0"
 	m.startWeb()
+
 	s.Web = true
+
 	m.startHold()
 	m.prompt = nil
 	// The address is taken while the user is away.
 	m.cfg.WebAddress = taken.Addr().String()
+
 	m.endHold()
 	defer m.stopWeb()
+
 	if m.web != nil || s.Web {
 		t.Errorf("after the hold, with the address taken: web %v, shared %v", m.web != nil, s.Web)
 	}
@@ -546,6 +624,7 @@ func TestHoldFromBoard(t *testing.T) {
 	m.mode = modeBoard
 	m.openHealth()
 	m.healthKey(tea.KeyPressMsg{Code: 'z', Text: "z"})
+
 	if m.mode != modeWorkspace || m.hold == nil {
 		t.Errorf("hold from the health view of the board: mode %d, hold %v", m.mode, m.hold)
 	}
@@ -559,6 +638,7 @@ func TestHoldAway(t *testing.T) {
 	m.startHold()
 	since := m.hold.since
 	m.endHold()
+
 	if !m.awayFrom.Equal(since) {
 		t.Errorf("away from %v, want the hold start %v", m.awayFrom, since)
 	}
@@ -566,6 +646,7 @@ func TestHoldAway(t *testing.T) {
 	m.awayFrom, m.activeFrom = left, time.Now().Add(-time.Minute)
 	m.startHold()
 	m.endHold()
+
 	if !m.awayFrom.Equal(left) {
 		t.Errorf("away from %v, want the earlier absence %v", m.awayFrom, left)
 	}
@@ -577,6 +658,7 @@ func TestHoldAwayEnter(t *testing.T) {
 	m, _ := historyModel(t)
 	now := time.Now()
 	since := now.Add(-20 * time.Minute)
+
 	left := since.Add(-time.Hour)
 	for _, c := range []struct {
 		name   string
@@ -593,9 +675,11 @@ func TestHoldAwayEnter(t *testing.T) {
 		// The z that started the hold is the last key noteKey saw.
 		m.lastKey = since
 		m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+
 		if m.hold != nil {
 			t.Fatalf("%s: enter did not end the hold", c.name)
 		}
+
 		if !m.awayFrom.Equal(c.want) {
 			t.Errorf("%s: away from %v, want %v", c.name, m.awayFrom, c.want)
 		}
@@ -615,21 +699,26 @@ func TestDiffRead(t *testing.T) {
 	m.checkRead(at.Add(time.Second))
 	m.mode = modeWorkspace
 	m.checkRead(at.Add(readFor))
+
 	if !s.Unread("api.go") || m.view.readID != "" {
 		t.Errorf("a diff closed at once was read: unread %v, waiting for %q", s.Unread("api.go"), m.view.readID)
 	}
 	// On screen readFor: read.
 	show()
 	m.checkRead(at.Add(readFor))
+
 	if s.Unread("api.go") {
 		t.Error("a diff on screen for readFor is still unread")
 	}
 	// Scrolled at once: read.
 	s.Touched["api.go"], s.Read = at.Add(time.Millisecond), nil
+
 	show()
+
 	at = at.Add(time.Second)
 	m.view.readAt, m.view.pager.Top = at, 3
 	m.checkRead(at.Add(time.Second))
+
 	if s.Unread("api.go") {
 		t.Error("a scrolled diff is still unread")
 	}
@@ -639,27 +728,37 @@ func TestDiffRead(t *testing.T) {
 // meanwhile, is not read until it was on screen readFor or scrolled.
 func TestDiffReadAfterReload(t *testing.T) {
 	m, s := historyModel(t)
+
 	m.width, m.height = 100, 20
 	if err := os.WriteFile(filepath.Join(m.dir, "api.go"), []byte(strings.Repeat("line\n", 200)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+
 	c := git.Change{Path: "api.go", Code: "??"}
 	m.changes = []git.Change{c}
 	s.Touched["api.go"] = time.Now().Add(-time.Minute)
+
 	m.openDiff(c)
 	m.view.pager.Scroll(10, m.viewHeight())
 	m.checkRead(time.Now())
+
 	if s.Unread("api.go") || m.view.pager.Top == 0 {
 		t.Fatalf("a scrolled diff is still unread, at top %d", m.view.pager.Top)
 	}
+
 	time.Sleep(time.Millisecond)
+
 	s.Touched["api.go"] = time.Now()
+
 	m.reloadView()
 	m.checkRead(time.Now())
+
 	if !s.Unread("api.go") {
 		t.Error("the scroll put back by a reload read the agent's new change")
 	}
+
 	m.checkRead(time.Now().Add(readFor))
+
 	if s.Unread("api.go") {
 		t.Error("the reloaded diff on screen for readFor is still unread")
 	}

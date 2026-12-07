@@ -56,6 +56,7 @@ func (e entry) key() entryKey {
 	if e.now {
 		return entryKey{id: e.id}
 	}
+
 	return entryKey{e.at, e.id, e.text}
 }
 
@@ -72,6 +73,7 @@ func quoted(e session.Event) string {
 	if e.X == "" {
 		return ""
 	}
+
 	return " “" + e.X + "”"
 }
 
@@ -91,6 +93,7 @@ func sentFrom(from string) string {
 	case fromAgentAsk:
 		return "a question from the agent of another session"
 	}
+
 	return "a message"
 }
 
@@ -113,6 +116,7 @@ func (l lane) startedBy(k int) int {
 			return -1
 		}
 	}
+
 	return -1
 }
 
@@ -124,6 +128,7 @@ func (l lane) causeOf(j int) int {
 			return k
 		}
 	}
+
 	return -1
 }
 
@@ -141,6 +146,7 @@ func (l lane) delivery(k int) int {
 			return -1
 		}
 	}
+
 	return -1
 }
 
@@ -149,6 +155,7 @@ func (l lane) turnResult(j int, now time.Time) result {
 	began := l.events[j].T
 	for _, f := range l.events[j+1:] {
 		took := span(f.T.Sub(began))
+
 		r := result{from: began, to: f.T}
 		switch f.K {
 		case session.KindTurnEnd:
@@ -158,6 +165,7 @@ func (l lane) turnResult(j int, now time.Time) result {
 			} else if n > 1 {
 				r.text += fmt.Sprintf(", %d files", n)
 			}
+
 			return r
 		case session.KindTurnFailed:
 			r.text, r.bad = " → ✕ failed after "+took, true
@@ -170,7 +178,9 @@ func (l lane) turnResult(j int, now time.Time) result {
 			return r
 		}
 	}
+
 	r := result{from: began}
+
 	switch {
 	case l.s == nil:
 		return result{}
@@ -181,6 +191,7 @@ func (l lane) turnResult(j int, now time.Time) result {
 	default:
 		return result{}
 	}
+
 	return r
 }
 
@@ -194,22 +205,28 @@ func (l lane) outcome(k int, now time.Time) result {
 			if l.s != nil && slices.ContainsFunc(l.s.Queue, func(q session.Message) bool { return len([]rune(q.Text)) == e.N }) {
 				return result{text: " → still in the queue"}
 			}
+
 			return result{}
 		}
+
 		r := l.outcome(d, now)
 		// Sent later, it says when.
 		if sent := l.events[d].T; sent.Sub(e.T) >= time.Minute {
 			rest := strings.TrimPrefix(r.text, " →")
+
 			r.text = " → sent " + sent.Format("15:04")
 			if rest != "" {
 				r.text += "," + rest
 			}
 		}
+
 		return r
 	}
+
 	if j := l.startedBy(k); j >= 0 {
 		return l.turnResult(j, now)
 	}
+
 	return result{}
 }
 
@@ -222,6 +239,7 @@ func (l lane) near(k int, kind session.Kind, ok func(session.Event) bool) int {
 			return j
 		}
 	}
+
 	return -1
 }
 
@@ -230,24 +248,30 @@ func (l lane) near(k int, kind session.Kind, ok func(session.Event) bool) int {
 func (l lane) say(k int, name func(id string) string, now time.Time) (entry, bool) {
 	e := l.events[k]
 	line := entry{at: e.T, id: l.id, name: l.name, kind: '›', span: ui.Period{From: e.T, To: e.T}}
+
 	web := ""
 	if e.Src == session.FromWeb {
 		web = " from the web"
 	}
+
 	with := func(text string, r result) (entry, bool) {
 		line.text, line.outcome, line.said, line.bad = text, r.text, r.said, line.bad || r.bad
 		if !r.from.IsZero() {
 			line.span = ui.Period{From: r.from, To: r.to}
 		}
+
 		return line, true
 	}
+
 	switch e.K {
 	case session.KindAnswer:
 		line.kind = '↵'
+
 		text := "answered"
 		if e.V != "" {
 			text += " “" + e.V + "”"
 		}
+
 		text += web
 		// How long the agent waited for it.
 		for j := k - 1; j >= 0; j-- {
@@ -258,9 +282,11 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 						text += " · it waited " + span(e.T.Sub(p.T))
 					}
 				}
+
 				break
 			}
 		}
+
 		return with(text, result{})
 	case session.KindPromptTyped:
 		text := "typed a prompt"
@@ -269,17 +295,21 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 		} else if e.N > 0 {
 			text += " (its text is not kept)"
 		}
+
 		return with(text, l.outcome(k, now))
 	case session.KindQueue, session.KindSend:
 		// What the queue sends was said when it was queued.
 		if e.K == session.KindSend && e.Src == "" {
 			return entry{}, false
 		}
+
 		verb := "queued"
 		if e.K == session.KindSend {
 			verb = "sent"
 		}
+
 		var text string
+
 		switch e.V {
 		case fromCard:
 			// The card's line says it.
@@ -288,6 +318,7 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 			text = verb + " review notes" + web
 		case fromAsk:
 			line.kind = '?'
+
 			if e.To != "" {
 				text = "asked" + quoted(e) + " from " + name(e.To)
 			} else {
@@ -303,6 +334,7 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 			if e.To != "" {
 				sender = name(e.To)
 			}
+
 			text = "got" + quoted(e) + " from the agent of " + sender
 			if e.V == fromAgentAsk {
 				line.kind = '?'
@@ -313,11 +345,14 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 			if what == "" {
 				what = " a message"
 			}
+
 			if e.To != "" {
 				what += ", for " + name(e.To) + " to answer"
 			}
+
 			text = verb + what + web
 		}
+
 		return with(text, l.outcome(k, now))
 	case session.KindInterrupted:
 		line.kind = 'x'
@@ -330,10 +365,13 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 		if l.near(k, session.KindCardStart, nil) >= 0 {
 			return entry{}, false
 		}
+
 		line.kind = 'o'
+
 		return with("made the worktree "+tilde(e.V), result{})
 	case session.KindCardStart:
 		line.kind = '□'
+
 		text := "started the card “" + e.V + "”"
 		if w := l.near(k, session.KindWorktreeAdd, nil); w >= 0 {
 			text += " in " + tilde(l.events[w].V)
@@ -341,12 +379,14 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 		// Its prompt goes out through the queue once the agent is ready:
 		// the first one sent after it is what came of it.
 		var r result
+
 		for j := k + 1; j < len(l.events); j++ {
 			if f := l.events[j]; f.K == session.KindSend && f.V == fromCard {
 				r = l.outcome(j, now)
 				break
 			}
 		}
+
 		return with(text, r)
 	case session.KindTurnFailed:
 		// A turn a message of yours started fails on that message's line.
@@ -355,16 +395,21 @@ func (l lane) say(k int, name func(id string) string, now time.Time) (entry, boo
 				if l.causeOf(j) >= 0 {
 					return entry{}, false
 				}
+
 				line.kind, line.bad = '✕', true
+
 				return with("a turn failed after "+span(e.T.Sub(l.events[j].T)), result{from: l.events[j].T, to: e.T})
 			}
 		}
+
 		line.kind, line.bad = '✕', true
+
 		return with("a turn failed", result{})
 	case session.KindSessionClose:
 		line.kind = '○'
 		return with("closed it", result{})
 	}
+
 	return entry{}, false
 }
 
@@ -386,12 +431,15 @@ func question(s *session.Session) string {
 	default:
 		parts = append(parts, tool)
 	}
+
 	if len(parts) == 0 && s.Term != nil {
 		if menu, ok := agent.ReadMenu(s.Term.String()); ok && menu.Prompt != "" {
 			parts = append(parts, menu.Prompt)
 		}
 	}
+
 	_, text := session.Clip(strings.Join(parts, ": "), session.TextPreview)
+
 	return text
 }
 
@@ -399,19 +447,23 @@ func question(s *session.Session) string {
 // has waited longest first, then those at work.
 func nowLines(lanes []lane, now time.Time) []entry {
 	var waiting, working []entry
+
 	for _, l := range lanes {
 		s := l.s
 		if s == nil {
 			continue
 		}
+
 		line := entry{at: now, id: l.id, name: l.name, now: true, span: ui.Period{From: s.Since}}
 		switch s.Status {
 		case agent.NeedsInput:
 			line.kind = '▲'
+
 			line.text = "waits for you " + span(now.Sub(s.Since))
 			if q := question(s); q != "" {
 				line.text += ": “" + q + "”"
 			}
+
 			waiting = append(waiting, line)
 		case agent.Working:
 			line.kind = '●'
@@ -422,14 +474,18 @@ func nowLines(lanes []lane, now time.Time) []entry {
 					if c := l.causeOf(j); c >= 0 && l.events[c].X != "" {
 						line.text += " on " + strings.TrimSpace(quoted(l.events[c]))
 					}
+
 					break
 				}
 			}
+
 			working = append(working, line)
 		}
 	}
+
 	slices.SortStableFunc(waiting, func(a, b entry) int { return compareSince(lanes, a.id, b.id) })
 	slices.SortStableFunc(working, func(a, b entry) int { return compareSince(lanes, a.id, b.id) })
+
 	return append(waiting, working...)
 }
 
@@ -442,8 +498,10 @@ func compareSince(lanes []lane, a, b string) int {
 				return l.s.Since
 			}
 		}
+
 		return time.Time{}
 	}
+
 	return since(a).Compare(since(b))
 }
 
