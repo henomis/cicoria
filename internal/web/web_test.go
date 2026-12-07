@@ -49,18 +49,23 @@ func (b *bearer) Get(url string) (*http.Response, error) {
 func (b *bearer) Post(url, contentType string, body io.Reader) (*http.Response, error) {
 	req, _ := http.NewRequest(http.MethodPost, url, body)
 	req.Header.Set("Content-Type", contentType)
+
 	return b.Do(req)
 }
 
 // start runs a server and returns it with a client that has its token.
 func start(t *testing.T) (*Server, *bearer, string) {
 	t.Helper()
+
 	s, err := Start("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = s.Close() })
+
 	u, _ := url.Parse(s.URL())
+
 	return s, &bearer{token: u.Query().Get("t"), Client: http.Client{Timeout: 5 * time.Second}}, "http://" + u.Host
 }
 
@@ -81,6 +86,7 @@ func TestTokenIsNeeded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		_ = r.Body.Close()
 		if r.StatusCode != want {
 			t.Errorf("%s without the token: %s", path, r.Status)
@@ -89,11 +95,14 @@ func TestTokenIsNeeded(t *testing.T) {
 	// The stream cannot send a header: it has the token in the address.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/events?t="+c.token, nil)
+
 	r, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	_ = r.Body.Close()
 	if r.StatusCode != http.StatusOK {
 		t.Errorf("/events with the token: %s", r.Status)
@@ -110,23 +119,30 @@ func TestEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = r.Body.Close() }()
+
 	lines := bufio.NewScanner(r.Body)
+
 	next := func() string {
 		for lines.Scan() {
 			if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
 				return data
 			}
 		}
+
 		t.Fatal("the stream ended")
+
 		return ""
 	}
 	if got := next(); !strings.Contains(got, `"name":"claude-1"`) || !strings.Contains(got, `"status":"idle"`) {
 		t.Errorf("first event = %s", got)
 	}
+
 	if got := s.Watching(); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("watching = %v", got)
 	}
+
 	s.Publish(Snapshot{Workspace: "~/p", Sessions: []Session{{ID: "a", Name: "claude-1", Status: "working"}}})
+
 	if got := next(); !strings.Contains(got, `"status":"working"`) {
 		t.Errorf("second event = %s", got)
 	}
@@ -142,21 +158,27 @@ func TestActions(t *testing.T) {
 
 	post := func(path, body string) (int, string) {
 		t.Helper()
+
 		r, err := c.Post(base+path, "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		defer func() { _ = r.Body.Close() }()
+
 		text, _ := io.ReadAll(r.Body)
+
 		return r.StatusCode, strings.TrimSpace(string(text))
 	}
 	// answer plays the workspace: it takes the next action and says what
 	// came of it.
 	answer := func(want Action, err error) {
 		t.Helper()
+
 		select {
 		case a := <-s.Actions():
 			a.Reply(err)
+
 			a.Done = nil
 			if a != want {
 				t.Errorf("action = %+v, want %+v", a, want)
@@ -168,14 +190,19 @@ func TestActions(t *testing.T) {
 
 	// What the workspace answers is what the page is told.
 	go answer(Action{Session: "a", Kind: ActQueue, Text: "run the tests"}, nil)
+
 	if code, _ := post("/api/sessions/a/queue", `{"text":"run the tests"}`); code != http.StatusNoContent {
 		t.Errorf("queue: %d", code)
 	}
+
 	go answer(Action{Session: "a", Kind: ActChoose, Text: "Yes", Index: 0}, errors.New("the question changed"))
+
 	if code, why := post("/api/sessions/a/choose", `{"text":"Yes","index":0}`); code != http.StatusConflict || why != "the question changed" {
 		t.Errorf("choose: %d %q", code, why)
 	}
+
 	go answer(Action{Session: "a", Kind: ActInterrupt}, nil)
+
 	if code, _ := post("/api/sessions/a/interrupt", ``); code != http.StatusNoContent {
 		t.Errorf("interrupt: %d", code)
 	}
@@ -197,12 +224,14 @@ func TestActions(t *testing.T) {
 			t.Errorf("%s: %d, want %d", path, code, want)
 		}
 	}
+
 	if code, _ := post("/api/sessions/a/send", `{}`); code != http.StatusBadRequest {
 		t.Errorf("nothing to send: %d", code)
 	}
 
 	// Watching still lets a queued message be taken back.
 	go answer(Action{Session: "w", Kind: ActUnqueue, Text: "old", Index: 1}, nil)
+
 	if code, _ := post("/api/sessions/w/unqueue", `{"text":"old","index":1}`); code != http.StatusNoContent {
 		t.Errorf("unqueue: %d", code)
 	}
@@ -219,31 +248,40 @@ func TestDiff(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+
 	if err := os.WriteFile(filepath.Join(dir, "new.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	s, c, base := start(t)
 	s.Publish(Snapshot{Sessions: []Session{{ID: "a", Dir: dir}}})
+
 	get := func(path string) (int, string) {
 		t.Helper()
+
 		r, err := c.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		defer func() { _ = r.Body.Close() }()
+
 		body, _ := io.ReadAll(r.Body)
+
 		return r.StatusCode, string(body)
 	}
 	if code, body := get("/api/sessions/a/changes"); code != http.StatusOK || !strings.Contains(body, `"path":"new.go"`) {
 		t.Errorf("changes: %d %s", code, body)
 	}
+
 	if code, body := get("/api/sessions/a/diff?path=new.go"); code != http.StatusOK || !strings.Contains(body, "+package main") {
 		t.Errorf("diff: %d %s", code, body)
 	}
+
 	if code, _ := get("/api/sessions/a/diff?path=" + url.QueryEscape("/etc/passwd")); code != http.StatusNotFound {
 		t.Errorf("a file that is not a change: %d", code)
 	}
+
 	if code, _ := get("/api/sessions/b/changes"); code != http.StatusNotFound {
 		t.Errorf("a session that is not shared: %d", code)
 	}
@@ -256,12 +294,15 @@ func TestEveryAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
+
 	u, err := url.Parse(s.URL())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if u.Hostname() == "0.0.0.0" || u.Port() == "0" {
 		t.Errorf("link = %s", s.URL())
 	}
+
 	t.Log(s.URL())
 }

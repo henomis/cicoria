@@ -29,12 +29,14 @@ func (m *Model) freePorts() int {
 	if m.cfg.PortBase == 0 {
 		return 0
 	}
+
 	n := m.cfg.PortsPerSession
 	for p := m.cfg.PortBase; p+n-1 <= 65535; p += n {
 		if !slices.ContainsFunc(m.sessions, func(s *session.Session) bool { return s.Port == p }) && portsFree(p, n) {
 			return p
 		}
 	}
+
 	return 0
 }
 
@@ -42,6 +44,7 @@ func (m *Model) freePorts() int {
 // first is one the settings give, and no session in the list has.
 func (m *Model) ownPorts(port int) bool {
 	base, n := m.cfg.PortBase, m.cfg.PortsPerSession
+
 	return base != 0 && port >= base && (port-base)%n == 0 && port+n-1 <= 65535 &&
 		!slices.ContainsFunc(m.sessions, func(s *session.Session) bool { return s.Port == port })
 }
@@ -54,7 +57,9 @@ func portsFree(first, n int) bool {
 		if err != nil {
 			return false
 		}
+
 		_ = l.Close()
 	}
+
 	return true
 }

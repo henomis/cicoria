@@ -39,6 +39,7 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 		m.say(errNoSession.Error())
 		return nil
 	}
+
 	id := s.ID
 	p := &prompt{input: ui.Input{Prompt: fmt.Sprintf("queue for %s: ", s.Name)}}
 	p.done = func(text string) tea.Cmd {
@@ -46,6 +47,7 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 		if s == nil || text == "" {
 			return nil
 		}
+
 		cmd := m.enqueue(s, session.Message{Text: text})
 		// Over the full-screen view the queue is not on screen. A message
 		// goes out only once the queue before it has.
@@ -56,9 +58,11 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 				m.say("queued for " + s.Name)
 			}
 		}
+
 		return cmd
 	}
 	m.prompt = p
+
 	return nil
 }
 
@@ -79,17 +83,22 @@ func (m *Model) askSession() tea.Cmd {
 		m.say(errNoSession.Error())
 		return nil
 	}
+
 	var items []ui.Item
+
 	for _, s := range m.sessions {
 		if s != from {
 			items = append(items, ui.Item{Label: s.Name, Hint: s.Adapter.Name(), Value: ask{from: from.ID, to: s.ID}})
 		}
 	}
+
 	if len(items) == 0 {
 		m.say("there is no other session")
 		return nil
 	}
+
 	m.openPalette("message for › ", items)
+
 	return nil
 }
 
@@ -97,6 +106,7 @@ func (m *Model) askSession() tea.Cmd {
 // session it is sent from.
 func (m *Model) askReply(a ask) tea.Cmd {
 	to, _ := m.byID(a.to)
+
 	from, _ := m.byID(a.from)
 	if to == nil || from == nil {
 		return nil
@@ -105,14 +115,17 @@ func (m *Model) askReply(a ask) tea.Cmd {
 	if !to.Adapter.ReportsStatus() {
 		return m.askMessage(a)
 	}
+
 	hint := "goes to " + from.Name + " when " + to.Name + " ends its turn"
 	if !to.Adapter.ReportsAnswer() {
 		hint = "not supported by " + to.Adapter.Name()
 	}
+
 	m.openPalette(fmt.Sprintf("message for %s › ", to.Name), []ui.Item{
 		{Label: "Send a message", Value: askHow(a)},
 		{Label: "Ask, and get the answer here", Hint: hint, Value: askHow{from: a.from, to: a.to, reply: true}},
 	})
+
 	return nil
 }
 
@@ -120,6 +133,7 @@ func (m *Model) askReply(a ask) tea.Cmd {
 // the session that gets it is to do with it.
 func (m *Model) askMessage(a ask) tea.Cmd {
 	to, _ := m.byID(a.to)
+
 	from, _ := m.byID(a.from)
 	if to == nil || from == nil {
 		return nil
@@ -135,6 +149,7 @@ func (m *Model) askMessage(a ask) tea.Cmd {
 		if to == nil {
 			return nil
 		}
+
 		return m.enqueue(to, msg)
 	}
 
@@ -142,6 +157,7 @@ func (m *Model) askMessage(a ask) tea.Cmd {
 	if a.reply {
 		verb = "ask"
 	}
+
 	p := &prompt{input: ui.Input{Prompt: fmt.Sprintf("%s %s: ", verb, to.Name)}}
 	p.done = func(text string) tea.Cmd {
 		switch {
@@ -150,14 +166,17 @@ func (m *Model) askMessage(a ask) tea.Cmd {
 		case !a.reply:
 			return send(session.Message{Text: text, From: fromAsk})
 		}
+
 		then := &prompt{input: ui.Input{Prompt: fmt.Sprintf("then tell %s (optional): ", from.Name)}}
 		then.done = func(follow string) tea.Cmd {
 			return send(session.Message{Text: text, ReplyTo: a.from, Then: follow, From: fromAsk})
 		}
 		m.prompt = then
+
 		return nil
 	}
 	m.prompt = p
+
 	return nil
 }
 
@@ -169,6 +188,7 @@ func (m *Model) answer(s *session.Session, u agent.Update) tea.Cmd {
 	if q == nil {
 		return nil
 	}
+
 	to, _ := m.byID(q.ReplyTo)
 	switch {
 	case to == nil:
@@ -181,6 +201,7 @@ func (m *Model) answer(s *session.Session, u agent.Update) tea.Cmd {
 		m.say(s.Name + " ended its turn without an answer for " + to.Name)
 		return nil
 	}
+
 	m.say(s.Name + " answered " + to.Name)
 	// The agent answers, not the user: no act of theirs, no switch.
 	return m.enqueueFrom(to, session.Message{Text: session.Answer(s.Name, *q, u.Answer), From: fromAnswer}, session.FromAgent)
@@ -196,14 +217,17 @@ func (m *Model) enqueue(s *session.Session, msg session.Message) tea.Cmd {
 // web, as enqueue does.
 func (m *Model) enqueueFrom(s *session.Session, msg session.Message, src string) tea.Cmd {
 	s.Enqueue(msg)
+
 	e := session.Event{K: session.KindQueue, V: msg.From, Src: src}
 	if msg.ReplyTo != "" {
 		e.To = msg.ReplyTo
 	} else if msg.Sender != "" {
 		e.To = msg.Sender
 	}
+
 	m.recordText(s, e, msg.Text)
 	m.save()
+
 	return m.trySend(s)
 }
 
@@ -212,6 +236,7 @@ func (m *Model) trySend(s *session.Session) tea.Cmd {
 	if !s.CanAutoSend() {
 		return nil
 	}
+
 	return m.sendNext(s)
 }
 
@@ -221,6 +246,7 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 	if !s.CanSend() {
 		return nil
 	}
+
 	msg, _ := s.Dequeue()
 	m.queueCursor = max(min(m.queueCursor, len(s.Queue)-1), 0)
 	m.save()
@@ -228,14 +254,17 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 	if msg.ReplyTo != "" {
 		s.Ask(msg)
 	}
+
 	text := msg.Text
 	if msg.Sender != "" {
 		name := "another session"
 		if from, _ := m.byID(msg.Sender); from != nil {
 			name = from.Name
 		}
+
 		text = session.AgentPrompt(name, msg)
 	}
+
 	return m.deliver(s, text, msg.From, "")
 }
 
@@ -252,6 +281,7 @@ func (m *Model) deliver(s *session.Session, text, from, src string) tea.Cmd {
 	s.Sent(now)
 
 	id, t := s.ID, s.Term
+
 	return tea.Tick(submitAfter, func(time.Time) tea.Msg { return submitMsg{id, t} })
 }
 
@@ -259,10 +289,12 @@ func (m *Model) queueKey(key string) tea.Cmd {
 	if m.panelKey(key) {
 		return nil
 	}
+
 	s := m.current()
 	if s == nil {
 		return nil
 	}
+
 	m.queueCursor = max(min(m.queueCursor, len(s.Queue)-1), 0)
 	i := m.queueCursor
 
@@ -281,12 +313,15 @@ func (m *Model) queueKey(key string) tea.Cmd {
 		if i < len(s.Queue) {
 			m.recordText(s, session.Event{K: session.KindUnqueue, Src: session.FromTUI}, s.Queue[i].Text)
 		}
+
 		s.RemoveQueued(i)
 		m.queueCursor = max(min(i, len(s.Queue)-1), 0)
 		m.save()
 	case "p":
 		s.Paused = !s.Paused
+
 		m.save()
+
 		return m.trySend(s)
 	case "enter":
 		return m.sendNext(s)
@@ -301,6 +336,7 @@ func (m *Model) queueKey(key string) tea.Cmd {
 			m.askEdit(s, i)
 		}
 	}
+
 	return nil
 }
 
@@ -314,8 +350,10 @@ func (m *Model) askEdit(s *session.Session, i int) {
 		// The queue may have moved on while the message was being edited.
 		if s, _ := m.byID(id); s != nil && text != "" && i < len(s.Queue) && s.Queue[i].Text == old {
 			s.Queue[i].Text = text
+
 			m.save()
 		}
+
 		return nil
 	}
 	m.prompt = p
@@ -333,12 +371,15 @@ func (m *Model) renderQueue(r rect) []string {
 	if s == nil {
 		return ui.Block(nil, r.w, r.h)
 	}
+
 	focused := m.focus == focusQueue
 	inner, height := r.w-2, r.h-2
 
 	cursor := max(min(m.queueCursor, len(s.Queue)-1), 0)
 	top := m.queueTop(s, height)
+
 	var lines []string
+
 	for i := top; i < min(top+height, len(s.Queue)); i++ {
 		lead := "  "
 		if i == 0 {
@@ -355,9 +396,11 @@ func (m *Model) renderQueue(r rect) []string {
 		if id == "" {
 			id = s.Queue[i].Sender
 		}
+
 		if from, _ := m.byID(id); from != nil {
 			text = "from " + from.Name + ": " + text
 		}
+
 		lines = append(lines, ui.Selected(lead+text, inner, focused && i == cursor, true))
 	}
 
@@ -368,5 +411,6 @@ func (m *Model) renderQueue(r rect) []string {
 	case !s.Adapter.ReportsStatus():
 		title += " · manual"
 	}
+
 	return ui.Box(title, lines, r.w, r.h, focused)
 }

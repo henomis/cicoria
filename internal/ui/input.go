@@ -47,9 +47,11 @@ func (in *Input) wordLeft() int {
 	for n > 0 && isBreak(in.value[n-1]) {
 		n--
 	}
+
 	for n > 0 && !isBreak(in.value[n-1]) {
 		n--
 	}
+
 	return n
 }
 
@@ -58,9 +60,11 @@ func (in *Input) wordRight() int {
 	for n < len(in.value) && isBreak(in.value[n]) {
 		n++
 	}
+
 	for n < len(in.value) && !isBreak(in.value[n]) {
 		n++
 	}
+
 	return n
 }
 
@@ -70,14 +74,17 @@ func (in *Input) cut(a, b int) bool {
 	if a < 0 || a >= b {
 		return false
 	}
+
 	in.value = append(in.value[:a:a], in.value[b:]...)
 	in.pos = a
+
 	return true
 }
 
 // Key applies a key press and reports whether it changed the text.
 func (in *Input) Key(k tea.KeyPressMsg) bool {
 	in.pos = max(min(in.pos, len(in.value)), 0)
+
 	switch k.String() {
 	case "left", "ctrl+b":
 		in.pos = max(in.pos-1, 0)
@@ -109,10 +116,12 @@ func (in *Input) Key(k tea.KeyPressMsg) bool {
 		// Delete back to the start of the last word or path component.
 		return in.cut(in.wordLeft(), in.pos)
 	}
+
 	if k.Text != "" && k.Mod&^tea.ModShift == 0 {
 		in.Insert(k.Text)
 		return true
 	}
+
 	return false
 }
 
@@ -128,9 +137,11 @@ func (in *Input) Insert(s string) {
 // View renders the field with a block cursor where the next character goes.
 func (in *Input) View() string {
 	pos := max(min(in.pos, len(in.value)), 0)
+
 	under, after := " ", ""
 	if pos < len(in.value) {
 		under, after = string(in.value[pos]), string(in.value[pos+1:])
 	}
+
 	return Accent.Render(in.Prompt) + string(in.value[:pos]) + Reverse.Render(under) + after
 }

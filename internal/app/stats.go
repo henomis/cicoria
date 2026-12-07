@@ -139,12 +139,15 @@ func (m *Model) openStats() tea.Cmd {
 		m.closeStats()
 		return nil
 	}
+
 	m.stats.back = modeWorkspace
 	if m.mode == modeBoard || m.commandFrom == modeBoard {
 		m.stats.back = modeBoard
 	}
+
 	m.stats.rng, m.stats.top = 1, 0
 	m.mode = modeStats
+
 	return m.loadStats()
 }
 
@@ -157,9 +160,11 @@ func (m *Model) loadStats() tea.Cmd {
 	if m.stats.loading {
 		return nil
 	}
+
 	m.stats.loading = true
 	path := session.EventsPath(m.dir)
 	since := time.Now().Add(-statsLoad)
+
 	return func() tea.Msg {
 		events, err := session.LoadEvents(path, since, historyKeep)
 		return statsMsg{events, err}
@@ -174,12 +179,14 @@ func (m *Model) statsEvents() []session.Event {
 	if len(mem) == 0 {
 		return m.stats.file
 	}
+
 	older := m.stats.file[:0:0]
 	for _, e := range m.stats.file {
 		if e.T.Before(mem[0].T) {
 			older = append(older, e)
 		}
 	}
+
 	return append(older, mem...)
 }
 
@@ -195,45 +202,59 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 	if days == 1 {
 		sum.buckets = 24
 	}
+
 	sum.typedBy, sum.sentBy = make([]int, sum.buckets), make([]int, sum.buckets)
 	bucket := func(t time.Time) int {
 		if days == 1 {
 			return t.Hour()
 		}
+
 		y, mo, d := t.Date()
+
 		return int(time.Date(y, mo, d, 0, 0, 0, 0, t.Location()).Sub(from).Hours()+12) / 24
 	}
 
 	byID := map[string][]session.Event{}
+
 	for _, e := range events {
 		if e.S != "" && !slices.Contains(w.shells, e.S) {
 			byID[e.S] = append(byID[e.S], e)
 		}
 	}
+
 	ends := runEnds(events)
 	files := map[string]int{}
 	agents := map[string]*agentStats{}
+
 	var work [][2]time.Time
 
 	for id, evs := range byID {
 		ss := sessionStats{id: id, name: w.name(id), closed: w.closed(id)}
 		touched := map[string]bool{}
-		var start, ended time.Time
-		var lengths []time.Duration
+
+		var (
+			start, ended time.Time
+			lengths      []time.Duration
+		)
+
 		interrupted, asks := 0, 0
+
 		for _, e := range evs {
 			if e.T.Before(from) || e.T.After(now) {
 				continue
 			}
+
 			switch e.K {
 			case session.KindTurnStart:
 				if g := e.T.Sub(ended); !ended.IsZero() && g <= idleMax && !endedBetween(ends, ended, e.T) {
 					sum.idle = append(sum.idle, g)
 				}
+
 				start, ended = e.T, time.Time{}
 				ss.turns++
 				sum.turns++
 				b := bucket(e.T)
+
 				in := b >= 0 && b < sum.buckets
 				if e.V == "typed" {
 					sum.typed++
@@ -246,6 +267,7 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 						sum.sentBy[b]++
 					}
 				}
+
 				day := (int(e.T.Weekday()) + 6) % 7
 				sum.hours[e.T.Hour()]++
 				sum.days[day]++
@@ -255,6 +277,7 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 					lengths = append(lengths, e.T.Sub(start))
 					start = time.Time{}
 				}
+
 				ended = e.T
 				switch e.K {
 				case session.KindTurnFailed:
@@ -263,24 +286,29 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 					sum.interrupted++
 					interrupted++
 				}
+
 				for _, f := range e.Files {
 					files[f]++
 					touched[f] = true
 				}
 			}
 		}
+
 		for _, p := range periods(evs, ends) {
 			to := p.To
 			if to.IsZero() {
 				to = now
 			}
+
 			span := minTime(to, now).Sub(maxTime(p.From, from))
 			if span <= 0 {
 				continue
 			}
+
 			switch p.State {
 			case ui.StateWorking:
 				ss.busy += span
+
 				work = append(work, [2]time.Time{maxTime(p.From, from), minTime(to, now)})
 			case ui.StateWaiting:
 				ss.waited += span
@@ -288,19 +316,23 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 				asks++
 			}
 		}
+
 		ss.files = len(touched)
 		// A session that only flickered, as a shell once did, is left out.
 		if ss.turns == 0 && ss.busy < time.Minute && ss.waited == 0 {
 			continue
 		}
+
 		sum.sessions = append(sum.sessions, ss)
 		sum.lengths = append(sum.lengths, lengths...)
 		name := cmp.Or(w.agent(id), notRecorded)
+
 		a := agents[name]
 		if a == nil {
 			a = &agentStats{name: name}
 			agents[name] = a
 		}
+
 		a.sessions++
 		a.turns += ss.turns
 		a.interrupted += interrupted
@@ -308,11 +340,14 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 		a.waited += ss.waited
 		a.lengths = append(a.lengths, lengths...)
 	}
+
 	sum.together, sum.work = together(work), work
+
 	for _, a := range agents {
 		slices.Sort(a.lengths)
 		sum.agents = append(sum.agents, *a)
 	}
+
 	slices.SortFunc(sum.agents, func(a, b agentStats) int {
 		return cmp.Or(cmp.Compare(b.turns, a.turns), strings.Compare(a.name, b.name))
 	})
@@ -322,13 +357,17 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 	slices.SortFunc(sum.sessions, func(a, b sessionStats) int {
 		return cmp.Or(cmp.Compare(b.turns, a.turns), cmp.Compare(b.busy, a.busy), strings.Compare(a.name, b.name))
 	})
+
 	for f, n := range files {
 		sum.files = append(sum.files, fileCount{f, n})
 	}
+
 	slices.SortFunc(sum.files, func(a, b fileCount) int { return cmp.Or(cmp.Compare(b.n, a.n), strings.Compare(a.path, b.path)) })
+
 	if len(sum.files) > statsFiles {
 		sum.files = sum.files[:statsFiles]
 	}
+
 	return sum
 }
 
@@ -344,7 +383,9 @@ func together(spans [][2]time.Time) [4]time.Duration {
 		at time.Time
 		d  int
 	}
+
 	var edges []edge
+
 	for _, sp := range spans {
 		if sp[1].After(sp[0]) {
 			edges = append(edges, edge{sp[0], 1}, edge{sp[1], -1})
@@ -352,14 +393,18 @@ func together(spans [][2]time.Time) [4]time.Duration {
 	}
 	// At the same time, a span that ends goes before one that starts.
 	slices.SortFunc(edges, func(a, b edge) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.d, b.d)) })
+
 	var out [4]time.Duration
+
 	n := 0
 	for k, e := range edges {
 		if k > 0 && n > 0 {
 			out[min(n, 4)-1] += e.at.Sub(edges[k-1].at)
 		}
+
 		n += e.d
 	}
+
 	return out
 }
 
@@ -369,6 +414,7 @@ func quantile(sorted []time.Duration, q float64) time.Duration {
 	if len(sorted) == 0 {
 		return 0
 	}
+
 	return sorted[int(q*float64(len(sorted)-1)+0.5)]
 }
 
@@ -376,40 +422,49 @@ func quantile(sorted []time.Duration, q float64) time.Duration {
 func (m *Model) summaryNow(now time.Time) summary {
 	events := m.statsEvents()
 	names := m.sessionNames(events)
+
 	var shells []string
+
 	for _, s := range m.sessions {
 		if isShell(s.Adapter) {
 			shells = append(shells, s.ID)
 		}
 	}
+
 	name := func(id string) string {
 		if n := names[id]; n != "" {
 			return n
 		}
+
 		return "a closed session"
 	}
 	// The agent a session opened with, or the one it runs now.
 	agents := map[string]string{}
+
 	for _, e := range events {
 		if e.K == session.KindSessionOpen && e.Agent != "" {
 			agents[e.S] = e.Agent
 		}
 	}
+
 	for _, s := range m.sessions {
 		agents[s.ID] = s.Adapter.Name()
 	}
+
 	w := who{
 		name:   name,
 		agent:  func(id string) string { return agents[id] },
 		closed: func(id string) bool { s, _ := m.byID(id); return s == nil },
 		shells: shells,
 	}
+
 	return summarize(events, statsFrom(m.stats.rng, now), now, statsRanges[m.stats.rng], w)
 }
 
 // statsKey handles the keys of Stats.
 func (m *Model) statsKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
+
 	if m.prefix {
 		m.prefix = false
 		// The key that opened Stats closes it.
@@ -417,14 +472,17 @@ func (m *Model) statsKey(k tea.KeyPressMsg) tea.Cmd {
 			m.closeStats()
 			return nil
 		}
+
 		return m.runPrefix(k)
 	}
+
 	if key == m.cfg.Prefix {
 		m.prefix = true
 		return nil
 	}
 	// The rows past the end are cut when Stats is drawn.
 	page := max(m.height-2, 1)
+
 	switch key {
 	case "esc", "q":
 		m.closeStats()
@@ -447,6 +505,7 @@ func (m *Model) statsKey(k tea.KeyPressMsg) tea.Cmd {
 	case "t":
 		m.stats.numbers = !m.stats.numbers
 	}
+
 	return nil
 }
 
@@ -456,6 +515,7 @@ func (m *Model) statsHint() string {
 	if m.stats.numbers {
 		view = "t charts"
 	}
+
 	return "h/l time · j/k scroll · " + view + " · q back"
 }
 
@@ -470,6 +530,7 @@ func (m *Model) renderStats() []string {
 	if m.stats.loading {
 		title += " · reading the history…"
 	}
+
 	head := []string{ui.Reverse.Render(ui.Fit(title, w))}
 
 	if sum.turns == 0 && len(sum.sessions) == 0 {
@@ -484,16 +545,21 @@ func (m *Model) renderStats() []string {
 	// A terminal too narrow for charts shows numbers.
 	charts := !m.stats.numbers && w >= timelineNarrow
 	left := slices.Concat(statsHours(sum, colW), []string{""}, statsDays(sum, colW))
+
 	right := slices.Concat(statsStarts(sum, colW), []string{"", section("time", colW)}, statsLengths(sum), statsWaits(sum), statsIdle(sum), statsTogether(sum))
 	if charts {
 		left = slices.Concat(graphWhen(sum, colW), []string{""}, graphStarts(sum, colW), []string{""}, graphWaits(sum, colW))
+
 		rw := w - colW
 		if w < statsWide {
 			rw = w
 		}
+
 		right = slices.Concat(graphTurns(sum, rw), []string{""}, graphLengths(sum, rw), []string{""}, graphTogether(sum, rw))
 	}
+
 	var top []string
+
 	if w >= statsWide {
 		h := max(len(left), len(right))
 		top = ui.JoinColumns(ui.Block(left, colW, h), ui.Block(right, w-colW, h))
@@ -510,15 +576,18 @@ func (m *Model) renderStats() []string {
 			rows = append(rows, statsAgents(sum, w)...)
 		}
 	}
+
 	if len(sum.files) > 0 {
 		rows = append(rows, "", section("files the agents changed most", w))
 		if charts {
 			rows = append(rows, graphFiles(sum, w)...)
 		}
+
 		for _, f := range sum.files {
 			if charts {
 				break
 			}
+
 			rows = append(rows, ui.Fit(fmt.Sprintf("  %3d  %s", f.n, f.path), w))
 		}
 	}
@@ -526,6 +595,7 @@ func (m *Model) renderStats() []string {
 	room := height - len(head)
 	m.stats.top = max(min(m.stats.top, len(rows)-room), 0)
 	rows = rows[m.stats.top:]
+
 	return ui.Block(append(head, rows...), w, height)
 }
 
@@ -534,6 +604,7 @@ func statsRangeName(rng int) string {
 	if statsRanges[rng] == 1 {
 		return "today"
 	}
+
 	return fmt.Sprintf("the last %d days", statsRanges[rng])
 }
 
@@ -548,7 +619,9 @@ func bar(n, most, w int) string {
 	if most <= 0 || w <= 0 || n <= 0 {
 		return ""
 	}
+
 	w = min(w, statsBar)
+
 	return strings.Repeat("█", max(n*w/most, 1))
 }
 
@@ -558,25 +631,31 @@ func statsHours(sum summary, w int) []string {
 	out := []string{section("turns by hour", w)}
 	lo, hi := -1, -1
 	most := 0
+
 	for h, n := range sum.hours {
 		if n > 0 {
 			if lo < 0 {
 				lo = h
 			}
+
 			hi = h
 			most = max(most, n)
 		}
 	}
+
 	if lo < 0 {
 		return append(out, ui.Dim.Render("  none"))
 	}
+
 	barW := w - 12
 	if w < timelineNarrow {
 		barW = 0
 	}
+
 	for h := lo; h <= hi; h++ {
 		out = append(out, fmt.Sprintf("  %02d %s %s", h, ui.Accent.Render(bar(sum.hours[h], most, barW)), ui.Dim.Render(fmt.Sprint(sum.hours[h]))))
 	}
+
 	return out
 }
 
@@ -584,30 +663,37 @@ func statsHours(sum summary, w int) []string {
 func statsDays(sum summary, w int) []string {
 	out := []string{section("turns by day", w)}
 	most := slices.Max(sum.days[:])
+
 	barW := w - 13
 	if w < timelineNarrow {
 		barW = 0
 	}
+
 	for d, name := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
 		out = append(out, fmt.Sprintf("  %s %s %s", name, ui.Accent.Render(bar(sum.days[d], most, barW)), ui.Dim.Render(fmt.Sprint(sum.days[d]))))
 	}
+
 	return out
 }
 
 // statsStarts says how the turns started, and how many were cut short.
 func statsStarts(sum summary, w int) []string {
 	out := []string{section("how turns start", w)}
+
 	barW := w - 37
 	if w < timelineNarrow {
 		barW = 0
 	}
+
 	line := func(label string, n int, style func(...string) string) string {
 		share := 0
 		if sum.turns > 0 {
 			share = (n*100 + sum.turns/2) / sum.turns
 		}
+
 		return fmt.Sprintf("  %-22s %4d %3d%% %s", label, n, share, style(bar(n, sum.turns, barW)))
 	}
+
 	return append(out,
 		line("typed by you", sum.typed, ui.Accent.Render),
 		line("sent by cicoria", sum.sent, ui.Accent.Render),
@@ -621,7 +707,9 @@ func statsLengths(sum summary) []string {
 	if len(sum.lengths) == 0 {
 		return []string{ui.Dim.Render("  no turn ended")}
 	}
+
 	l := sum.lengths
+
 	return []string{
 		fmt.Sprintf("  turns took      median %s · 3 in 4 under %s · longest %s", span(quantile(l, 0.5)), span(quantile(l, 0.75)), span(l[len(l)-1])),
 	}
@@ -632,10 +720,12 @@ func statsWaits(sum summary) []string {
 	if len(sum.waits) == 0 {
 		return []string{ui.Dim.Render("  no agent waited for you")}
 	}
+
 	var total time.Duration
 	for _, d := range sum.waits {
 		total += d
 	}
+
 	return []string{
 		fmt.Sprintf("  waited on you   %d time(s) · median %s · %s in all", len(sum.waits), span(quantile(sum.waits, 0.5)), ui.Warn.Render(span(total))),
 	}
@@ -646,6 +736,7 @@ func statsIdle(sum summary) []string {
 	if len(sum.idle) == 0 {
 		return nil
 	}
+
 	return []string{
 		fmt.Sprintf("  idle after done %d time(s) · median %s · 3 in 4 under %s", len(sum.idle), span(quantile(sum.idle, 0.5)), span(quantile(sum.idle, 0.75))),
 	}
@@ -654,18 +745,22 @@ func statsIdle(sum summary) []string {
 // statsTogether says how long several agents worked at once.
 func statsTogether(sum summary) []string {
 	var parts []string
+
 	for n, d := range sum.together {
 		if d >= time.Minute {
 			label := fmt.Sprint(n + 1)
 			if n == len(sum.together)-1 {
 				label += "+"
 			}
+
 			parts = append(parts, label+" "+span(d))
 		}
 	}
+
 	if len(parts) == 0 {
 		return nil
 	}
+
 	return []string{"  agents at once  " + strings.Join(parts, " · ")}
 }
 
@@ -675,19 +770,24 @@ func statsAgents(sum summary, w int) []string {
 	for _, a := range sum.agents {
 		nameW = max(nameW, min(ansi.StringWidth(a.name), 16))
 	}
+
 	var out []string
+
 	for _, a := range sum.agents {
 		share := 0
 		if a.turns > 0 {
 			share = (a.interrupted*100 + a.turns/2) / a.turns
 		}
+
 		row := fmt.Sprintf("   %s %4d turn(s) in %d session(s) · median %-5s · %3d%% interrupted · asked you %d time(s) · waited %s",
 			ui.Fit(a.name, nameW), a.turns, a.sessions, orDash(quantile(a.lengths, 0.5)), share, a.asks, orDash(a.waited))
 		if a.name == notRecorded {
 			row = ui.Dim.Render(row)
 		}
+
 		out = append(out, ui.Fit(row, w))
 	}
+
 	return out
 }
 
@@ -696,5 +796,6 @@ func orDash(d time.Duration) string {
 	if d <= 0 {
 		return "–"
 	}
+
 	return span(d)
 }

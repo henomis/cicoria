@@ -73,6 +73,7 @@ func (t *tail) write(p []byte) {
 		if i := slices.Index(t.b[over:], '\n'); i >= 0 {
 			over += i + 1
 		}
+
 		t.b = append(t.b[:0], t.b[over:]...)
 		t.dropped = true
 	}
@@ -84,7 +85,9 @@ type runWriter struct{ r *run }
 func (w runWriter) Write(p []byte) (int, error) {
 	w.r.mu.Lock()
 	defer w.r.mu.Unlock()
+
 	w.r.out.write(p)
+
 	return len(p), nil
 }
 
@@ -93,6 +96,7 @@ func (w runWriter) Write(p []byte) (int, error) {
 func (r *run) snapshot() (out string, dropped, done bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	return string(r.out.b), r.out.dropped, !r.end.IsZero()
 }
 
@@ -100,6 +104,7 @@ func (r *run) snapshot() (out string, dropped, done bool) {
 func (r *run) result() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	took := r.end.Sub(r.start).Round(time.Second)
 	switch {
 	case r.end.IsZero():
@@ -109,6 +114,7 @@ func (r *run) result() string {
 	case r.code != 0:
 		return fmt.Sprintf("exit %d (%s)", r.code, took)
 	}
+
 	return fmt.Sprintf("done (%s)", took)
 }
 
@@ -127,6 +133,7 @@ func runShell() string {
 	if sh := os.Getenv("SHELL"); sh != "" {
 		return sh
 	}
+
 	return "sh"
 }
 
@@ -138,6 +145,7 @@ func (m *Model) askRun() tea.Cmd {
 		m.say(errNoSession.Error())
 		return nil
 	}
+
 	id, dir := s.ID, s.Dir
 	p := &prompt{
 		input:    ui.Input{Prompt: "run in " + s.Name + ": "},
@@ -150,9 +158,11 @@ func (m *Model) askRun() tea.Cmd {
 		if line == "" || s == nil {
 			return nil
 		}
+
 		return m.startRun(s, line)
 	}
 	m.prompt = p
+
 	return nil
 }
 
@@ -163,6 +173,7 @@ func (m *Model) startRun(s *session.Session, line string) tea.Cmd {
 	r := &run{line: line, dir: s.Dir, session: s.Name, start: time.Now()}
 	cmd := exec.Command(runShell(), "-c", line)
 	cmd.Dir = s.Dir
+
 	cmd.Env = os.Environ()
 	if s.Port != 0 {
 		cmd.Env = append(cmd.Env, agent.EnvPort+"="+strconv.Itoa(s.Port))
@@ -173,18 +184,23 @@ func (m *Model) startRun(s *session.Session, line string) tea.Cmd {
 	cmd.Stdout, cmd.Stderr = runWriter{r}, runWriter{r}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second
+
 	r.cmd = cmd
 	if err := cmd.Start(); err != nil {
 		m.say("✕ " + line + ": " + err.Error())
 		return nil
 	}
+
 	m.runs = append(m.runs, r)
 	m.lastRun = r
 	m.save()
+
 	return func() tea.Msg {
 		err := cmd.Wait()
+
 		r.mu.Lock()
 		r.end = time.Now()
+
 		var exit *exec.ExitError
 		switch {
 		case errors.Is(err, exec.ErrWaitDelay):
@@ -200,6 +216,7 @@ func (m *Model) startRun(s *session.Session, line string) tea.Cmd {
 			r.err = err
 		}
 		r.mu.Unlock()
+
 		return runDoneMsg{r}
 	}
 }
@@ -207,12 +224,15 @@ func (m *Model) startRun(s *session.Session, line string) tea.Cmd {
 // runDone says how a command ended, and updates its output if on screen.
 func (m *Model) runDone(r *run) tea.Cmd {
 	m.runs = slices.DeleteFunc(m.runs, func(x *run) bool { return x == r })
+
 	r.mu.Lock()
 	ok, left := r.err == nil && r.code == 0, r.left
 	r.mu.Unlock()
+
 	if left {
 		m.leftBehind = append(m.leftBehind, r)
 	}
+
 	switch {
 	case ok && left:
 		m.say(ui.Good.Render("✓") + " " + r.line + " " + ui.Dim.Render(r.result()+" · left a process running"))
@@ -221,9 +241,11 @@ func (m *Model) runDone(r *run) tea.Cmd {
 	default:
 		m.say(ui.Bad.Render("✕") + " " + r.line + ": " + r.result() + ui.Dim.Render(" · "+m.cfg.Prefix+" . output"))
 	}
+
 	if m.mode == modeView && m.view.output == r {
 		m.showOutput(r)
 	}
+
 	return nil
 }
 
@@ -240,6 +262,7 @@ func (m *Model) stopRuns() {
 // remember puts a command line first in the history of the run box.
 func (m *Model) remember(line string) {
 	m.runHistory = slices.DeleteFunc(m.runHistory, func(l string) bool { return l == line })
+
 	m.runHistory = append([]string{line}, m.runHistory...)
 	if len(m.runHistory) > maxRunHistory {
 		m.runHistory = m.runHistory[:maxRunHistory]
@@ -253,6 +276,7 @@ func (m *Model) openOutput() tea.Cmd {
 		m.say("nothing was run yet: " + m.cfg.Prefix + " ! runs a command")
 		return nil
 	}
+
 	m.view.dir, m.view.path, m.view.diff, m.view.commit = r.dir, "", false, nil
 	m.view.output = r
 	m.view.rendered, m.view.spans = false, nil
@@ -265,6 +289,7 @@ func (m *Model) openOutput() tea.Cmd {
 	m.showOutput(r)
 	// The end is where a failure is told.
 	m.view.pager.Move(m.view.pager.Len(), m.viewHeight())
+
 	return m.tickOutput(r)
 }
 
@@ -272,10 +297,12 @@ func (m *Model) openOutput() tea.Cmd {
 func (m *Model) showOutput(r *run) {
 	out, dropped, _ := r.snapshot()
 	m.view.pager.Title = r.line + " · " + r.result() + " · " + r.session
+
 	var lines []string
 	if dropped {
 		lines = append(lines, ui.Dim.Render(fmt.Sprintf("… only the last %d MB are kept", maxRunOutput>>20)))
 	}
+
 	text := strings.TrimSuffix(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
 	switch {
 	case text != "":
@@ -287,6 +314,7 @@ func (m *Model) showOutput(r *run) {
 	// stays where it is.
 	atEnd := m.view.pager.Cursor >= m.view.pager.Len()-1
 	m.view.pager.Update(lines)
+
 	m.view.plain = lines
 	if atEnd {
 		m.view.pager.Move(m.view.pager.Len(), m.viewHeight())
@@ -298,7 +326,9 @@ func (m *Model) tickOutput(r *run) tea.Cmd {
 	if _, _, done := r.snapshot(); done {
 		return nil
 	}
+
 	open := m.view.outputOpen
+
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return runTickMsg{r, open} })
 }
 
@@ -310,6 +340,7 @@ func (m *Model) outputViewKey(key string) bool {
 	default:
 		return false
 	}
+
 	return true
 }
 
@@ -321,6 +352,7 @@ func (m *Model) runningStatus() string {
 	case 1:
 		return ui.Info.Render("▸ " + m.runs[0].line)
 	}
+
 	return ui.Info.Render(fmt.Sprintf("▸ %d commands", len(m.runs)))
 }
 

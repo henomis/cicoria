@@ -111,6 +111,7 @@ func (e Event) Answer(r Reply) {
 	if e.reply == nil {
 		return
 	}
+
 	select {
 	case e.reply <- r:
 	default:
@@ -140,6 +141,7 @@ func Listen() (*Server, error) {
 	if dir == "" {
 		dir = os.TempDir()
 	}
+
 	path := filepath.Join(dir, fmt.Sprintf("cicoria-%d.sock", os.Getpid()))
 	_ = os.Remove(path)
 
@@ -147,6 +149,7 @@ func Listen() (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", path, err)
 	}
+
 	if err := os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()
 		return nil, err
@@ -154,6 +157,7 @@ func Listen() (*Server, error) {
 
 	s := &Server{path: path, ln: ln, events: make(chan Event, 64), closed: make(chan struct{}), callTimeout: callTimeout}
 	go s.accept()
+
 	return s, nil
 }
 
@@ -164,20 +168,24 @@ func (s *Server) accept() {
 			// An event that is still being read must not find events closed.
 			s.readers.Wait()
 			close(s.events)
+
 			return
 		}
+
 		s.readers.Go(func() { s.read(conn) })
 	}
 }
 
 func (s *Server) read(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
+
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 
 	var ev Event
 	if err := json.NewDecoder(io.LimitReader(conn, maxEvent)).Decode(&ev); err != nil {
 		return
 	}
+
 	if ev.Call != nil {
 		ev.reply = make(chan Reply, 1)
 		// The app must be done before the caller gives up, with room for
@@ -190,6 +198,7 @@ func (s *Server) read(conn net.Conn) {
 	case <-s.closed:
 		return
 	}
+
 	if ev.Call == nil {
 		return
 	}
@@ -198,6 +207,7 @@ func (s *Server) read(conn net.Conn) {
 	// time: otherwise the caller sees the connection close.
 	timer := time.NewTimer(s.callTimeout)
 	defer timer.Stop()
+
 	select {
 	case r := <-ev.reply:
 		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
@@ -221,6 +231,7 @@ func (s *Server) Close() error {
 	if rm := os.Remove(s.path); rm != nil && !errors.Is(rm, fs.ErrNotExist) {
 		err = errors.Join(err, rm)
 	}
+
 	return err
 }
 
@@ -231,7 +242,9 @@ func Send(path string, ev Event) error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
+
 	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+
 	return json.NewEncoder(conn).Encode(ev)
 }
 
@@ -243,17 +256,21 @@ func Request(path string, ev Event) (Reply, error) {
 		return Reply{}, err
 	}
 	defer func() { _ = conn.Close() }()
+
 	_ = conn.SetDeadline(time.Now().Add(callTimeout + time.Second))
 	if err := json.NewEncoder(conn).Encode(ev); err != nil {
 		return Reply{}, err
 	}
+
 	var r Reply
 	if err := json.NewDecoder(io.LimitReader(conn, maxEvent)).Decode(&r); err != nil {
 		if errors.Is(err, io.EOF) {
 			return Reply{}, errors.New("cicoria did not answer")
 		}
+
 		return Reply{}, err
 	}
+
 	return r, nil
 }
 
@@ -270,8 +287,10 @@ func Forward(name string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
+
 	if !json.Valid(payload) {
 		return errors.New("hook payload is not JSON")
 	}
+
 	return Send(path, Event{Session: session, Name: name, Payload: payload})
 }

@@ -52,7 +52,9 @@ func (m *Model) play(scene ui.Scene, title string, then tea.Cmd) tea.Cmd {
 	if !m.cfg.Animations || m.mode != modeWorkspace {
 		return then
 	}
+
 	m.anim = &animation{scene: scene, title: title, start: time.Now(), then: then}
+
 	return nil
 }
 
@@ -61,7 +63,9 @@ func (m *Model) stopAnim() tea.Cmd {
 	if m.anim == nil {
 		return nil
 	}
+
 	then := m.anim.then
 	m.anim = nil
+
 	return then
 }

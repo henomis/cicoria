@@ -56,6 +56,7 @@ func (c Card) Description() string {
 	if c.Prompt == "" || c.Prompt == c.Title {
 		return c.Title
 	}
+
 	return c.Title + "\n\n" + c.Prompt
 }
 
@@ -66,6 +67,7 @@ func DescriptionText(description string) string {
 	if description != "" {
 		text = description + "\n" + text
 	}
+
 	return text
 }
 
@@ -78,7 +80,9 @@ func CardText(c Card) string {
 	if c.Title != "" {
 		b.WriteString(c.Description() + "\n")
 	}
+
 	b.WriteString("\n" + cardCut + "\n" + cardHelp)
+
 	return b.String()
 }
 
@@ -89,11 +93,14 @@ func ParseCard(text string) (title, prompt string, ok bool) {
 	if text == "" {
 		return "", "", false
 	}
+
 	title, rest, _ := strings.Cut(text, "\n")
+
 	title, prompt = strings.TrimSpace(title), strings.TrimSpace(rest)
 	if prompt == "" {
 		prompt = title
 	}
+
 	return title, prompt, true
 }
 
@@ -106,6 +113,7 @@ func written(text string) string {
 	} else if strings.HasPrefix(text, cardCut) {
 		text = ""
 	}
+
 	return strings.TrimSpace(text)
 }
 
@@ -142,5 +150,6 @@ func (s *Session) Lane(changed bool) Lane {
 	case s.Status == agent.Idle && (s.Unseen || changed || len(s.Notes) > 0):
 		return LaneReview
 	}
+
 	return LaneSettled
 }

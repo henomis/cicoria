@@ -35,6 +35,7 @@ func TestStatesKeepTheMostImportant(t *testing.T) {
 		{From: minute(11), State: StateIdle},
 		{From: minute(20), To: minute(20), State: StateDone},
 	})
+
 	want := []State{StateWorking, StateWorking, StateWaiting, StateIdle, StateDone, StateIdle, StateIdle, StateNone, StateNone, StateNone}
 	for i := range want {
 		if got[i] != want[i] {
@@ -50,25 +51,31 @@ func TestRenderFitsWidth(t *testing.T) {
 	}
 	for _, width := range []int{1, 20, 80, 160} {
 		tl := Timeline{From: tl0, Step: time.Minute, Now: minute(40), Width: width, LabelWidth: min(10, width)}
+
 		rows := append(tl.Render(bars), tl.Axis(minute(3)))
 		if len(rows) != 3 {
 			t.Fatalf("width %d: %d rows", width, len(rows))
 		}
+
 		for i, r := range rows {
 			if w := ansi.StringWidth(r); w != width {
 				t.Errorf("width %d: row %d is %d wide", width, i, w)
 			}
 		}
 	}
+
 	tl := Timeline{From: tl0, Step: time.Minute, Now: minute(40), Width: 80, LabelWidth: 10}
+
 	bar := ansi.Strip(tl.Render(bars)[0])
 	if !strings.Contains(bar, "███") || !strings.Contains(bar, "│") {
 		t.Errorf("bar = %q", bar)
 	}
+
 	axis := ansi.Strip(tl.Axis(minute(3)))
 	if !strings.Contains(axis, "┊10:15") || !strings.HasSuffix(axis, "now") {
 		t.Errorf("axis = %q", axis)
 	}
+
 	if i := strings.Index(axis, "▼"); len([]rune(axis[:i])) != 13 {
 		t.Errorf("the mark is not over minute 3: %q", axis)
 	}
@@ -77,20 +84,24 @@ func TestRenderFitsWidth(t *testing.T) {
 // Every state is a full block, told from the others by its colour alone.
 func TestStatesByColour(t *testing.T) {
 	seen := map[string]State{}
+
 	for s := StateIdle; s <= StateFailed; s++ {
 		mark := StateMark(s)
 		if ansi.Strip(mark) != "█" {
 			t.Errorf("state %d is drawn %q", s, ansi.Strip(mark))
 		}
+
 		if other, ok := seen[mark]; ok {
 			t.Errorf("states %d and %d have the same colour", other, s)
 		}
+
 		seen[mark] = s
 	}
 	// A closed session's bar keeps the colours, faint.
 	tl := Timeline{From: tl0, Step: time.Minute, Now: minute(40), Width: 60, LabelWidth: 10}
 	periods := []Period{{From: minute(0), State: StateWaiting}}
 	open := tl.Render([]Bar{{Label: "api", Periods: periods}})[0]
+
 	closed := tl.Render([]Bar{{Label: "api", Periods: periods, Dim: true}})[0]
 	if ansi.Strip(open) != ansi.Strip(closed) || open == closed {
 		t.Errorf("closed bar:\n%q\nopen:\n%q", closed, open)
@@ -104,10 +115,12 @@ func TestSelectedBarKeepsItsCells(t *testing.T) {
 	bar := Bar{Label: "api", Periods: []Period{{From: minute(0), State: StateWorking}}}
 	plain := tl.Render([]Bar{bar})[0]
 	bar.Selected, bar.Span = true, Period{From: minute(2), To: minute(9)}
+
 	lit := tl.Render([]Bar{bar})[0]
 	if a, b := []rune(ansi.Strip(plain)), []rune(ansi.Strip(lit)); string(a[10:]) != string(b[10:]) {
 		t.Errorf("the cells changed:\n%q\n%q", string(a[10:]), string(b[10:]))
 	}
+
 	if strings.Contains(lit[strings.Index(lit, "█"):], "\x1b[7") {
 		t.Error("the cells of the selected bar are reversed")
 	}

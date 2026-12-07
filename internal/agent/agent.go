@@ -52,6 +52,7 @@ func (s Status) String() string {
 	case Exited:
 		return "exited"
 	}
+
 	return "unknown"
 }
 
@@ -87,6 +88,7 @@ func mcpServer(o LaunchOpts) (string, []string, bool) {
 	if !o.Messages || o.Self == "" || o.Socket == "" || o.SessionID == "" {
 		return "", nil, false
 	}
+
 	return o.Self, []string{"mcp", "-session", o.SessionID, "-socket", o.Socket}, true
 }
 
@@ -96,6 +98,7 @@ func mcpJSON(command string, args []string, extra map[string]any) string {
 	server := map[string]any{"command": command, "args": args}
 	maps.Copy(server, extra)
 	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{mcpName: server}})
+
 	return string(b)
 }
 
@@ -182,6 +185,7 @@ func toolOf(name string, input json.RawMessage) Tool {
 	if name == "" {
 		return t
 	}
+
 	var fields map[string]any
 	if json.Unmarshal(input, &fields) == nil {
 		for _, k := range toolDetails {
@@ -196,10 +200,12 @@ func toolOf(name string, input json.RawMessage) Tool {
 			t.Detail = text
 		}
 	}
+
 	t.Detail = strings.TrimSpace(t.Detail)
 	if r := []rune(t.Detail); len(r) > maxToolDetail {
 		t.Detail = string(r[:maxToolDetail]) + "…"
 	}
+
 	return t
 }
 
@@ -232,6 +238,7 @@ type Adapter interface {
 func baseCommand(o LaunchOpts, argv []string) *exec.Cmd {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = o.Dir
+
 	cmd.Env = append(cmd.Environ(),
 		ipc.EnvSocket+"="+o.Socket,
 		ipc.EnvSession+"="+o.SessionID,
@@ -240,5 +247,6 @@ func baseCommand(o LaunchOpts, argv []string) *exec.Cmd {
 	if o.Port != 0 {
 		cmd.Env = append(cmd.Env, EnvPort+"="+strconv.Itoa(o.Port))
 	}
+
 	return cmd
 }

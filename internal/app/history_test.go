@@ -34,10 +34,12 @@ import (
 func historyModel(t *testing.T) (*Model, *session.Session) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
 	l, err := session.OpenLedger("", time.Time{}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	m := &Model{
 		cfg:       config.Default(),
 		dir:       t.TempDir(),
@@ -49,16 +51,19 @@ func historyModel(t *testing.T) (*Model, *session.Session) {
 	s := session.New("s1", "api", m.dir, agent.NewClaude(nil))
 	m.sessions = []*session.Session{s}
 	m.track(s)
+
 	return m, s
 }
 
 func eventsOf(m *Model, k session.Kind) []session.Event {
 	var out []session.Event
+
 	for _, e := range m.history.Events() {
 		if e.K == k {
 			out = append(out, e)
 		}
 	}
+
 	return out
 }
 
@@ -75,10 +80,12 @@ func TestRecordTurn(t *testing.T) {
 	if got := eventsOf(m, session.KindPromptTyped); len(got) != 1 || got[0].X != "fix the bug" || got[0].N != 12 {
 		t.Errorf("typed prompts = %+v", got)
 	}
+
 	starts := eventsOf(m, session.KindTurnStart)
 	if len(starts) != 1 || starts[0].V != "typed" {
 		t.Errorf("turn starts = %+v", starts)
 	}
+
 	ends := eventsOf(m, session.KindTurnEnd)
 	if len(ends) != 1 || !slices.Equal(ends[0].Files, []string{"a.go"}) || ends[0].X != "done" {
 		t.Errorf("turn ends = %+v", ends)
@@ -87,9 +94,11 @@ func TestRecordTurn(t *testing.T) {
 	// One cicoria just delivered is not typed.
 	m.delivered[s.ID] = now.Add(3 * time.Second)
 	m.recordTurn(s, agent.Update{TurnStarted: true}, now.Add(4*time.Second))
+
 	if got := eventsOf(m, session.KindPromptTyped); len(got) != 1 {
 		t.Errorf("%d typed prompts after a delivery, want 1", len(got))
 	}
+
 	if starts := eventsOf(m, session.KindTurnStart); starts[1].V != "cicoria" {
 		t.Errorf("second turn from %q", starts[1].V)
 	}
@@ -99,6 +108,7 @@ func TestStatusIsRecorded(t *testing.T) {
 	m, s := historyModel(t)
 	s.Apply(agent.Update{HasStatus: true, Status: agent.Working}, true, time.Now())
 	s.Apply(agent.Update{HasStatus: true, Status: agent.NeedsInput}, true, time.Now())
+
 	got := eventsOf(m, session.KindStatus)
 	if len(got) != 2 || got[0].V != "working" || got[1].V != "needs input" || got[0].S != s.ID {
 		t.Errorf("statuses = %+v", got)
@@ -109,6 +119,7 @@ func TestQueueIsRecorded(t *testing.T) {
 	m, s := historyModel(t)
 	m.cfg.Timeline.Text = session.TextNone
 	m.enqueueFrom(s, session.Message{Text: "secret", From: fromNotes}, session.FromWeb)
+
 	got := eventsOf(m, session.KindQueue)
 	if len(got) != 1 || got[0].V != fromNotes || got[0].Src != session.FromWeb || got[0].N != 6 || got[0].X != "" {
 		t.Errorf("queued = %+v", got)
@@ -120,10 +131,13 @@ func TestAway(t *testing.T) {
 	t0 := time.Now()
 	m.noteKey(t0)
 	m.noteKey(t0.Add(time.Minute))
+
 	if !m.awayFrom.IsZero() {
 		t.Errorf("away from %v after a minute", m.awayFrom)
 	}
+
 	m.noteKey(t0.Add(time.Minute + awayAfter))
+
 	if !m.awayFrom.Equal(t0.Add(time.Minute)) {
 		t.Errorf("away from %v, want the key before the gap", m.awayFrom)
 	}
@@ -137,6 +151,7 @@ func timelineModel(t *testing.T, width, height int) *Model {
 	m, s := historyModel(t)
 	m.width, m.height = width, height
 	now := time.Now()
+
 	at := func(min int) time.Time { return now.Add(time.Duration(min-60) * time.Minute) }
 	for _, e := range []session.Event{
 		{T: at(0), K: session.KindRunStart},
@@ -155,7 +170,9 @@ func timelineModel(t *testing.T, width, height int) *Model {
 	} {
 		m.history.Record(e)
 	}
+
 	s.Status = agent.Idle
+
 	return m
 }
 
@@ -164,16 +181,19 @@ func TestTimelineRenders(t *testing.T) {
 		for _, height := range []int{1, 3, 10, 30} {
 			m := timelineModel(t, width, height)
 			m.openTimeline()
+
 			rows := m.renderTimeline()
 			if len(rows) > max(height-1, 2) {
 				t.Errorf("%dx%d: %d rows", width, height, len(rows))
 			}
 		}
 	}
+
 	m := timelineModel(t, 100, 24)
 	m.openTimeline()
 	out := ansi.Strip(strings.Join(m.renderTimeline(), "\n"))
 	t.Log("\n" + out)
+
 	for _, want := range []string{"api", "docs", "█", "█ working", "agents waited for you 15m", "now", "answered “Yes” · it waited 15m", "queued “add pagination”", "closed it", "typed “fix it” → done in 14m, 1 file"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the timeline does not show %q", want)
@@ -184,9 +204,11 @@ func TestTimelineRenders(t *testing.T) {
 func TestTimelineKeys(t *testing.T) {
 	m := timelineModel(t, 100, 24)
 	m.openTimeline()
+
 	if m.mode != modeTimeline {
 		t.Fatal("the timeline did not open")
 	}
+
 	key := func(k string) {
 		r := []rune(k)
 		m.timelineKey(tea.KeyPressMsg{Code: r[0], Text: k})
@@ -196,36 +218,48 @@ func TestTimelineKeys(t *testing.T) {
 	if len(entries) != 4 || m.cursor(entries) != 0 {
 		t.Fatalf("entries = %+v", entries)
 	}
+
 	key("j")
 	key("j")
+
 	if m.cursor(entries) != 2 || !strings.Contains(entries[2].text, "Yes") {
 		t.Fatalf("j moved to %d", m.cursor(entries))
 	}
 	// The answer led to the turn that followed it.
 	key("d")
+
 	if tv := m.timeline.turn; tv == nil || len(tv.files) != 1 || tv.said != "done" {
 		t.Fatalf("turn = %+v", m.timeline.turn)
 	}
+
 	key("q")
+
 	if m.timeline.turn != nil {
 		t.Error("q did not close the turn")
 	}
+
 	key("-")
 	// An hour shown, so a longer time is two.
 	if m.timeline.rng != 2 {
 		t.Errorf("- shows range %d, want two hours", m.timeline.rng)
 	}
+
 	key("+")
 	key("+")
 	key("+")
+
 	if m.timeline.rng != 0 {
 		t.Errorf("+ shows range %d, want the shortest", m.timeline.rng)
 	}
+
 	key("s")
+
 	if m.timeline.rng != sinceAway {
 		t.Error("s did not go back to the time since you left")
 	}
+
 	key("q")
+
 	if m.mode != modeWorkspace {
 		t.Error("q did not close the timeline")
 	}
@@ -236,22 +270,27 @@ func TestTimelineKeys(t *testing.T) {
 func TestTimelineBarsSlide(t *testing.T) {
 	m := timelineModel(t, 100, 24)
 	m.openTimeline()
+
 	now := time.Now()
+
 	t0, _, _ := m.timelineData(now)
 	for _, d := range []time.Duration{time.Second, time.Minute, time.Hour} {
 		t1, _, _ := m.timelineData(now.Add(d))
 		if t1.Step != t0.Step {
 			t.Errorf("%v later a cell lasts %v, not %v", d, t1.Step, t0.Step)
 		}
+
 		if c := t1.CellAt(t1.Now); c != t1.Cells()-1 {
 			t.Errorf("%v later now is in cell %d of %d", d, c, t1.Cells())
 		}
+
 		if moved := t1.From.Sub(t0.From); moved%t0.Step != 0 {
 			t.Errorf("%v later the bars moved by %v, not whole cells of %v", d, moved, t0.Step)
 		}
 	}
 	// Another time is laid out at once.
 	m.timeline.rng = 3
+
 	t3, _, _ := m.timelineData(now)
 	if t3.Step == t0.Step {
 		t.Error("four hours are drawn with the cells of one")
@@ -262,14 +301,18 @@ func TestTimelineBarsSlide(t *testing.T) {
 // the given events, from an hour ago.
 func linesOf(t *testing.T, m *Model, events func(at func(int) time.Time) []session.Event) []entry {
 	t.Helper()
+
 	now := time.Now()
+
 	at := func(min int) time.Time { return now.Add(time.Duration(min-60) * time.Minute) }
 	for _, e := range events(at) {
 		m.history.Record(e)
 	}
+
 	m.awayFrom, m.timeline.rng = at(0), sinceAway
 	m.width, m.height = 120, 30
 	_, _, lines := m.timelineData(now)
+
 	return lines
 }
 
@@ -278,6 +321,7 @@ func texts(lines []entry) string {
 	for _, e := range lines {
 		b = append(b, e.text+e.outcome)
 	}
+
 	return strings.Join(b, "\n")
 }
 
@@ -287,6 +331,7 @@ func TestLinesSayWhatCameOfThem(t *testing.T) {
 	s.Queue = []session.Message{{Text: "later"}}
 	lines := linesOf(t, m, func(at func(int) time.Time) []session.Event {
 		id := s.ID
+
 		return []session.Event{
 			// Queued, sent five minutes later, done.
 			{T: at(1), S: id, K: session.KindQueue, X: "add pagination", N: 14},
@@ -311,6 +356,7 @@ func TestLinesSayWhatCameOfThem(t *testing.T) {
 			{T: at(55), S: id, K: session.KindTurnStart},
 		}
 	})
+
 	got := texts(lines)
 	for _, want := range []string{
 		"queued “add pagination” → sent ",
@@ -325,11 +371,13 @@ func TestLinesSayWhatCameOfThem(t *testing.T) {
 			t.Errorf("the lines do not say %q:\n%s", want, got)
 		}
 	}
+
 	for _, unwanted := range []string{"a turn failed", "made the worktree", "working,"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("the lines say %q:\n%s", unwanted, got)
 		}
 	}
+
 	if said := lines[len(lines)-1].said; said != "it is in" {
 		t.Errorf("the first line says the agent said %q", said)
 	}
@@ -342,6 +390,7 @@ func TestNowLines(t *testing.T) {
 	s.Status, s.Since = agent.NeedsInput, time.Now().Add(-5*time.Minute)
 	s.Question, s.Tool = "Claude needs your permission to use Bash", agent.Tool{Name: "Bash", Detail: "npm test"}
 	web.Status, web.Since = agent.Working, time.Now().Add(-9*time.Minute)
+
 	lines := linesOf(t, m, func(at func(int) time.Time) []session.Event {
 		return []session.Event{
 			{T: at(50), S: web.ID, K: session.KindPromptTyped, X: "use the Button"},
@@ -351,19 +400,24 @@ func TestNowLines(t *testing.T) {
 	if len(lines) < 2 || !lines[0].now || !lines[1].now {
 		t.Fatalf("lines = %s", texts(lines))
 	}
+
 	if want := "waits for you 5m: “Claude needs your permission to use Bash: npm test”"; lines[0].kind != '▲' || lines[0].text != want {
 		t.Errorf("waiting line = %q, want %q", lines[0].text, want)
 	}
+
 	if !strings.Contains(lines[1].text, "working 9m on “use the Button”") {
 		t.Errorf("working line = %q", lines[1].text)
 	}
 	// It opens on what waits for you.
 	m.openTimelineOn(nil)
+
 	if i := m.cursor(lines); i != 0 {
 		t.Errorf("the cursor opens on line %d", i)
 	}
+
 	m.timeline.sel = lines[len(lines)-1].key()
 	m.timelineKey(tea.KeyPressMsg{Code: 'a', Text: "a"})
+
 	if i := m.cursor(lines); i != 0 {
 		t.Errorf("a went to line %d, not the session that waits", i)
 	}
@@ -371,6 +425,7 @@ func TestNowLines(t *testing.T) {
 
 func TestCursorKeepsItsLine(t *testing.T) {
 	m, s := historyModel(t)
+
 	lines := linesOf(t, m, func(at func(int) time.Time) []session.Event {
 		return []session.Event{
 			{T: at(10), S: s.ID, K: session.KindQueue, X: "one", N: 3},
@@ -381,6 +436,7 @@ func TestCursorKeepsItsLine(t *testing.T) {
 	if lines[1].key() == lines[2].key() {
 		t.Error("two lines of one moment have the same key")
 	}
+
 	m.timeline.sel = lines[2].key()
 	if i := m.cursor(lines); i != 2 {
 		t.Errorf("the cursor is on %d, want 2", i)
@@ -388,6 +444,7 @@ func TestCursorKeepsItsLine(t *testing.T) {
 	// A line gone from the time shown gives way to the nearest one.
 	gone := lines[2].key()
 	gone.at = gone.at.Add(-time.Hour)
+
 	m.timeline.sel = gone
 	if i := m.cursor(lines); !lines[i].at.Equal(lines[2].at) {
 		t.Errorf("after its line went the cursor is on %d, not on one of the oldest", i)
@@ -397,6 +454,7 @@ func TestCursorKeepsItsLine(t *testing.T) {
 func TestTurnKeys(t *testing.T) {
 	m := timelineModel(t, 100, 24)
 	m.openTimeline()
+
 	key := func(k string) {
 		r := []rune(k)
 		m.timelineKey(tea.KeyPressMsg{Code: r[0], Text: k})
@@ -404,17 +462,20 @@ func TestTurnKeys(t *testing.T) {
 	key("j")
 	key("j")
 	key("d")
+
 	if m.timeline.turn == nil {
 		t.Fatal("d showed no turn")
 	}
 	// A key it does not use leaves it open.
 	key("m")
+
 	if m.timeline.turn == nil {
 		t.Error("m closed the turn")
 	}
 	// The prefix is the prefix.
 	m.timelineKey(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	key("e")
+
 	if m.mode == modeTimeline {
 		t.Error("ctrl+a e did not close the timeline over a turn")
 	}
@@ -422,6 +483,7 @@ func TestTurnKeys(t *testing.T) {
 	// q in what a turn opened comes back to the timeline.
 	m.mode, m.view.back = modeView, modeTimeline
 	m.viewKey(tea.KeyPressMsg{Code: 'q', Text: "q"})
+
 	if m.mode != modeTimeline {
 		t.Errorf("q went to mode %d, not back to the timeline", m.mode)
 	}
@@ -431,6 +493,7 @@ func TestTurnKeys(t *testing.T) {
 // starts: its prompt goes out through the queue without a line of its own.
 func TestCardLineAsRecorded(t *testing.T) {
 	m, s := historyModel(t)
+
 	lines := linesOf(t, m, func(at func(int) time.Time) []session.Event {
 		return []session.Event{
 			{T: at(10), S: s.ID, K: session.KindCardStart, V: "login form", N: 10, X: "login form"},
@@ -449,10 +512,13 @@ func TestTimelineFromBoardGoesBack(t *testing.T) {
 	m := timelineModel(t, 100, 24)
 	m.mode = modeBoard
 	m.runCommand(false, (*Model).openTimeline)
+
 	if m.mode != modeTimeline {
 		t.Fatal("the timeline did not open")
 	}
+
 	m.timelineKey(tea.KeyPressMsg{Code: 'q', Text: "q"})
+
 	if m.mode != modeBoard {
 		t.Errorf("q went to mode %d, not back to the board", m.mode)
 	}
@@ -463,6 +529,7 @@ func TestTurnOnTinyScreen(t *testing.T) {
 	m := timelineModel(t, 100, 24)
 	m.openTimeline()
 	m.timeline.turn = &turnView{name: "api", start: time.Now(), end: time.Now()}
+
 	for _, width := range []int{1, 10, 40} {
 		for height := 1; height <= 6; height++ {
 			m.width, m.height = width, height
@@ -477,6 +544,7 @@ func TestTurnOnTinyScreen(t *testing.T) {
 func TestRunThatDidNotEnd(t *testing.T) {
 	m, s := historyModel(t)
 	now := time.Now()
+
 	at := func(min int) time.Time { return now.Add(time.Duration(min-60) * time.Minute) }
 	for _, e := range []session.Event{
 		{T: at(0), K: session.KindRunStart},
@@ -488,7 +556,9 @@ func TestRunThatDidNotEnd(t *testing.T) {
 	} {
 		m.history.Record(e)
 	}
+
 	m.awayFrom, m.timeline.rng, m.width, m.height = at(0), sinceAway, 120, 30
+
 	_, lanes, _ := m.timelineData(now)
 	for _, p := range lanes[0].periods {
 		if p.State == ui.StateWorking && (p.To.IsZero() || p.To.After(at(5))) {
@@ -503,10 +573,13 @@ func TestSecondCicoriaRecordsNothingYet(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := &Model{cfg: config.Default(), dir: t.TempDir(), twice: true}
 	m.openHistory(false)
+
 	if got := m.history.Events(); len(got) != 0 {
 		t.Errorf("recorded before it was agreed: %+v", got)
 	}
+
 	m.beginRun()
+
 	if got := m.history.Events(); len(got) != 1 || got[0].K != session.KindRunStart {
 		t.Errorf("once agreed: %+v", got)
 	}
@@ -524,6 +597,7 @@ func TestClosedLanesKeepTheirOrder(t *testing.T) {
 		"pack":   {{S: "pack", T: at}},
 		"stiggy": {{S: "stiggy", T: at.Add(time.Second)}},
 	}
+
 	want := []string{"stiggy", "pack", "shell"}
 	for range 50 {
 		if got := closedIDs(byID, []string{"live"}, at.Add(-time.Hour)); !slices.Equal(got, want) {
@@ -543,21 +617,25 @@ func TestShellNotInTimeline(t *testing.T) {
 	before := len(m.history.Events())
 	m.record(sh, session.Event{K: session.KindSessionOpen, V: sh.Name})
 	m.enqueueFrom(sh, session.Message{Text: "ls"}, session.FromTUI)
+
 	if sh.OnStatus != nil {
 		t.Error("the status of a shell is recorded")
 	}
+
 	if got := m.history.Events()[before:]; len(got) != 0 {
 		t.Errorf("a shell was recorded: %+v", got)
 	}
 
 	m.enqueueFrom(api, session.Message{Text: "add tests"}, session.FromTUI)
 	m.width, m.height = 120, 30
+
 	_, lanes, _ := m.timelineData(time.Now())
 	for _, l := range lanes {
 		if l.id == sh.ID {
 			t.Error("the shell has a lane")
 		}
 	}
+
 	if len(lanes) != 1 || lanes[0].id != api.ID {
 		t.Errorf("lanes = %d", len(lanes))
 	}
@@ -569,15 +647,19 @@ func TestShellNotInTimeline(t *testing.T) {
 func TestConversationsFromHistory(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := &Model{cfg: config.Default(), dir: t.TempDir(), adapters: []agent.Adapter{agent.NewClaude(nil), agent.NewCodex(nil)}}
+
 	l, err := session.OpenLedger(session.EventsPath(m.dir), time.Time{}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	now := time.Now()
 	for _, id := range []string{"used", "codex", "cleared"} {
 		l.Record(session.Event{T: now, S: id, K: session.KindTurnStart})
 	}
+
 	l.Record(session.Event{T: now, S: "unused", K: session.KindSessionOpen})
+
 	if err := l.Flush(now); err != nil {
 		t.Fatal(err)
 	}
@@ -589,10 +671,12 @@ func TestConversationsFromHistory(t *testing.T) {
 		{ID: "cleared", Agent: "claude", Conversation: "other"},
 	}
 	m.conversationsFromHistory(saved)
+
 	var got []string
 	for _, s := range saved {
 		got = append(got, s.Conversation)
 	}
+
 	if want := []string{"used", "", "", "other"}; !slices.Equal(got, want) {
 		t.Errorf("conversations = %q, want %q", got, want)
 	}
@@ -606,19 +690,23 @@ func TestConversationForgottenOnEarlyExit(t *testing.T) {
 	m.cfg.CloseOnExit = false
 	s.Conversation, s.Started = "gone", time.Now().Add(-time.Minute)
 	m.Update(exitMsg{id: s.ID})
+
 	if s.Conversation != "gone" {
 		t.Errorf("conversation after a long run = %q", s.Conversation)
 	}
 
 	s.Started = time.Now()
 	m.Update(exitMsg{id: s.ID})
+
 	if s.Conversation != "" {
 		t.Errorf("conversation after an early exit = %q", s.Conversation)
 	}
+
 	st, err := session.LoadState(session.StatePath(m.dir))
 	if err != nil || len(st.Sessions) != 1 || st.Sessions[0].Conversation != "" {
 		t.Errorf("saved = %+v, %v", st.Sessions, err)
 	}
+
 	if !strings.Contains(m.message, "could not continue its conversation") {
 		t.Errorf("message = %q", m.message)
 	}

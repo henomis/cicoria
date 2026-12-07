@@ -61,12 +61,15 @@ func (m *Model) askWeb() tea.Cmd {
 		if cmd = m.startWeb(); m.web == nil {
 			return nil
 		}
+
 		if s := m.current(); s != nil {
 			s.Web = true
 		}
 	}
+
 	m.mode, m.webCursor = modeWeb, m.active
 	m.publish()
+
 	return cmd
 }
 
@@ -77,6 +80,7 @@ func (m *Model) startWeb() tea.Cmd {
 		m.say("web cockpit: " + err.Error())
 		return nil
 	}
+
 	m.web, m.webQR = srv, nil
 	if qr, err := ui.QR(srv.URL()); err == nil {
 		m.webQR = qr
@@ -90,7 +94,9 @@ func (m *Model) stopWeb() {
 	if m.web == nil {
 		return
 	}
+
 	_ = m.web.Close()
+
 	m.web, m.webQR = nil, nil
 	for _, s := range m.sessions {
 		s.Web = false
@@ -125,7 +131,9 @@ func (m *Model) webKey(key string) tea.Cmd {
 	case "esc", "q":
 		m.mode = modeWorkspace
 	}
+
 	m.publish()
+
 	return nil
 }
 
@@ -141,12 +149,15 @@ func (m *Model) publish() {
 	if m.web == nil {
 		return
 	}
+
 	now, watching := time.Now(), m.web.Watching()
+
 	snap := web.Snapshot{Workspace: tilde(m.dir), Sessions: []web.Session{}}
 	for _, s := range m.sessions {
 		if !s.Web {
 			continue
 		}
+
 		ws := web.Session{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Project: filepath.Base(s.Dir), Path: tilde(s.Dir),
 			Status: s.Status.String(), Since: s.Since, Stalled: s.Stalled(now),
@@ -157,16 +168,20 @@ func (m *Model) publish() {
 		if s.Worktree != "" {
 			ws.Worktree = filepath.Base(s.Worktree)
 		}
+
 		w := m.board.info[s.ID]
 		ws.Lane = lanes[s.Lane(m.changed(s))]
+
 		ws.Branch, ws.Unseen, ws.Notes = w.branch, s.Unseen, len(s.Notes)
 		if !isShell(s.Adapter) {
 			ws.Changed, ws.Commits = w.files, w.commits
 		}
+
 		if s.Tool.Name != "" {
 			tool := s.Tool
 			ws.Tool = &tool
 		}
+
 		if s.Status == agent.NeedsInput {
 			ws.Question = s.Question
 			if s.Term != nil {
@@ -175,18 +190,23 @@ func (m *Model) publish() {
 				}
 			}
 		}
+
 		if !s.Uncommitted {
 			ws.Base = s.Base
 		}
+
 		ws.FromStart = ws.Base != ""
 		for _, q := range s.Queue {
 			ws.Queue = append(ws.Queue, q.Text)
 		}
+
 		if s.Term != nil && slices.Contains(watching, s.ID) {
 			ws.Screen = plainScreen(s.Term.String())
 		}
+
 		snap.Sessions = append(snap.Sessions, ws)
 	}
+
 	m.web.Publish(snap)
 }
 
@@ -196,6 +216,7 @@ func plainScreen(text string) string {
 	for i, l := range lines {
 		lines[i] = strings.TrimRightFunc(l, unicode.IsSpace)
 	}
+
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
@@ -208,7 +229,9 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 		return nil
 	}
 	defer m.publish()
+
 	running := s.Term != nil && s.Status != agent.Exited
+
 	direct := a.Kind == web.ActSend || a.Kind == web.ActChoose || a.Kind == web.ActInterrupt
 	switch {
 	case direct && s.WebWatch:
@@ -229,10 +252,12 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 	case web.ActSend:
 		m.say("from the web: a message for " + s.Name)
 		a.Reply(nil)
+
 		return m.deliver(s, a.Text, "", session.FromWeb)
 	case web.ActQueue:
 		m.say("from the web: a message queued for " + s.Name)
 		a.Reply(nil)
+
 		return m.enqueueFrom(s, session.Message{Text: a.Text}, session.FromWeb)
 	case web.ActUnqueue:
 		// The page names the message it saw: if the queue moved on since,
@@ -241,10 +266,12 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 		if i < 0 || i >= len(s.Queue) || s.Queue[i].Text != a.Text {
 			i = slices.IndexFunc(s.Queue, func(q session.Message) bool { return q.Text == a.Text })
 		}
+
 		if i < 0 {
 			a.Reply(errors.New("this message is not queued any more: it may have been sent"))
 			return nil
 		}
+
 		m.recordText(s, session.Event{K: session.KindUnqueue, Src: session.FromWeb}, s.Queue[i].Text)
 		s.RemoveQueued(i)
 		m.save()
@@ -259,6 +286,7 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 		m.say("from the web: " + s.Name + " interrupted")
 		a.Reply(nil)
 	}
+
 	return nil
 }
 
@@ -271,10 +299,13 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
 	if !ok || s.Status != agent.NeedsInput {
 		return errors.New("the question is not on the screen any more: look again")
 	}
+
 	if i < 0 || i >= len(menu.Choices) || menu.Choices[i] != label {
 		return errors.New("the question changed: look again before answering")
 	}
+
 	s.NoteInput(time.Now())
+
 	if menu.Selected < 0 {
 		// A menu without a cursor takes the number of the choice.
 		for _, r := range strconv.Itoa(i + 1) {
@@ -286,14 +317,17 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
 		if i < menu.Selected {
 			step = uv.Key{Code: uv.KeyUp}
 		}
+
 		for range max(i-menu.Selected, menu.Selected-i) {
 			s.Term.SendKey(step)
 		}
 	}
+
 	s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
 	m.answered[s.ID] = s.Since
 	m.record(s, session.Event{K: session.KindAnswer, V: label, Src: session.FromWeb})
 	m.say(fmt.Sprintf("from the web: %q chosen for %s", label, s.Name))
+
 	return nil
 }
 
@@ -302,45 +336,59 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
 // no room for it.
 func (m *Model) renderWeb(maxW, maxH int) []string {
 	url := m.web.URL()
+
 	var lines []string
 	if m.web.Local() {
 		lines = append(lines, ui.Warn.Render(" only this machine can open it: set web_address to reach it from a phone"))
 	}
+
 	lines = append(lines, " "+ui.Accent.Render(url), "")
+
 	var rows []string
+
 	for _, s := range m.sessions {
 		check := "[ ]"
+
 		switch {
 		case s.Web && s.WebWatch:
 			check = ui.Info.Render("[w]")
 		case s.Web:
 			check = ui.Info.Render("[x]")
 		}
+
 		rows = append(rows, fmt.Sprintf(" %s %s %s %s ", check, badge(s), s.Name, ui.Dim.Render(s.Status.String())))
 	}
+
 	hint := ui.Dim.Render(" space share ⇄ stop sharing · w watch only ⇄ control · x stop the cockpit · esc close")
 
 	width := 0
 	for _, l := range slices.Concat(lines, rows, []string{hint}) {
 		width = max(width, ansi.StringWidth(l))
 	}
+
 	width = min(width, maxW-3)
 	for i, row := range rows {
 		lines = append(lines, ui.Selected(row, width, i == m.webCursor, true))
 	}
+
 	lines = append(lines, "", hint)
+
 	qrW := 0
 	if len(m.webQR) > 0 {
 		qrW = ansi.StringWidth(m.webQR[0])
 	}
+
 	if qrW > 0 && qrW+2 <= maxW && len(m.webQR)+len(lines)+3 <= maxH {
 		pad := strings.Repeat(" ", max((max(width, qrW)-qrW)/2, 0))
+
 		var code []string
 		for _, row := range m.webQR {
 			code = append(code, pad+row)
 		}
+
 		lines = append(append(code, ""), lines...)
 		width = max(width, qrW)
 	}
+
 	return ui.Box("Web cockpit", lines, min(width+3, maxW), min(len(lines)+2, maxH), true)
 }

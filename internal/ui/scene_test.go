@@ -31,6 +31,7 @@ func TestScenesFillTheirPane(t *testing.T) {
 				if len(rows) != size[1] {
 					t.Fatalf("%s at %.2f in %v: %d rows", name, p, size, len(rows))
 				}
+
 				for _, row := range rows {
 					if w := ansi.StringWidth(row); w != size[0] {
 						t.Fatalf("%s at %.2f in %v: a row is %d cells wide", name, p, size, w)
@@ -48,6 +49,7 @@ func TestScenesTellTheirStory(t *testing.T) {
 	if got := text(Liftoff(0, 50, 14)); !strings.Contains(got, "|[]|") || !strings.Contains(got, "/_|__|_\\") {
 		t.Errorf("no rocket on the pad:\n%s", got)
 	}
+
 	if got := text(Liftoff(1, 50, 14)); strings.Contains(got, "|[]|") {
 		t.Errorf("the rocket never left:\n%s", got)
 	}
@@ -56,9 +58,11 @@ func TestScenesTellTheirStory(t *testing.T) {
 	if got := text(Bloom(1, 50, 14)); !strings.Contains(got, "( @ )") || !strings.Contains(got, "c i c o r i a") {
 		t.Errorf("no flower in the end:\n%s", got)
 	}
+
 	if got := text(Bloom(0, 50, 14)); strings.Contains(got, "@") {
 		t.Errorf("in flower from the start:\n%s", got)
 	}
+
 	if got := text(Wilt(1, 50, 14)); strings.Contains(got, "@") || !strings.Contains(got, "c i a o !") {
 		t.Errorf("still in flower at the end:\n%s", got)
 	}

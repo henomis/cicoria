@@ -54,6 +54,7 @@ const menuReach = 4
 // higher up is something the agent wrote, not a question.
 func ReadMenu(screen string) (Menu, bool) {
 	var lines []string
+
 	for l := range strings.SplitSeq(screen, "\n") {
 		l = strings.TrimSpace(strings.Trim(strings.TrimSpace(l), frame))
 		if l != "" {
@@ -68,6 +69,7 @@ func ReadMenu(screen string) (Menu, bool) {
 			return m, true
 		}
 	}
+
 	return Menu{}, false
 }
 
@@ -77,10 +79,12 @@ func menuEndingAt(lines []string, end int) (Menu, bool) {
 	if match == nil {
 		return Menu{}, false
 	}
+
 	n, _ := strconv.Atoi(match[2])
 	if n < 2 {
 		return Menu{}, false
 	}
+
 	m := Menu{Choices: make([]string, n), Selected: -1}
 	want, i := n, end
 	// A label that wraps puts a line between two choices: one is let by.
@@ -90,18 +94,24 @@ func menuEndingAt(lines []string, end int) (Menu, bool) {
 			if skipped++; skipped > 1 {
 				return Menu{}, false
 			}
+
 			continue
 		}
+
 		if k, _ := strconv.Atoi(match[2]); k != want {
 			return Menu{}, false
 		}
+
 		skipped = 0
+
 		m.Choices[want-1] = strings.TrimSpace(menuShortcut.ReplaceAllString(match[3], ""))
 		if match[1] != "" {
 			m.Selected = want - 1
 		}
+
 		want--
 	}
+
 	if want != 0 {
 		return Menu{}, false
 	}
@@ -109,5 +119,6 @@ func menuEndingAt(lines []string, end int) (Menu, bool) {
 	if i >= 0 && menuLine.FindStringSubmatch(lines[i]) == nil {
 		m.Prompt = lines[i]
 	}
+
 	return m, true
 }

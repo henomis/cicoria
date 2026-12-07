@@ -35,6 +35,7 @@ func QR(text string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	size := code.Size + 2*quiet
 	// black reports whether the module at x, y is black, counting from the
 	// outer edge of the margin.
@@ -44,9 +45,11 @@ func QR(text string) ([]string, error) {
 	}
 
 	var rows []string
+
 	for y := 0; y < size; y += 2 {
 		var b strings.Builder
 		b.WriteString(paper)
+
 		for x := range size {
 			top, bottom := black(x, y), y+1 < size && black(x, y+1)
 			switch {
@@ -60,8 +63,10 @@ func QR(text string) ([]string, error) {
 				b.WriteByte(' ')
 			}
 		}
+
 		b.WriteString("\x1b[0m")
 		rows = append(rows, b.String())
 	}
+
 	return rows, nil
 }

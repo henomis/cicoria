@@ -27,10 +27,12 @@ import (
 
 func TestCardsRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.json")
+
 	want := State{Dir: "/w", Sessions: []Saved{{ID: "1", Name: "a", Agent: "claude"}}, Cards: []Card{{ID: "c1", Title: "t", Prompt: "p", Dir: "/w/app"}}}
 	if err := SaveState(path, want); err != nil {
 		t.Fatal(err)
 	}
+
 	got, err := LoadState(path)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v; want %+v", got, err, want)
@@ -43,6 +45,7 @@ func TestStateWithoutCards(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"dir":"/w","sessions":[{"id":"1","name":"a","agent":"claude"}],"active":0}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	st, err := LoadState(path)
 	if err != nil || len(st.Sessions) != 1 || len(st.Cards) != 0 {
 		t.Fatalf("got %+v, %v", st, err)
@@ -100,6 +103,7 @@ func TestDescription(t *testing.T) {
 			t.Errorf("%q came back as %q", d, got)
 		}
 	}
+
 	for _, c := range []struct {
 		card Card
 		want string

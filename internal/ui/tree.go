@@ -55,6 +55,7 @@ func (t *Tree) SetFiles(files, ignored []string) {
 	if slices.Equal(files, t.files) && slices.Equal(ignored, t.ignored) {
 		return
 	}
+
 	selected := t.Selected().Path
 	t.files, t.ignored = files, ignored
 	t.rebuild()
@@ -73,11 +74,13 @@ func (t *Tree) rebuild() {
 	// Collect every directory and file once, then order them so that each
 	// directory lists its subdirectories before its files.
 	var entries []entry
+
 	parents := func(f string) {
 		for dir := path.Dir(f); dir != "."; dir = path.Dir(dir) {
 			if seen[dir] {
 				break
 			}
+
 			seen[dir] = true
 			entries = append(entries, entry{dir, true})
 		}
@@ -87,27 +90,33 @@ func (t *Tree) rebuild() {
 	add := func(f string) string {
 		p := strings.TrimSuffix(f, "/")
 		parents(p)
+
 		if p == f {
 			entries = append(entries, entry{p, false})
 		} else if !seen[p] {
 			seen[p] = true
 			entries = append(entries, entry{p, true})
 		}
+
 		return p
 	}
 	for _, f := range t.files {
 		add(f)
 	}
+
 	ignored := map[string]bool{}
 	for _, f := range t.ignored {
 		ignored[add(f)] = true
 	}
+
 	dirs := map[string]bool{}
+
 	for _, e := range entries {
 		if e.dir {
 			dirs[e.path] = true
 		}
 	}
+
 	slices.SortFunc(entries, func(a, b entry) int {
 		return comparePaths(a.path, b.path, dirs)
 	})
@@ -115,15 +124,18 @@ func (t *Tree) rebuild() {
 	for _, e := range entries {
 		// Shown only when every directory above it is open.
 		visible := true
+
 		for dir := path.Dir(e.path); dir != "."; dir = path.Dir(dir) {
 			if !t.open[dir] {
 				visible = false
 				break
 			}
 		}
+
 		if !visible {
 			continue
 		}
+
 		t.rows = append(t.rows, Row{
 			Path:    e.path,
 			Name:    path.Base(e.path),
@@ -133,6 +145,7 @@ func (t *Tree) rebuild() {
 			Ignored: ignored[e.path],
 		})
 	}
+
 	t.Cursor = max(min(t.Cursor, len(t.rows)-1), 0)
 }
 
@@ -144,16 +157,21 @@ func comparePaths(a, b string, dirs map[string]bool) int {
 		if as[i] == bs[i] {
 			continue
 		}
+
 		aDir := i < len(as)-1 || dirs[a]
+
 		bDir := i < len(bs)-1 || dirs[b]
 		if aDir != bDir {
 			if aDir {
 				return -1
 			}
+
 			return 1
 		}
+
 		return strings.Compare(as[i], bs[i])
 	}
+
 	return len(as) - len(bs)
 }
 
@@ -169,11 +187,13 @@ func (t *Tree) moveTo(p string) {
 // Open returns the directories that are open.
 func (t *Tree) Open() []string {
 	var dirs []string
+
 	for dir, open := range t.open {
 		if open {
 			dirs = append(dirs, dir)
 		}
 	}
+
 	return dirs
 }
 
@@ -185,6 +205,7 @@ func (t *Tree) Selected() Row {
 	if t.Cursor < 0 || t.Cursor >= len(t.rows) {
 		return Row{}
 	}
+
 	return t.rows[t.Cursor]
 }
 
@@ -200,12 +221,15 @@ func (t *Tree) SetOpen(open bool) {
 	if r.Path == "" {
 		return
 	}
+
 	if r.Dir && (open || r.Open) {
 		t.open[r.Path] = open
 		t.rebuild()
 		t.moveTo(r.Path)
+
 		return
 	}
+
 	if !open {
 		t.moveTo(path.Dir(r.Path))
 	}
@@ -216,6 +240,7 @@ func (t *Tree) Reveal(file string) {
 	for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
 		t.open[dir] = true
 	}
+
 	t.rebuild()
 	t.moveTo(file)
 }

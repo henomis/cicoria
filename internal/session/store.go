@@ -80,25 +80,32 @@ func StatePath(dir string) string {
 		if err != nil {
 			return ""
 		}
+
 		root = filepath.Join(home, ".local", "state")
 	}
+
 	sum := sha256.Sum256([]byte(dir))
+
 	return filepath.Join(root, "cicoria", fmt.Sprintf("%x", sum[:8]), "sessions.json")
 }
 
 // LoadState reads a saved workspace. A missing file gives an empty one.
 func LoadState(path string) (State, error) {
 	var st State
+
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return st, nil
 	}
+
 	if err != nil {
 		return st, err
 	}
+
 	if err := json.Unmarshal(data, &st); err != nil {
 		return State{}, fmt.Errorf("%s: %w", path, err)
 	}
+
 	return st, nil
 }
 
@@ -107,14 +114,17 @@ func SaveState(path string, st State) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
+
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
+
 	return os.Rename(tmp, path)
 }
 
@@ -124,14 +134,18 @@ func Workspaces() []State {
 	// Every workspace is filed next to this one.
 	root := filepath.Dir(filepath.Dir(StatePath("")))
 	paths, _ := filepath.Glob(filepath.Join(root, "*", "sessions.json"))
+
 	var all []State
+
 	for _, path := range paths {
 		st, err := LoadState(path)
 		if err == nil && st.Dir != "" && (len(st.Sessions) > 0 || len(st.Cards) > 0) {
 			all = append(all, st)
 		}
 	}
+
 	slices.SortFunc(all, func(a, b State) int { return cmp.Compare(a.Dir, b.Dir) })
+
 	return all
 }
 
@@ -149,14 +163,17 @@ func Lock(dir string) (release func()) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return func() {}
 	}
+
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return func() {}
 	}
+
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		return func() {}
 	}
+
 	return func() { _ = f.Close() }
 }
 
@@ -167,5 +184,6 @@ func InUse(dir string) bool {
 		return false
 	}
 	defer func() { _ = f.Close() }()
+
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil
 }

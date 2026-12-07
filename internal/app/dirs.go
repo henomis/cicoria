@@ -27,12 +27,15 @@ func tilde(path string) string {
 	if err != nil || home == "" {
 		return path
 	}
+
 	if path == home {
 		return "~"
 	}
+
 	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
 		return "~" + string(filepath.Separator) + rest
 	}
+
 	return path
 }
 
@@ -44,9 +47,11 @@ func expand(base, text string) string {
 			text = home + text[1:]
 		}
 	}
+
 	if !filepath.IsAbs(text) {
 		text = filepath.Join(base, text)
 	}
+
 	return text
 }
 
@@ -56,15 +61,18 @@ func resolveDir(base, text string) (string, error) {
 	if text == "" {
 		return base, nil
 	}
+
 	dir := filepath.Clean(expand(base, text))
 	// Agents see the real path, so use the same one to match what they report.
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return "", fmt.Errorf("%s does not exist", tilde(dir))
 	}
+
 	if st, err := os.Stat(real); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("%s is not a directory", tilde(dir))
 	}
+
 	return real, nil
 }
 
@@ -79,6 +87,7 @@ func completePath(base, text string, files bool) string {
 	// Split what was typed into the directory to look in and the start of
 	// the name looked for.
 	cut := strings.LastIndex(text, "/") + 1
+
 	typedDir, partial := text[:cut], text[cut:]
 	if text == "~" {
 		return "~/"
@@ -88,12 +97,14 @@ func completePath(base, text string, files bool) string {
 	if typedDir != "" {
 		lookIn = expand(base, typedDir)
 	}
+
 	entries, err := os.ReadDir(lookIn)
 	if err != nil {
 		return text
 	}
 
 	var matches []string
+
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasPrefix(name, partial) || strings.HasPrefix(name, ".") && !strings.HasPrefix(partial, ".") {
@@ -113,11 +124,13 @@ func completePath(base, text string, files bool) string {
 	case 1:
 		return typedDir + matches[0]
 	}
+
 	common := matches[0]
 	for _, name := range matches[1:] {
 		for !strings.HasPrefix(name, common) {
 			common = common[:len(common)-1]
 		}
 	}
+
 	return typedDir + common
 }

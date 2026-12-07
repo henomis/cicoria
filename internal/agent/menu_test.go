@@ -107,9 +107,11 @@ else broke along the way.
 			t.Errorf("%s: ok = %v, want %v (%+v)", tt.name, ok, tt.ok, got)
 			continue
 		}
+
 		if !ok {
 			continue
 		}
+
 		if got.Prompt != tt.want.Prompt || got.Selected != tt.want.Selected || !slices.Equal(got.Choices, tt.want.Choices) {
 			t.Errorf("%s:\n got %+v\nwant %+v", tt.name, got, tt.want)
 		}

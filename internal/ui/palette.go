@@ -48,6 +48,7 @@ type Palette struct {
 func NewPalette(prompt string, items []Item) *Palette {
 	p := &Palette{Input: Input{Prompt: prompt}, items: items}
 	p.filter()
+
 	return p
 }
 
@@ -65,12 +66,15 @@ func (p *Palette) filter() {
 		item  Item
 		score int
 	}
+
 	var found []scored
+
 	for _, it := range p.items {
 		if s, ok := Fuzzy(query, it.Label); ok {
 			found = append(found, scored{it, s})
 		}
 	}
+
 	slices.SortStableFunc(found, func(a, b scored) int { return b.score - a.score })
 
 	p.matches = p.matches[:0:0]
@@ -96,6 +100,7 @@ func (p *Palette) Key(k tea.KeyPressMsg) (Item, bool) {
 			p.filter()
 		}
 	}
+
 	return Item{}, false
 }
 
@@ -108,16 +113,20 @@ func (p *Palette) View(title string, width, height int) []string {
 	lines := []string{p.Input.View()}
 	for i := p.top; i < min(p.top+listHeight, len(p.matches)); i++ {
 		it := p.matches[i]
+
 		row := " " + it.Label
 		if it.Hint != "" {
 			gap := inner - len([]rune(row)) - len([]rune(it.Hint)) - 1
 			row += strings.Repeat(" ", max(gap, 1)) + Dim.Render(it.Hint)
 		}
+
 		lines = append(lines, Selected(row, inner, i == p.Cursor, true))
 	}
+
 	if len(p.matches) == 0 {
 		lines = append(lines, Dim.Render(" no match"))
 	}
+
 	return Box(title, lines, width, height, true)
 }
 
@@ -127,6 +136,7 @@ func (p *Palette) View(title string, width, height int) []string {
 func Fuzzy(query, text string) (score int, ok bool) {
 	q := []rune(strings.ToLower(query))
 	t := []rune(strings.ToLower(text))
+
 	if len(q) == 0 {
 		return 0, true
 	}
@@ -136,21 +146,27 @@ func Fuzzy(query, text string) (score int, ok bool) {
 		if qi == len(q) {
 			break
 		}
+
 		if r != q[qi] {
 			continue
 		}
+
 		score++
 		if i == last+1 {
 			score += 5
 		}
+
 		if i == 0 || !unicode.IsLetter(t[i-1]) && !unicode.IsDigit(t[i-1]) {
 			score += 3
 		}
+
 		last = i
 		qi++
 	}
+
 	if qi < len(q) {
 		return 0, false
 	}
+
 	return score*100 - len(t), true
 }

@@ -30,11 +30,14 @@ import (
 // waitFor polls the screen until it contains want.
 func waitFor(t *testing.T, tm *Terminal, want string) {
 	t.Helper()
+
 	deadline := time.After(5 * time.Second)
+
 	for {
 		if strings.Contains(tm.String(), want) {
 			return
 		}
+
 		select {
 		case <-tm.Updates():
 		case <-time.After(50 * time.Millisecond):
@@ -52,6 +55,7 @@ func TestOutputReachesScreen(t *testing.T) {
 	defer func() { _ = tm.Close() }()
 
 	waitFor(t, tm, "hello red")
+
 	if !strings.Contains(tm.Render(), "\x1b[") {
 		t.Errorf("Render lost the styling: %q", tm.Render())
 	}
@@ -61,6 +65,7 @@ func TestOutputReachesScreen(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("command did not exit")
 	}
+
 	if tm.Err() != nil {
 		t.Errorf("exit error: %v", tm.Err())
 	}
@@ -88,6 +93,7 @@ func TestKeysReachCommand(t *testing.T) {
 	waitFor(t, tm, "hi\nhi")
 
 	tm.SendKey(uv.Key{Code: 'd', Mod: uv.ModCtrl})
+
 	select {
 	case <-tm.Done():
 	case <-time.After(5 * time.Second):
@@ -101,9 +107,11 @@ func TestScrollBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tm.Close() }()
+
 	waitFor(t, tm, "end")
 	// The newline after end can come in a read of its own.
 	deadline := time.After(5 * time.Second)
+
 	for x, y, _ := tm.Cursor(); x != 0 || y != 4; x, y, _ = tm.Cursor() {
 		select {
 		case <-tm.Updates():
@@ -115,12 +123,15 @@ func TestScrollBack(t *testing.T) {
 
 	// The screen holds 48, 49, 50, end and the line of the cursor.
 	tm.Scroll(3)
+
 	if got := tm.Scrolled(); got != 3 {
 		t.Fatalf("Scrolled = %d, want 3", got)
 	}
+
 	if r := tm.Render(); !strings.Contains(r, "45") || !strings.Contains(r, "49") || strings.Contains(r, "50") || strings.Contains(r, "end") {
 		t.Errorf("three lines back shows %q", r)
 	}
+
 	if _, _, visible := tm.Cursor(); visible {
 		t.Error("the cursor shows while scrolled back")
 	}
@@ -131,10 +142,13 @@ func TestScrollBack(t *testing.T) {
 
 	// There is no going past either end.
 	tm.Scroll(1000)
+
 	if r := tm.Render(); !strings.Contains(r, "1") || strings.Contains(r, "6") {
 		t.Errorf("the start shows %q", r)
 	}
+
 	tm.Scroll(-2000)
+
 	if got := tm.Scrolled(); got != 0 {
 		t.Errorf("Scrolled = %d at the end", got)
 	}
@@ -142,6 +156,7 @@ func TestScrollBack(t *testing.T) {
 	// A key goes to the end.
 	tm.Scroll(3)
 	tm.SendKey(uv.Key{Code: 'x', Text: "x"})
+
 	if r := tm.Render(); tm.Scrolled() != 0 || !strings.Contains(r, "end") {
 		t.Errorf("after a key, %d back: %q", tm.Scrolled(), r)
 	}
@@ -154,11 +169,15 @@ func TestCursorShowsAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tm.Close() }()
+
 	waitFor(t, tm, "hidden")
+
 	if _, _, visible := tm.Cursor(); visible {
 		t.Error("the cursor shows while the command hides it")
 	}
+
 	waitFor(t, tm, "shown")
+
 	if _, _, visible := tm.Cursor(); !visible {
 		t.Error("the cursor stays hidden once the command shows it again")
 	}
@@ -172,16 +191,21 @@ func TestCommandThatReadsTheMouseOwnsScrolling(t *testing.T) {
 	defer func() { _ = tm.Close() }()
 
 	waitFor(t, tm, "plain")
+
 	if tm.OwnsScrolling() {
 		t.Error("a plain command owns scrolling")
 	}
+
 	tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	waitFor(t, tm, "mouse")
+
 	if !tm.OwnsScrolling() {
 		t.Error("a command that reads the mouse does not own scrolling")
 	}
+
 	tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	waitFor(t, tm, "none")
+
 	if tm.OwnsScrolling() {
 		t.Error("a command that stopped reading the mouse still owns scrolling")
 	}
@@ -248,16 +272,19 @@ func TestTitleStaysOffScreen(t *testing.T) {
 	defer func() { _ = tm.Close() }()
 
 	waitFor(t, tm, "done")
+
 	if got := strings.TrimSpace(tm.String()); got != "> ✳ done" {
 		t.Errorf("screen = %q", got)
 	}
 
 	out := []byte("a\x1b]0;\xe2\x9c\xb3 t\x07\xe2\x9c\xb3\x1bP\x9cq\x1b\\\x9c")
 	want := "a\x1b]0;\xe2?\xb3 t\x07\xe2\x9c\xb3\x1bP?q\x1b\\\x9c"
+
 	var f stringFilter
 	for i := range out {
 		f.filter(out[i : i+1])
 	}
+
 	if string(out) != want {
 		t.Errorf("filtered = %q, want %q", out, want)
 	}
@@ -266,17 +293,21 @@ func TestTitleStaysOffScreen(t *testing.T) {
 // A command is told that its terminal is gone, and ends by itself.
 func TestCloseLetsCommandEnd(t *testing.T) {
 	left := filepath.Join(t.TempDir(), "left")
+
 	tm, err := Start(exec.Command("sh", "-c", `trap 'echo bye > "$0"; exit' HUP; echo ready; while :; do sleep 0.05; done`, left), 40, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	waitFor(t, tm, "ready")
 
 	began := time.Now()
 	_ = tm.Close()
+
 	if took := time.Since(began); took >= grace {
 		t.Errorf("Close took %v: the command was not left to end by itself", took)
 	}
+
 	if _, err := os.Stat(left); err != nil {
 		t.Errorf("the command was stopped before it could end: %v", err)
 	}
@@ -288,11 +319,14 @@ func TestCloseKillsCommandThatStays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	waitFor(t, tm, "ready")
+
 	var child int
 	for _, line := range strings.Split(tm.String(), "\n") {
 		_, _ = fmt.Sscanf(line, "child %d", &child)
 	}
+
 	if child == 0 {
 		t.Fatalf("no child on the screen:\n%s", tm.String())
 	}
@@ -309,6 +343,7 @@ func TestCloseKillsCommandThatStays(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("what the command started is still there")
 		}
+
 		time.Sleep(20 * time.Millisecond)
 	}
 }

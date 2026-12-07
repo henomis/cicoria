@@ -47,8 +47,10 @@ func trimPartialRune(b []byte) []byte {
 		if r, size := utf8.DecodeLastRune(b); r != utf8.RuneError || size != 1 {
 			break
 		}
+
 		b = b[:len(b)-1]
 	}
+
 	return b
 }
 
@@ -57,6 +59,7 @@ func trimPartialRune(b []byte) []byte {
 func FileLines(name, content string, dark bool) []string {
 	content = strings.TrimSuffix(content, "\n")
 	source := strings.Split(content, "\n")
+
 	styled := source
 	if len(content) <= maxHighlight {
 		if h := highlight(name, content, dark); len(h) == len(source) {
@@ -65,10 +68,12 @@ func FileLines(name, content string, dark bool) []string {
 	}
 
 	width := NumberWidth(len(source)) - 1
+
 	lines := make([]string, len(source))
 	for i, l := range styled {
 		lines[i] = Dim.Render(fmt.Sprintf("%*d ", width, i+1)) + expandTabs(l)
 	}
+
 	return lines
 }
 
@@ -89,6 +94,7 @@ func colour(lexer chroma.Lexer, content string, dark bool) []string {
 	if lexer == nil {
 		return nil
 	}
+
 	it, err := chroma.Coalesce(lexer).Tokenise(nil, content)
 	if err != nil {
 		return nil
@@ -98,16 +104,20 @@ func colour(lexer chroma.Lexer, content string, dark bool) []string {
 	if dark {
 		style = styles.Get("monokai")
 	}
+
 	formatter := formatters.Get("terminal256")
 
 	var lines []string
+
 	for _, tokens := range chroma.SplitTokensIntoLines(it.Tokens()) {
 		var b strings.Builder
 		if err := formatter.Format(&b, style, chroma.Literator(tokens...)); err != nil {
 			return nil
 		}
+
 		lines = append(lines, strings.TrimRight(b.String(), "\n"))
 	}
+
 	return lines
 }
 
@@ -130,8 +140,10 @@ func DiffLines(diff string) (lines []string, hunks []int) {
 		case strings.HasPrefix(l, "-"):
 			l = Bad.Render(l)
 		}
+
 		lines = append(lines, l)
 	}
+
 	return lines, hunks
 }
 
@@ -155,8 +167,10 @@ func DiffRefs(diff string) []LineRef {
 				old, oldLeft = hunkRange(m[1], m[2])
 				cur, newLeft = hunkRange(m[3], m[4])
 			}
+
 			continue
 		}
+
 		switch {
 		case strings.HasPrefix(l, "+"):
 			refs[i] = LineRef{New: cur}
@@ -171,6 +185,7 @@ func DiffRefs(diff string) []LineRef {
 			old, oldLeft, cur, newLeft = old+1, oldLeft-1, cur+1, newLeft-1
 		}
 	}
+
 	return refs
 }
 
@@ -178,9 +193,11 @@ func DiffRefs(diff string) []LineRef {
 // header; a length that is left out is one.
 func hunkRange(start, length string) (int, int) {
 	n, _ := strconv.Atoi(start)
+
 	count := 1
 	if length != "" {
 		count, _ = strconv.Atoi(length)
 	}
+
 	return n, count
 }
