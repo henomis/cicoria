@@ -158,7 +158,8 @@ const maxLog = 200
 // Log lists the commits made since base on the branch dir is on, the newest
 // first.
 func Log(dir, base string) ([]Commit, error) {
-	out, err := run(dir, "log", "-z", fmt.Sprintf("--max-count=%d", maxLog), "--format=%H%x1f%h%x1f%ct%x1f%s", base+"..HEAD")
+	out, err := run(dir, "log", "-z", fmt.Sprintf("--max-count=%d", maxLog),
+		"--format=%H%x1f%h%x1f%ct%x1f%s", base+"..HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +262,8 @@ func Status(dir, base string) ([]Change, error) {
 			return nil, diffErr
 		}
 
-		changes = append(parseNameStatus(diffOut), slices.DeleteFunc(changes, func(c Change) bool { return !c.Untracked() })...)
+		untracked := slices.DeleteFunc(changes, func(c Change) bool { return !c.Untracked() })
+		changes = append(parseNameStatus(diffOut), untracked...)
 	}
 
 	count(dir, root, changes, against)

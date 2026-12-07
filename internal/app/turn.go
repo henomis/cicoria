@@ -323,7 +323,8 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 	case err != nil:
 		m.view.pager.SetContent([]string{ui.Bad.Render(err.Error())}, nil)
 	case diff == "":
-		m.view.pager.SetContent([]string{ui.Dim.Render("no changes since " + s.Name + " started: they were undone, or the commit it started from moved")}, nil)
+		none := "no changes since " + s.Name + " started: they were undone, or the commit it started from moved"
+		m.view.pager.SetContent([]string{ui.Dim.Render(none)}, nil)
 	default:
 		m.view.pager.SetContent(ui.DiffLines(diff))
 		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")

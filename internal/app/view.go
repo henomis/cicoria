@@ -245,7 +245,8 @@ func (m *Model) View() tea.View {
 			h := min(l.body.h-2, 18)
 			box := m.palette.View("", w, h)
 			rows = ui.Overlay(rows, box, (m.width-w)/2, max((l.body.h-h)/3, 0))
-		} else if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.anim == nil && m.hold == nil {
+		} else if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
+			m.typing() && m.anim == nil && m.hold == nil {
 			if x, y, visible := s.Term.Cursor(); visible && s.Status != agent.Exited {
 				v.Cursor = tea.NewCursor(l.agent.x+x, l.agent.y+y)
 			}
@@ -784,11 +785,13 @@ func (m *Model) renderHelp() []string {
 			continue
 		}
 
-		lines = append(lines, fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", c.key)), c.name))
+		lines = append(lines, fmt.Sprintf("    %s %s %s",
+			ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", c.key)), c.name))
 	}
 
 	lines = append(lines,
-		fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", "1-9")), "Go to session by number"),
+		fmt.Sprintf("    %s %s %s",
+			ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", "1-9")), "Go to session by number"),
 		fmt.Sprintf("    %s %s %s", ui.Accent.Render(p), ui.Accent.Render(fmt.Sprintf("%-6s", p)), "Send "+p+" to the agent"),
 		"    These work in a full-screen file or diff too. t, /, space and ? open",
 		"    over the file; a, r, x, q, , and m leave it on screen and d shows a",

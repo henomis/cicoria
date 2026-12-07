@@ -89,8 +89,9 @@ func New(session, version string, call Caller) *sdk.Server {
 	}
 
 	sdk.AddTool(s, &sdk.Tool{
-		Name:        "list_sessions",
-		Description: "List the other cicoria sessions: their name, agent, status and directory, and whether they can be asked a question.",
+		Name: "list_sessions",
+		Description: "List the other cicoria sessions: their name, agent, status and directory, " +
+			"and whether they can be asked a question.",
 	}, func(_ context.Context, _ *sdk.CallToolRequest, _ listArgs) (*sdk.CallToolResult, any, error) {
 		r, err := do(ipc.Call{Op: ipc.OpList})
 		if err != nil {
@@ -103,7 +104,8 @@ func New(session, version string, call Caller) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "send_message",
 		Description: "Send a message to the agent of another cicoria session, by the session's name. " +
-			"It is queued there and given to that agent when it ends its current turn. No answer comes back: use ask_session for that.",
+			"It is queued there and given to that agent when it ends its current turn. " +
+			"No answer comes back: use ask_session for that.",
 	}, func(_ context.Context, _ *sdk.CallToolRequest, a sendArgs) (*sdk.CallToolResult, any, error) {
 		r, err := do(ipc.Call{Op: ipc.OpSend, To: a.Session, Text: a.Text})
 		if err != nil {

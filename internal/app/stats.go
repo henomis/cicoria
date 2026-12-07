@@ -365,7 +365,9 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 		sum.files = append(sum.files, fileCount{f, n})
 	}
 
-	slices.SortFunc(sum.files, func(a, b fileCount) int { return cmp.Or(cmp.Compare(b.n, a.n), strings.Compare(a.path, b.path)) })
+	slices.SortFunc(sum.files, func(a, b fileCount) int {
+		return cmp.Or(cmp.Compare(b.n, a.n), strings.Compare(a.path, b.path))
+	})
 
 	if len(sum.files) > statsFiles {
 		sum.files = sum.files[:statsFiles]
@@ -529,7 +531,8 @@ func (m *Model) renderStats() []string {
 	sum := m.summaryNow(now)
 	w := max(m.width, 0)
 
-	title := fmt.Sprintf(" stats  %s · %s · %d turn(s) · %d session(s)", filepath.Base(m.dir), statsRangeName(m.stats.rng), sum.turns, len(sum.sessions))
+	title := fmt.Sprintf(" stats  %s · %s · %d turn(s) · %d session(s)",
+		filepath.Base(m.dir), statsRangeName(m.stats.rng), sum.turns, len(sum.sessions))
 	if m.stats.loading {
 		title += " · reading the history…"
 	}
@@ -537,7 +540,9 @@ func (m *Model) renderStats() []string {
 	head := []string{ui.Reverse.Render(ui.Fit(title, w))}
 
 	if sum.turns == 0 && len(sum.sessions) == 0 {
-		body := []string{"", ui.Dim.Render(ui.Fit("  No turns in "+statsRangeName(m.stats.rng)+". l shows a longer time.", w))}
+		none := "  No turns in " + statsRangeName(m.stats.rng) + ". l shows a longer time."
+		body := []string{"", ui.Dim.Render(ui.Fit(none, w))}
+
 		return ui.Block(append(head, body...), w, height)
 	}
 
@@ -549,7 +554,8 @@ func (m *Model) renderStats() []string {
 	charts := !m.stats.numbers && w >= timelineNarrow
 	left := slices.Concat(statsHours(sum, colW), []string{""}, statsDays(sum, colW))
 
-	right := slices.Concat(statsStarts(sum, colW), []string{"", section("time", colW)}, statsLengths(sum), statsWaits(sum), statsIdle(sum), statsTogether(sum))
+	right := slices.Concat(statsStarts(sum, colW), []string{"", section("time", colW)},
+		statsLengths(sum), statsWaits(sum), statsIdle(sum), statsTogether(sum))
 	if charts {
 		left = slices.Concat(graphWhen(sum, colW), []string{""}, graphStarts(sum, colW), []string{""}, graphWaits(sum, colW))
 
@@ -656,7 +662,8 @@ func statsHours(sum summary, w int) []string {
 	}
 
 	for h := lo; h <= hi; h++ {
-		out = append(out, fmt.Sprintf("  %02d %s %s", h, ui.Accent.Render(bar(sum.hours[h], most, barW)), ui.Dim.Render(fmt.Sprint(sum.hours[h]))))
+		out = append(out, fmt.Sprintf("  %02d %s %s",
+			h, ui.Accent.Render(bar(sum.hours[h], most, barW)), ui.Dim.Render(fmt.Sprint(sum.hours[h]))))
 	}
 
 	return out
@@ -674,7 +681,8 @@ func statsDays(sum summary, w int) []string {
 	}
 
 	for d, name := range days {
-		out = append(out, fmt.Sprintf("  %s %s %s", name, ui.Accent.Render(bar(sum.days[d], most, barW)), ui.Dim.Render(fmt.Sprint(sum.days[d]))))
+		out = append(out, fmt.Sprintf("  %s %s %s",
+			name, ui.Accent.Render(bar(sum.days[d], most, barW)), ui.Dim.Render(fmt.Sprint(sum.days[d]))))
 	}
 
 	return out
@@ -714,7 +722,8 @@ func statsLengths(sum summary) []string {
 	l := sum.lengths
 
 	return []string{
-		fmt.Sprintf("  turns took      median %s · 3 in 4 under %s · longest %s", span(quantile(l, 0.5)), span(quantile(l, 0.75)), span(l[len(l)-1])),
+		fmt.Sprintf("  turns took      median %s · 3 in 4 under %s · longest %s",
+			span(quantile(l, 0.5)), span(quantile(l, 0.75)), span(l[len(l)-1])),
 	}
 }
 
@@ -730,7 +739,8 @@ func statsWaits(sum summary) []string {
 	}
 
 	return []string{
-		fmt.Sprintf("  waited on you   %d time(s) · median %s · %s in all", len(sum.waits), span(quantile(sum.waits, 0.5)), ui.Warn.Render(span(total))),
+		fmt.Sprintf("  waited on you   %d time(s) · median %s · %s in all",
+			len(sum.waits), span(quantile(sum.waits, 0.5)), ui.Warn.Render(span(total))),
 	}
 }
 
@@ -741,7 +751,8 @@ func statsIdle(sum summary) []string {
 	}
 
 	return []string{
-		fmt.Sprintf("  idle after done %d time(s) · median %s · 3 in 4 under %s", len(sum.idle), span(quantile(sum.idle, 0.5)), span(quantile(sum.idle, 0.75))),
+		fmt.Sprintf("  idle after done %d time(s) · median %s · 3 in 4 under %s",
+			len(sum.idle), span(quantile(sum.idle, 0.5)), span(quantile(sum.idle, 0.75))),
 	}
 }
 
@@ -782,7 +793,8 @@ func statsAgents(sum summary, w int) []string {
 			share = (a.interrupted*100 + a.turns/2) / a.turns
 		}
 
-		row := fmt.Sprintf("   %s %4d turn(s) in %d session(s) · median %-5s · %3d%% interrupted · asked you %d time(s) · waited %s",
+		row := fmt.Sprintf("   %s %4d turn(s) in %d session(s) · median %-5s · "+
+			"%3d%% interrupted · asked you %d time(s) · waited %s",
 			ui.Fit(a.name, nameW), a.turns, a.sessions, orDash(quantile(a.lengths, 0.5)), share, a.asks, orDash(a.waited))
 		if a.name == notRecorded {
 			row = ui.Dim.Render(row)

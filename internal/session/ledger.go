@@ -310,6 +310,7 @@ func LoadEvents(path string, since time.Time, maxBytes int64) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()

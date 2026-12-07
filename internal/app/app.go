@@ -805,7 +805,11 @@ func (m *Model) start(s *session.Session) tea.Cmd {
 	pane := m.pane(s)
 	m.track(s)
 
-	err := s.Start(agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage}, pane.w, pane.h)
+	err := s.Start(
+		agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage},
+		pane.w,
+		pane.h,
+	)
 	if err != nil {
 		m.say(err.Error())
 		return nil
@@ -926,7 +930,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 
 	case stoppedMsg:
-		m.stopping = slices.DeleteFunc(m.stopping, func(s *session.Session) bool { return s == msg.s || slices.Contains(msg.setups, s) })
+		m.stopping = slices.DeleteFunc(
+			m.stopping,
+			func(s *session.Session) bool { return s == msg.s || slices.Contains(msg.setups, s) },
+		)
+
 		return m.askRemoveWorktree(msg.s.Worktree)
 
 	case worktreesMsg:
@@ -995,7 +1003,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.refreshing = false
 		// A look at a project that is no longer on screen is of no use, and
 		// the one that is on screen has not been looked at yet.
-		if msg.dir != m.project() || msg.base != m.reviewBase() || msg.since != m.sessionBase() || msg.commit != m.commit || m.stale {
+		if msg.dir != m.project() || msg.base != m.reviewBase() || msg.since != m.sessionBase() ||
+			msg.commit != m.commit || m.stale {
 			m.stale = false
 			return m.refresh()
 		}
@@ -1054,7 +1063,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		// Nothing reaches an agent during a hold, past a question, or behind
 		// a screen frozen for a quote.
-		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent && m.typing() && m.hold == nil && m.quoting() == nil {
+		if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
+			m.typing() && m.hold == nil && m.quoting() == nil {
 			s.NoteInput(time.Now())
 			s.Term.Paste(msg.Content)
 		}
