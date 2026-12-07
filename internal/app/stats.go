@@ -204,16 +204,6 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 	}
 
 	sum.typedBy, sum.sentBy = make([]int, sum.buckets), make([]int, sum.buckets)
-	bucket := func(t time.Time) int {
-		if days == 1 {
-			return t.Hour()
-		}
-
-		y, mo, d := t.Date()
-
-		return int(time.Date(y, mo, d, 0, 0, 0, 0, t.Location()).Sub(from).Hours()+12) / 24
-	}
-
 	byID := map[string][]session.Event{}
 
 	for _, e := range events {
@@ -229,123 +219,173 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 	var work [][2]time.Time
 
 	for id, evs := range byID {
-		ss := sessionStats{id: id, name: w.name(id), closed: w.closed(id)}
-		touched := map[string]bool{}
-
-		var (
-			start, ended time.Time
-			lengths      []time.Duration
-		)
-
-		interrupted, asks := 0, 0
-
-		for _, e := range evs {
-			if e.T.Before(from) || e.T.After(now) {
-				continue
-			}
-
-			switch e.K {
-			case session.KindTurnStart:
-				if g := e.T.Sub(ended); !ended.IsZero() && g <= idleMax && !endedBetween(ends, ended, e.T) {
-					sum.idle = append(sum.idle, g)
-				}
-
-				start, ended = e.T, time.Time{}
-				ss.turns++
-				sum.turns++
-				b := bucket(e.T)
-
-				in := b >= 0 && b < sum.buckets
-				if e.V == turnTyped {
-					sum.typed++
-					if in {
-						sum.typedBy[b]++
-					}
-				} else {
-					sum.sent++
-					if in {
-						sum.sentBy[b]++
-					}
-				}
-
-				day := (int(e.T.Weekday()) + 6) % 7
-				sum.hours[e.T.Hour()]++
-				sum.days[day]++
-				sum.grid[day][e.T.Hour()]++
-			case session.KindTurnEnd, session.KindTurnFailed, session.KindInterrupted:
-				if !start.IsZero() {
-					lengths = append(lengths, e.T.Sub(start))
-					start = time.Time{}
-				}
-
-				ended = e.T
-				switch e.K {
-				case session.KindTurnFailed:
-					sum.failed++
-				case session.KindInterrupted:
-					sum.interrupted++
-					interrupted++
-				default:
-				}
-
-				for _, f := range e.Files {
-					files[f]++
-					touched[f] = true
-				}
-			default:
-			}
-		}
-
-		for _, p := range periods(evs, ends) {
-			to := p.To
-			if to.IsZero() {
-				to = now
-			}
-
-			span := minTime(to, now).Sub(maxTime(p.From, from))
-			if span <= 0 {
-				continue
-			}
-
-			switch p.State {
-			case ui.StateWorking:
-				ss.busy += span
-
-				work = append(work, [2]time.Time{maxTime(p.From, from), minTime(to, now)})
-			case ui.StateWaiting:
-				ss.waited += span
-				sum.waits = append(sum.waits, span)
-				asks++
-			default:
-			}
-		}
-
-		ss.files = len(touched)
+		t := sum.countTurns(evs, ends, files, days)
+		t.ss.id, t.ss.name, t.ss.closed = id, w.name(id), w.closed(id)
+		work = append(work, sum.countPeriods(evs, ends, &t)...)
 		// A session that only flickered, as a shell once did, is left out.
-		if ss.turns == 0 && ss.busy < time.Minute && ss.waited == 0 {
+		if t.ss.turns == 0 && t.ss.busy < time.Minute && t.ss.waited == 0 {
 			continue
 		}
 
-		sum.sessions = append(sum.sessions, ss)
-		sum.lengths = append(sum.lengths, lengths...)
-		name := cmp.Or(w.agent(id), notRecorded)
-
-		a := agents[name]
-		if a == nil {
-			a = &agentStats{name: name}
-			agents[name] = a
-		}
-
-		a.sessions++
-		a.turns += ss.turns
-		a.interrupted += interrupted
-		a.asks += asks
-		a.waited += ss.waited
-		a.lengths = append(a.lengths, lengths...)
+		sum.sessions = append(sum.sessions, t.ss)
+		sum.lengths = append(sum.lengths, t.lengths...)
+		addAgent(agents, cmp.Or(w.agent(id), notRecorded), t)
 	}
 
 	sum.together, sum.work = together(work), work
+	sum.sort(agents, files)
 
+	return sum
+}
+
+// sessionTurns is what summarize counts of the turns of one session.
+type sessionTurns struct {
+	ss          sessionStats
+	lengths     []time.Duration
+	interrupted int
+	asks        int
+}
+
+// bucket returns the hour, or the day since from, that t falls in.
+func (sum *summary) bucket(t time.Time, days int) int {
+	if days == 1 {
+		return t.Hour()
+	}
+
+	y, mo, d := t.Date()
+
+	return int(time.Date(y, mo, d, 0, 0, 0, 0, t.Location()).Sub(sum.from).Hours()+12) / 24
+}
+
+// countTurns counts the turns of the events of one session, and the files
+// they changed.
+func (sum *summary) countTurns(evs []session.Event, ends []time.Time, files map[string]int, days int) sessionTurns {
+	var (
+		t            sessionTurns
+		start, ended time.Time
+	)
+
+	touched := map[string]bool{}
+
+	for _, e := range evs {
+		if e.T.Before(sum.from) || e.T.After(sum.now) {
+			continue
+		}
+
+		switch e.K {
+		case session.KindTurnStart:
+			if g := e.T.Sub(ended); !ended.IsZero() && g <= idleMax && !endedBetween(ends, ended, e.T) {
+				sum.idle = append(sum.idle, g)
+			}
+
+			start, ended = e.T, time.Time{}
+			t.ss.turns++
+
+			sum.countStart(e, days)
+		case session.KindTurnEnd, session.KindTurnFailed, session.KindInterrupted:
+			if !start.IsZero() {
+				t.lengths = append(t.lengths, e.T.Sub(start))
+				start = time.Time{}
+			}
+
+			ended = e.T
+			switch e.K {
+			case session.KindTurnFailed:
+				sum.failed++
+			case session.KindInterrupted:
+				sum.interrupted++
+				t.interrupted++
+			default:
+			}
+
+			for _, f := range e.Files {
+				files[f]++
+				touched[f] = true
+			}
+		default:
+		}
+	}
+
+	t.ss.files = len(touched)
+
+	return t
+}
+
+// countStart counts a turn that starts: how it started, and when.
+func (sum *summary) countStart(e session.Event, days int) {
+	sum.turns++
+	b := sum.bucket(e.T, days)
+
+	in := b >= 0 && b < sum.buckets
+	if e.V == turnTyped {
+		sum.typed++
+		if in {
+			sum.typedBy[b]++
+		}
+	} else {
+		sum.sent++
+		if in {
+			sum.sentBy[b]++
+		}
+	}
+
+	day := (int(e.T.Weekday()) + 6) % 7
+	sum.hours[e.T.Hour()]++
+	sum.days[day]++
+	sum.grid[day][e.T.Hour()]++
+}
+
+// countPeriods counts how long one session worked and waited, and returns
+// when it worked.
+func (sum *summary) countPeriods(evs []session.Event, ends []time.Time, t *sessionTurns) [][2]time.Time {
+	var work [][2]time.Time
+
+	for _, p := range periods(evs, ends) {
+		to := p.To
+		if to.IsZero() {
+			to = sum.now
+		}
+
+		span := minTime(to, sum.now).Sub(maxTime(p.From, sum.from))
+		if span <= 0 {
+			continue
+		}
+
+		switch p.State {
+		case ui.StateWorking:
+			t.ss.busy += span
+
+			work = append(work, [2]time.Time{maxTime(p.From, sum.from), minTime(to, sum.now)})
+		case ui.StateWaiting:
+			t.ss.waited += span
+			sum.waits = append(sum.waits, span)
+			t.asks++
+		default:
+		}
+	}
+
+	return work
+}
+
+// addAgent adds what one session counted to the agent it ran.
+func addAgent(agents map[string]*agentStats, name string, t sessionTurns) {
+	a := agents[name]
+	if a == nil {
+		a = &agentStats{name: name}
+		agents[name] = a
+	}
+
+	a.sessions++
+	a.turns += t.ss.turns
+	a.interrupted += t.interrupted
+	a.asks += t.asks
+	a.waited += t.ss.waited
+	a.lengths = append(a.lengths, t.lengths...)
+}
+
+// sort puts what was counted in the order it is shown, and keeps the files
+// changed most.
+func (sum *summary) sort(agents map[string]*agentStats, files map[string]int) {
 	for _, a := range agents {
 		slices.Sort(a.lengths)
 		sum.agents = append(sum.agents, *a)
@@ -372,8 +412,6 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 	if len(sum.files) > statsFiles {
 		sum.files = sum.files[:statsFiles]
 	}
-
-	return sum
 }
 
 // endedBetween reports whether a run of cicoria ended between two times.
