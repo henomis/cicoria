@@ -167,7 +167,7 @@ func TestHealthKeys(t *testing.T) {
 		}
 	}
 	m.width, m.height = 100, 40
-	if text := ansi.Strip(strings.Join(m.renderHealth(), "\n")); !strings.Contains(text, "risk now: low") || !strings.Contains(text, "next: raised at 1h30") || !strings.Contains(text, "review") {
+	if text := ansi.Strip(strings.Join(m.renderHealth(), "\n")); !strings.Contains(text, "load now: low") || !strings.Contains(text, "next: raised at 1h30") || !strings.Contains(text, "review") {
 		t.Errorf("the health view misses its parts:\n%s", text)
 	}
 	// A narrow screen draws the rules without bars.

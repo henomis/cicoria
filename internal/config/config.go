@@ -81,13 +81,13 @@ type Config struct {
 	Worktrees []WorktreeConfig `toml:"worktree"`
 	// Timeline is how the history of the workspace is kept.
 	Timeline TimelineConfig `toml:"timeline"`
-	// Health is what the brain fry meter looks at.
+	// Health is what the load meter looks at.
 	Health HealthConfig `toml:"health"`
 }
 
-// HealthConfig is what the brain fry meter and the health view look at.
+// HealthConfig is what the load meter and the health view look at.
 type HealthConfig struct {
-	// Meter shows the brain fry meter under the files panel.
+	// Meter shows the load meter under the files panel.
 	Meter bool `toml:"meter"`
 	// WarnAgents is how many agents working at once a new session is
 	// warned of: 0 never warns.

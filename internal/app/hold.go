@@ -25,8 +25,9 @@ import (
 	"github.com/henomis/cicoria/internal/ui"
 )
 
-// holdTarget is how long a break has to last to restore attention: shorter
-// pauses ease fatigue, not focus.
+// holdTarget is how long a hold asks the break to last.
+// shortcut: 15 minutes is a guess; short breaks lower fatigue (Albulescu et
+// al. 2022), no study gives a length.
 const holdTarget = 15 * time.Minute
 
 // hold is a break the user takes: every queue is paused, no desktop
