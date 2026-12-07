@@ -172,11 +172,11 @@ func TestClaudeStatusLine(t *testing.T) {
 func TestClaudeUsage(t *testing.T) {
 	c := NewClaude(nil)
 	payload := `{"context_window":{"context_window_size":200000,"used_percentage":62},
-		"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":1796640000},"seven_day":{"used_percentage":12.5,"resets_at":1797100000}}}`
+		"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":1796640000},"seven_day":{"used_percentage":12.5,"resets_at":"2026-12-12T09:00:00Z"}}}`
 	got, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(payload)})
 	want := &Usage{Context: 62, Window: 200000, Limits: []Limit{
 		{Label: "5h", Percent: 31, Resets: time.Unix(1796640000, 0)},
-		{Label: "week", Percent: 12.5, Resets: time.Unix(1797100000, 0)},
+		{Label: "week", Percent: 12.5, Resets: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)},
 	}}
 	if !ok || !reflect.DeepEqual(got.Usage, want) || got.HasStatus {
 		t.Errorf("MapEvent = %+v %+v, %v", got, got.Usage, ok)
