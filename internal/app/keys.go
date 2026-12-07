@@ -51,36 +51,11 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	// A pending question or text field takes every key.
 	if c := m.confirm; c != nil {
 		m.confirm = nil
-
-		if key == "y" || key == "Y" || key == keyEnter && c.yesFirst {
-			return c.yes()
-		}
-		// Enter takes the answer the question offers, which is no.
-		if c.no != nil && (c.always || key == "n" || key == "N" || key == keyEnter) {
-			return c.no()
-		}
-
-		return nil
+		return c.answer(key)
 	}
 
-	if p := m.prompt; p != nil {
-		switch key {
-		case keyEnter:
-			m.prompt = nil
-			return p.done(strings.TrimSpace(p.input.Value()))
-		case keyEsc:
-			m.prompt = nil
-		case keyTab:
-			if p.complete != nil {
-				p.input.Set(p.complete(p.input.Value()))
-			}
-		case keyUp, keyDown:
-			p.step(key == keyUp)
-		default:
-			p.input.Key(k)
-		}
-
-		return nil
+	if m.prompt != nil {
+		return m.promptKey(k)
 	}
 	// While text is being selected, esc stops; nothing reaches the agent.
 	if m.quoting() != nil {
@@ -100,66 +75,8 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	switch m.mode {
-	case modeHelp:
-		// The keys that scroll elsewhere scroll help; any other closes it.
-		page := max(m.height-4, 1)
-
-		switch key {
-		case "j", keyDown:
-			m.helpTop++
-		case "k", keyUp:
-			m.helpTop = max(m.helpTop-1, 0)
-		case keySpace, " ", "f", keyPgDown:
-			m.helpTop += page
-		case "b", keyPgUp:
-			m.helpTop = max(m.helpTop-page, 0)
-		case "g", keyHome:
-			m.helpTop = 0
-		case "G", keyEnd:
-			m.helpTop = math.MaxInt32
-		default:
-			m.mode = m.helpFrom
-		}
-
-		return nil
-	case modeWeb:
-		return m.webKey(key)
-	case modeBoard:
-		return m.boardKey(k)
-	case modeTimeline:
-		return m.timelineKey(k)
-	case modeStats:
-		return m.statsKey(k)
-	case modeHealth:
-		return m.healthKey(k)
-	case modePalette:
-		if key == keyEsc {
-			m.mode, m.palette = m.paletteFrom, nil
-			return nil
-		}
-
-		if it, ok := m.palette.Key(k); ok {
-			return m.choose(it)
-		}
-
-		return nil
-	case modeView:
-		// The prefix works here too, except while a search is typed.
-		if m.view.search == nil {
-			if m.prefix {
-				m.prefix = false
-				return m.runPrefix(k)
-			}
-
-			if key == m.cfg.Prefix {
-				m.prefix = true
-				return nil
-			}
-		}
-
-		return m.viewKey(k)
-	default:
+	if cmd, ok := m.modeKey(k); ok {
+		return cmd
 	}
 
 	if m.prefix {
@@ -189,6 +106,116 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	m.send(k)
 
 	return nil
+}
+
+// modeKey passes a key to the screen that covers the workspace, if one
+// does. It reports whether one took it.
+func (m *Model) modeKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
+	key := k.String()
+
+	switch m.mode {
+	case modeHelp:
+		m.helpKey(key)
+		return nil, true
+	case modeWeb:
+		return m.webKey(key), true
+	case modeBoard:
+		return m.boardKey(k), true
+	case modeTimeline:
+		return m.timelineKey(k), true
+	case modeStats:
+		return m.statsKey(k), true
+	case modeHealth:
+		return m.healthKey(k), true
+	case modePalette:
+		if key == keyEsc {
+			m.mode, m.palette = m.paletteFrom, nil
+			return nil, true
+		}
+
+		if it, ok := m.palette.Key(k); ok {
+			return m.choose(it), true
+		}
+
+		return nil, true
+	case modeView:
+		// The prefix works here too, except while a search is typed.
+		if m.view.search == nil {
+			if m.prefix {
+				m.prefix = false
+				return m.runPrefix(k), true
+			}
+
+			if key == m.cfg.Prefix {
+				m.prefix = true
+				return nil, true
+			}
+		}
+
+		return m.viewKey(k), true
+	default:
+	}
+
+	return nil, false
+}
+
+// answer takes the key pressed at a question.
+func (c *confirm) answer(key string) tea.Cmd {
+	if key == "y" || key == "Y" || key == keyEnter && c.yesFirst {
+		return c.yes()
+	}
+	// Enter takes the answer the question offers, which is no.
+	if c.no != nil && (c.always || key == "n" || key == "N" || key == keyEnter) {
+		return c.no()
+	}
+
+	return nil
+}
+
+// promptKey types into the text field that is open.
+func (m *Model) promptKey(k tea.KeyPressMsg) tea.Cmd {
+	p := m.prompt
+
+	switch key := k.String(); key {
+	case keyEnter:
+		m.prompt = nil
+		return p.done(strings.TrimSpace(p.input.Value()))
+	case keyEsc:
+		m.prompt = nil
+	case keyTab:
+		if p.complete != nil {
+			p.input.Set(p.complete(p.input.Value()))
+		}
+	case keyUp, keyDown:
+		p.step(key == keyUp)
+	default:
+		p.input.Key(k)
+	}
+
+	return nil
+}
+
+// helpKey scrolls help with the keys that scroll elsewhere; any other key
+// closes it.
+func (m *Model) helpKey(key string) {
+	page := max(m.height-4, 1)
+
+	switch key {
+	case "j", keyDown:
+		m.helpTop++
+	case "k", keyUp:
+		m.helpTop = max(m.helpTop-1, 0)
+	case keySpace, " ", "f", keyPgDown:
+		m.helpTop += page
+	case "b", keyPgUp:
+		m.helpTop = max(m.helpTop-page, 0)
+	case "g", keyHome:
+		m.helpTop = 0
+	case "G", keyEnd:
+		m.helpTop = math.MaxInt32
+	default:
+		m.mode = m.helpFrom
+	}
 }
 
 // panelKey handles the keys every side panel shares. It reports whether the
