@@ -590,7 +590,7 @@ and add a test for it.</pre>
       <div class="table"><table>
         <thead><tr><th>Agent</th><th>How it resumes</th></tr></thead>
         <tbody>
-          <tr><td>claude</td><td>Started with <code>--session-id &lt;id&gt;</code>. Once you sent it a message, restarted with <code>--resume</code>. After <code>/clear</code>, the new conversation is resumed instead, once you sent it a message</td></tr>
+          <tr><td>claude</td><td>Started without an ID: Claude Code names the conversation. Once you sent it a message, restarted with <code>--resume</code>. After <code>/clear</code>, the new conversation is resumed instead, once you sent it a message</td></tr>
           <tr><td>copilot</td><td><code>--session-id &lt;id&gt;</code>, which both names a new session and continues one. After <code>/clear</code>, the new ID once you sent it a message</td></tr>
           <tr><td>codex</td><td>Codex names its conversations itself; the ID it reports with your first message is saved, and the session restarts with <code>resume &lt;id&gt;</code></td></tr>
         </tbody>

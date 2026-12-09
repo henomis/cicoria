@@ -78,8 +78,10 @@ func TestClaudeCommand(t *testing.T) {
 	o := LaunchOpts{SessionID: "abc", Dir: "/work/my.repo", Self: "/bin/cicoria", Socket: "/run/c.sock"}
 
 	cmd := c.Command(o)
-	if got := cmd.Args[:3]; !slices.Equal(got, []string{"claude", "--session-id", "abc"}) {
-		t.Errorf("new session args = %v", got)
+	// Claude Code names a new conversation itself: given an ID it already
+	// has, it would refuse to start.
+	if cmd.Args[0] != "claude" || slices.Contains(cmd.Args, "--session-id") || slices.Contains(cmd.Args, "--resume") {
+		t.Errorf("new session args = %v", cmd.Args)
 	}
 
 	if cmd.Dir != o.Dir {
