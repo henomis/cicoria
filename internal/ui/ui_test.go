@@ -771,4 +771,13 @@ func TestInputPaste(t *testing.T) {
 	if in.Value() != "fix the bug in parse it" {
 		t.Errorf("after a paste: %q", in.Value())
 	}
+
+	// Colours and other control characters copied from a terminal are
+	// dropped.
+	in.Set("")
+	in.Insert("\x1b[31mred\x1b[0m\x07 bell")
+
+	if in.Value() != "red bell" {
+		t.Errorf("after a paste with escapes: %q", in.Value())
+	}
 }
