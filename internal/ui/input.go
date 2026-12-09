@@ -16,8 +16,10 @@ package ui
 
 import (
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Input is a one-line text field.
@@ -126,10 +128,18 @@ func (in *Input) Key(k tea.KeyPressMsg) bool {
 }
 
 // Insert puts text at the cursor, as pasted. The field is one line: line
-// breaks and tabs become spaces.
+// breaks and tabs become spaces. Escape sequences and other control
+// characters, which would act on the terminal, are dropped.
 func (in *Input) Insert(s string) {
 	in.pos = max(min(in.pos, len(in.value)), 0)
-	text := []rune(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s))
+	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(ansi.Strip(s))
+	text := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+
+		return r
+	}, s))
 	in.value = append(in.value[:in.pos:in.pos], append(text, in.value[in.pos:]...)...)
 	in.pos += len(text)
 }
