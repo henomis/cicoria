@@ -309,6 +309,8 @@ func (s *Session) Start(o agent.LaunchOpts, width, height int) error {
 	}
 
 	o.SessionID, o.Dir, o.Resume, o.Port = s.ID, s.Dir, s.Conversation, s.Port
+	// shortcut: until the fork reports its own conversation, a relaunch forks
+	// ForkFrom again and copies its later turns too; fix if the agent can name the fork.
 	if o.Resume == "" && s.ForkFrom != "" {
 		o.Resume, o.Fork = s.ForkFrom, true
 	}

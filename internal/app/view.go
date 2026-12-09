@@ -1133,7 +1133,7 @@ func helpPanels(p string) []string {
 		"    j/k move · enter open · tab next panel · esc back to the agent",
 		"    the status bar shows the other keys of the panel that has the focus",
 		"    sessions: enter go to it · , rename · e describe · r restart · x close",
-		"              c new · J/K move it down/up",
+		"              c new · J/K move it down/up, and the digits follow",
 		"    files: h/l close/open folder · d diff · e editor · @ mention to the agent",
 		"           o open with the system, as an image or a web page wants",
 		"           i show ⇄ hide what git ignores, which is grey",
