@@ -52,6 +52,11 @@ while read -r cmd arg; do
           printf 'answer %s\n' "$ans" | cat -v
           hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
+    turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
+    args) prev=; resume=none
+          for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; prev=$a; done
+          echo "resume $resume" ;;
+    exit) exit 0 ;;
     reply) hook "{\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"$arg\"}" ;;
     fail) hook '{"hook_event_name":"StopFailure"}' ;;
     news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
@@ -741,6 +746,37 @@ func TestSessionKeptAfterItsAgent(t *testing.T) {
 	time.Sleep(4 * time.Second)
 	w.line("exit")
 	w.see("shell-1 exited — ctrl+a r restarts it")
+	w.quit()
+}
+
+// TestResume continues, when cicoria opens again, the conversation a turn
+// of the agent reported. An agent that ends at once starts a new one.
+func TestResume(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+
+	// Claude Code names a new conversation itself.
+	w.line("args")
+	w.see("resume none")
+	w.line("turn conv-1")
+	w.see("claude-1 · claude · working")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+
+	w.launch(140, 40)
+	w.see("agent ready")
+	w.line("args")
+	w.see("resume conv-1")
+
+	// It could not continue it: the next start is a new conversation.
+	w.line("exit")
+	w.see("claude-1 could not continue its conversation: restart it to start a new one")
+	w.prefix('r')
+	w.see("agent ready")
+	w.line("args")
+	w.see("resume none")
 	w.quit()
 }
 
