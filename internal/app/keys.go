@@ -271,6 +271,27 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 		m.sessionCursor = max(min(m.sessionCursor+1, len(m.sessions)-1), 0)
 	case "k", keyUp:
 		m.sessionCursor = max(m.sessionCursor-1, 0)
+	case "J", "K":
+		i, j := m.sessionCursor, m.sessionCursor+1
+		if key == "K" {
+			j = i - 1
+		}
+
+		if j < 0 || j >= len(m.sessions) {
+			return nil
+		}
+
+		m.sessions[i], m.sessions[j] = m.sessions[j], m.sessions[i]
+		// The active session stays the same session.
+		switch m.active {
+		case i:
+			m.active = j
+		case j:
+			m.active = i
+		}
+
+		m.sessionCursor = j
+		m.save()
 	case keyEnter, "l", keyRight:
 		return m.switchTo(m.sessionCursor)
 	case ",":
