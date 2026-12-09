@@ -53,6 +53,9 @@ type Session struct {
 	// user sent a message in: what to continue the next time. Empty, there
 	// is none yet.
 	Conversation string
+	// ForkFrom is the conversation of another session that a fork starts
+	// from, until the fork has a conversation of its own.
+	ForkFrom string
 	// Base is the commit the work tree was on when the session was created:
 	// what its changes are counted from. It is empty outside a repository.
 	Base string
@@ -306,6 +309,10 @@ func (s *Session) Start(o agent.LaunchOpts, width, height int) error {
 	}
 
 	o.SessionID, o.Dir, o.Resume, o.Port = s.ID, s.Dir, s.Conversation, s.Port
+	if o.Resume == "" && s.ForkFrom != "" {
+		o.Resume, o.Fork = s.ForkFrom, true
+	}
+
 	t, err := term.Start(s.Adapter.Command(o), width, height)
 
 	s.Err = err
@@ -378,7 +385,7 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	// Only once a turn started does the agent keep the conversation, so it
 	// can be continued.
 	if u.Conversation != "" && u.TurnStarted {
-		s.Conversation = u.Conversation
+		s.Conversation, s.ForkFrom = u.Conversation, ""
 	}
 
 	if u.Usage != nil {

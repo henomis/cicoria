@@ -111,4 +111,10 @@ func TestCodexCommand(t *testing.T) {
 	if got := c.Command(o).Args; !slices.Equal(got[len(got)-2:], []string{"resume", "01a13090-d5d6"}) {
 		t.Errorf("args end on %v", got[len(got)-2:])
 	}
+
+	// A fork starts a new conversation from a copy of it.
+	o.Fork = true
+	if got := c.Command(o).Args; !slices.Equal(got[len(got)-2:], []string{"fork", "01a13090-d5d6"}) {
+		t.Errorf("args of a fork end on %v", got[len(got)-2:])
+	}
 }

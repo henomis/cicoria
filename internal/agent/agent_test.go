@@ -121,6 +121,12 @@ func TestClaudeCommand(t *testing.T) {
 	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") {
 		t.Error("the session lost its own ID")
 	}
+
+	// A fork starts a new conversation from a copy of it.
+	o.Fork = true
+	if got := c.Command(o).Args[:4]; !slices.Equal(got, []string{"claude", "--resume", "later", "--fork-session"}) {
+		t.Errorf("args of a fork = %v", got)
+	}
 }
 
 // TestClaudeStatusLine makes cicoria the status line only when asked to.

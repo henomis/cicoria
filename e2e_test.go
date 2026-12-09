@@ -53,9 +53,9 @@ while read -r cmd arg; do
           hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
     turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
-    args) prev=; resume=none
-          for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; prev=$a; done
-          echo "resume $resume" ;;
+    args) prev=; resume=none; how=resume
+          for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; [ "$a" = --fork-session ] && how=fork; prev=$a; done
+          echo "$how $resume" ;;
     exit) exit 0 ;;
     reply) hook "{\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"$arg\"}" ;;
     fail) hook '{"hook_event_name":"StopFailure"}' ;;
@@ -777,6 +777,43 @@ func TestResume(t *testing.T) {
 	w.see("agent ready")
 	w.line("args")
 	w.see("resume none")
+	w.quit()
+}
+
+// TestFork starts a session from a copy of the conversation of another, and
+// resumes the fork's own conversation once it has one.
+func TestFork(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+
+	w.prefix('C')
+	w.see("claude-1 has no conversation to fork yet")
+
+	w.line("turn conv-1")
+	w.see("claude-1 · claude · working")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('C')
+	w.see("give this session a worktree of its own?")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+	w.line("args")
+	w.see("fork conv-1")
+
+	w.line("turn conv-2")
+	w.see("claude-2 · claude · working")
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+	w.quit()
+
+	w.launch(140, 40)
+	w.see("claude-2 · claude · idle")
+	w.line("args")
+	w.see("resume conv-2")
 	w.quit()
 }
 

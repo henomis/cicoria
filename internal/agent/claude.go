@@ -52,6 +52,9 @@ func (c *Claude) ReportsReady() bool { return true }
 // ReportsAnswer implements Adapter.
 func (c *Claude) ReportsAnswer() bool { return true }
 
+// Forks implements Forker.
+func (c *Claude) Forks() {}
+
 // Mention implements Adapter.
 func (c *Claude) Mention(path string) string { return "@" + path + " " }
 
@@ -99,6 +102,9 @@ func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 	// would refuse to start when it already has a conversation under it.
 	if o.Resume != "" {
 		argv = append(argv, "--resume", o.Resume)
+		if o.Fork {
+			argv = append(argv, "--fork-session")
+		}
 	}
 
 	// The option takes several values: given with "=", it takes only this

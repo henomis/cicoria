@@ -48,6 +48,12 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		return then
 	}
 
+	// A fork is asked for only while its questions are open.
+	defer func() {
+		if m.confirm == nil && m.prompt == nil {
+			m.forkFrom = ""
+		}
+	}()
 	// A pending question or text field takes every key.
 	if c := m.confirm; c != nil {
 		m.confirm = nil

@@ -228,8 +228,11 @@ type Model struct {
 	running bool
 
 	// One-line interactions in the status bar.
-	prompt    *prompt
-	confirm   *confirm
+	prompt  *prompt
+	confirm *confirm
+	// forkFrom is the conversation the session being asked for forks, while
+	// its questions are open.
+	forkFrom  string
 	message   string
 	messageAt time.Time
 }
@@ -423,7 +426,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			}
 
 			s := session.New(saved.ID, saved.Name, sdir, a)
-			s.Conversation, s.Base, s.Notes = saved.Conversation, saved.Base, saved.Notes
+			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
 			s.Worktree, s.Description = saved.Worktree, saved.Description
 			// A session keeps its ports, unless the settings changed since.
 			if m.ownPorts(saved.Port) {
@@ -617,7 +620,7 @@ func (m *Model) save() {
 
 		st.Sessions = append(st.Sessions, session.Saved{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Dir: s.Dir, Conversation: s.Conversation, Base: s.Base,
-			Description: s.Description, Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
+			ForkFrom: s.ForkFrom, Description: s.Description, Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
 			// A hold is not kept: killed during one, a queue comes back as it was.
 			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
 		})
@@ -1068,8 +1071,8 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 	}
 	// An agent that could not continue its conversation, as when the
 	// agent deleted it, starts a new one the next time.
-	if s.Conversation != "" && time.Since(s.Started) < startupGrace {
-		s.Conversation = ""
+	if (s.Conversation != "" || s.ForkFrom != "") && time.Since(s.Started) < startupGrace {
+		s.Conversation, s.ForkFrom = "", ""
 
 		m.save()
 		m.say(s.Name + " could not continue its conversation: restart it to start a new one")

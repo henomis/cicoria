@@ -52,6 +52,9 @@ func (c *Codex) ReportsReady() bool { return false }
 // ReportsAnswer implements Adapter.
 func (c *Codex) ReportsAnswer() bool { return true }
 
+// Forks implements Forker.
+func (c *Codex) Forks() {}
+
 // Mention implements Adapter.
 func (c *Codex) Mention(path string) string { return "@" + path + " " }
 
@@ -100,7 +103,10 @@ func (c *Codex) Command(o LaunchOpts) *exec.Cmd {
 	}
 	// Codex CLI names its conversations itself, and tells the name through
 	// the hooks: one that it told is continued.
-	if o.Resume != "" {
+	switch {
+	case o.Resume != "" && o.Fork:
+		argv = append(argv, "fork", o.Resume)
+	case o.Resume != "":
 		argv = append(argv, "resume", o.Resume)
 	}
 
