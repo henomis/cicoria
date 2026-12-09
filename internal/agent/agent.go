@@ -65,6 +65,9 @@ type LaunchOpts struct {
 	// Resume is the agent's own name for the conversation to continue, if
 	// the user sent a message in one. Empty, a new one is started.
 	Resume string
+	// Fork, with Resume, starts a new conversation from a copy of Resume,
+	// which is left as it is. Only a Forker takes it.
+	Fork bool
 	// Self is the path of the cicoria binary, for agents that call it back.
 	Self string
 	// Socket is where hook events are reported.
@@ -265,6 +268,12 @@ type Adapter interface {
 	Mention(path string) string
 	// MapEvent interprets an event the agent reported.
 	MapEvent(ev ipc.Event) (Update, bool)
+}
+
+// Forker is an Adapter whose agent can start a new conversation from a copy
+// of another: see LaunchOpts.Fork.
+type Forker interface {
+	Forks()
 }
 
 // baseCommand builds a command that runs in the project directory and knows

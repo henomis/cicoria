@@ -55,6 +55,7 @@ var commands []command
 func init() {
 	commands = []command{
 		{"c", "New session", (*Model).askNewSession, false},
+		{"C", "Fork session: a new one that goes on from a copy of its conversation", (*Model).askFork, false},
 		{"n", "Next session", func(m *Model) tea.Cmd { return m.switchTo(m.active + 1) }, false},
 		{"p", "Previous session", func(m *Model) tea.Cmd { return m.switchTo(m.active - 1) }, false},
 		{"a", "Go to the next session that needs input", (*Model).nextAttention, true},
@@ -413,6 +414,7 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 	}
 
 	s := session.New(session.NewID(), name, dir, a)
+	s.ForkFrom, m.forkFrom = m.forkFrom, ""
 	s.Worktree = made
 	s.Port = m.freePorts()
 	s.Base, _ = git.Head(dir)
@@ -925,6 +927,30 @@ func (m *Model) askName(a agent.Adapter, dir string, worktree bool, card *sessio
 	m.prompt = p
 
 	return nil
+}
+
+// askFork asks for a new session that goes on from a copy of the
+// conversation of the one in sight, in its directory.
+func (m *Model) askFork() tea.Cmd {
+	s := m.target()
+	if s == nil {
+		m.say(errNoSession.Error())
+		return nil
+	}
+
+	if _, ok := s.Adapter.(agent.Forker); !ok {
+		m.say(s.Adapter.Name() + " cannot fork a conversation")
+		return nil
+	}
+
+	if s.Conversation == "" {
+		m.say(s.Name + " has no conversation to fork yet")
+		return nil
+	}
+
+	m.forkFrom = s.Conversation
+
+	return m.askWorktree(s.Adapter, s.Dir, nil)
 }
 
 func (m *Model) askNewSession() tea.Cmd {

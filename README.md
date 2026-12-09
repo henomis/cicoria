@@ -65,6 +65,7 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 | Key | Command |
 |---|---|
 | `c` | New session: pick the agent, its directory and a name |
+| `C` | Fork the session: a new one goes on from a copy of its conversation |
 | `1`-`9`, `n`, `p` | Go to a session |
 | `a` | Go to the next session that needs input |
 | `,` `r` `x` | Rename the session, restart it once its agent has exited, close it |
@@ -114,6 +115,8 @@ The files panel also lists what git ignores, in grey; an ignored folder is read 
 ## Sessions
 
 A session is one agent working in one directory, so one cicoria can hold sessions from several projects. `ctrl+a c` asks for the agent, then the directory (`tab` completes, `ctrl+w` deletes a path component, `ctrl+u` clears, and `~` and relative paths work), then a name, offering one that is free.
+
+`ctrl+a C` forks the session on screen: a new session of the same agent goes on from a copy of its conversation, in the same directory. It asks only about a worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code and Codex CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session.
 
 ### Descriptions
 

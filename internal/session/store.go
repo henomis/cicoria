@@ -40,6 +40,8 @@ type Saved struct {
 	// Conversation is the agent's own name for the conversation to continue,
 	// if the user sent a message in one.
 	Conversation string `json:"conversation,omitempty"`
+	// ForkFrom is the conversation a fork starts from, until it has one.
+	ForkFrom string `json:"fork_from,omitempty"`
 	// Base is the commit the session's changes are counted from.
 	Base string `json:"base,omitempty"`
 	// Worktree is the git worktree that was made for the session, if any.
