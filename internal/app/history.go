@@ -83,9 +83,8 @@ func (m *Model) openHistory(alone bool) {
 }
 
 // conversationsFromHistory fills in, for sessions saved before their
-// Conversation was saved under their own ID, the Claude Code conversations
-// the history shows a turn of: Claude Code would refuse to start a new one
-// under an ID it already has.
+// Conversation was saved, the Claude Code conversations the history shows a
+// turn of: those were started under the session's own ID, and are resumed.
 func (m *Model) conversationsFromHistory(saved []session.Saved) {
 	started := map[string]bool{}
 

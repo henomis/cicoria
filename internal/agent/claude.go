@@ -94,12 +94,11 @@ func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 	argv := append([]string{}, c.argv...)
 
 	// A conversation the user sent a message in is resumed: after /clear it
-	// is another one, under an ID of its own. Otherwise a new one is started
-	// under the session's ID.
+	// is another one, under an ID of its own. Otherwise Claude Code names a
+	// new one, and the first turn reports it: given the session's ID, it
+	// would refuse to start when it already has a conversation under it.
 	if o.Resume != "" {
 		argv = append(argv, "--resume", o.Resume)
-	} else {
-		argv = append(argv, "--session-id", o.SessionID)
 	}
 
 	// The option takes several values: given with "=", it takes only this
