@@ -357,3 +357,14 @@ func TestMoveGroup(t *testing.T) {
 		t.Errorf("cursor %d, active %s", m.sessionCursor, m.sessions[m.active].Name)
 	}
 }
+
+func TestSelectedSessionKeepsItsMark(t *testing.T) {
+	m, a, _, _ := groupModel(t)
+	m.active = slices.Index(m.sessions, a)
+	m.sessionCursor = m.rowOf(0)
+
+	got := strings.Join(m.renderSessions(rect{w: 26, h: 10}), "\n")
+	if !strings.Contains(got, ui.Accent.Render("▌")+"\x1b[7m1 ") {
+		t.Errorf("selected session on screen lost its mark:\n%q", got)
+	}
+}

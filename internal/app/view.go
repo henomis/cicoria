@@ -523,7 +523,8 @@ func (m *Model) renderSessions(r rect) []string {
 			lead, name = ui.Accent.Render("▌"), ui.Accent.Bold(true).Render(name)
 		}
 
-		row := fmt.Sprintf("%s%s %s %s", lead, ui.Dim.Render(num), badge(s), name)
+		// The lead stays out of the cursor's reverse video, which would hide it.
+		row := fmt.Sprintf("%s %s %s", ui.Dim.Render(num), badge(s), name)
 		if n := len(s.Queue); n > 0 {
 			row += ui.Dim.Render(fmt.Sprintf(" ⋯%d", n))
 		}
@@ -534,13 +535,13 @@ func (m *Model) renderSessions(r rect) []string {
 		// How long it has been so and its project go at the right edge, as
 		// far as there is room: the time first.
 		for _, tail := range []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)} {
-			if tail != "" && ansi.StringWidth(row)+ansi.StringWidth(tail)+1 < r.w-2 {
-				row = ui.Fit(row, r.w-2-ansi.StringWidth(tail)) + ui.Dim.Render(tail)
+			if tail != "" && ansi.StringWidth(row)+ansi.StringWidth(tail)+1 < r.w-3 {
+				row = ui.Fit(row, r.w-3-ansi.StringWidth(tail)) + ui.Dim.Render(tail)
 				break
 			}
 		}
 
-		lines = append(lines, ui.Selected(row, r.w-2, focused && at == m.sessionCursor, true))
+		lines = append(lines, lead+ui.Selected(row, r.w-3, focused && at == m.sessionCursor, true))
 	}
 
 	return ui.Box("Sessions", lines, r.w, r.h, focused)
