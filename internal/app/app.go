@@ -524,7 +524,7 @@ func (m *Model) project() string {
 }
 
 // tree returns the file tree of the project on screen. Each project keeps
-// its own, so that open groups survive switching back and forth.
+// its own, so that open folders survive switching back and forth.
 func (m *Model) tree() *ui.Tree {
 	dir := m.project()
 	if m.trees[dir] == nil {

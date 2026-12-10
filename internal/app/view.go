@@ -1142,7 +1142,7 @@ func helpPanels(p string) []string {
 		"    the status bar shows the other keys of the panel that has the focus",
 		"    sessions: enter go to it · , rename · e describe · r restart · x close",
 		"              c new · J/K move it down/up, and the digits follow",
-		"              g put it in a group, or empty for none",
+		"              g put it in a group: pick one, New group…, or No group",
 		"              on a group: enter open ⇄ close · h/l close/open",
 		"              h on a session goes to its group; a closed group shows ▲",
 		"              when a session in it needs you",

@@ -126,7 +126,7 @@ A description too long for the panel ends in `…`; the editor has all of it. To
 
 ### Groups
 
-Sessions can be kept in groups, one level deep. Press `g` in the sessions panel, or pick "Put session in a group" in the palette, and type a group name: a new name makes a new group, and an empty one takes the session out of its group. A group with no sessions left is gone. Sessions in no group stay at the top.
+Sessions can be kept in groups, one level deep. Press `g` on a session in the sessions panel, or pick "Put session in a group" in the palette, and pick a group, No group to take it out, or New group… to type a name. With no group yet, `g` asks for the name straight away. A group with no sessions left is gone. Sessions in no group stay at the top.
 
 A group is a header row such as `▾ ─ api ──── 3`, and its sessions follow it. On a group, `enter` opens or closes it, and `l` opens and `h` closes it, as in the files panel; a click opens or closes it too. On a session in a group, `h` goes to its group. A closed group shows `▲` when a session in it needs you. Going to a session in a closed group, with a digit or `ctrl+a n`, opens it. `J`/`K` move a session only among the others of its group. A fork goes in the group of its session. Groups, and which ones are closed, are remembered.
 
