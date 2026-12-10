@@ -33,7 +33,7 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatalf("missing file: %+v, %v", st, err)
 	}
 
-	want := State{Sessions: []Saved{{ID: "1", Name: "a", Agent: "claude"}, {ID: "2", Name: "b", Agent: "shell", Description: "what\n\nfor", Dir: "/work/b", Conversation: "c", Base: "abc", Worktree: "/work/b", Notes: []Note{{Path: "x", From: 1, To: 2, Quote: []string{"q"}, Text: "t"}}, Queue: []Message{{Text: "x"}, {Text: "y", ReplyTo: "1", Then: "z"}}, Paused: true}}, Active: 1}
+	want := State{Sessions: []Saved{{ID: "1", Name: "a", Agent: "claude"}, {ID: "2", Name: "b", Agent: "shell", Description: "what\n\nfor", Group: "api", Dir: "/work/b", Conversation: "c", Base: "abc", Worktree: "/work/b", Notes: []Note{{Path: "x", From: 1, To: 2, Quote: []string{"q"}, Text: "t"}}, Queue: []Message{{Text: "x"}, {Text: "y", ReplyTo: "1", Then: "z"}}, Paused: true}}, Active: 1, Closed: []string{"api"}}
 	if err := SaveState(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got.Active != 1 || len(got.Sessions) != 2 || !reflect.DeepEqual(got.Sessions[1], want.Sessions[1]) {
+	if got.Active != 1 || len(got.Sessions) != 2 || !reflect.DeepEqual(got.Sessions[1], want.Sessions[1]) || !reflect.DeepEqual(got.Closed, want.Closed) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

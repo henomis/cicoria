@@ -46,6 +46,8 @@ type Session struct {
 	// Description is what the session is about, in the user's words. It can
 	// be long, and is empty when they gave none.
 	Description string
+	// Group is the group of the Sessions panel the session is in, or empty.
+	Group string
 	// Dir is the directory the agent works in.
 	Dir     string
 	Adapter agent.Adapter

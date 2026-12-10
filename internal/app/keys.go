@@ -51,7 +51,7 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	// A fork is asked for only while its questions are open.
 	defer func() {
 		if m.confirm == nil && m.prompt == nil {
-			m.forkFrom = ""
+			m.forkFrom, m.forkGroup = "", ""
 		}
 	}()
 	// A pending question or text field takes every key.
@@ -266,21 +266,25 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 		return nil
 	}
 
+	rows, row := m.sessionRows(), m.cursorRow()
+
 	switch key {
 	case "j", keyDown:
-		m.sessionCursor = max(min(m.sessionCursor+1, len(m.sessions)-1), 0)
+		m.sessionCursor = max(min(m.sessionCursor+1, len(rows)-1), 0)
 	case "k", keyUp:
 		m.sessionCursor = max(m.sessionCursor-1, 0)
 	case "J", "K":
-		i, j := m.sessionCursor, m.sessionCursor+1
+		// A session moves only among the others of its group.
+		to := m.sessionCursor + 1
 		if key == "K" {
-			j = i - 1
+			to = m.sessionCursor - 1
 		}
 
-		if j < 0 || j >= len(m.sessions) {
+		if row.i < 0 || to < 0 || to >= len(rows) || rows[to].i < 0 || rows[to].group != row.group {
 			return nil
 		}
 
+		i, j := row.i, rows[to].i
 		m.sessions[i], m.sessions[j] = m.sessions[j], m.sessions[i]
 		// The active session stays the same session.
 		switch m.active {
@@ -290,10 +294,25 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 			m.active = i
 		}
 
-		m.sessionCursor = j
+		m.sessionCursor = to
 		m.save()
+	case "h", keyLeft:
+		// On a session, the cursor goes to its group; on a group, it closes.
+		if row.i < 0 && row.group != "" {
+			m.openGroup(row.group, false)
+		} else if row.group != "" {
+			m.sessionCursor = slices.Index(rows, sessionRow{i: -1, group: row.group})
+		}
 	case keyEnter, "l", keyRight:
-		return m.switchTo(m.sessionCursor)
+		if row.i >= 0 {
+			return m.switchTo(row.i)
+		}
+
+		if row.group != "" {
+			m.openGroup(row.group, key != keyEnter || m.closed[row.group])
+		}
+	case "g":
+		return m.askGroup()
 	case ",":
 		return m.askRename()
 	case "e":
@@ -546,6 +565,29 @@ func rowAt(top, y, n int, box rect) (int, bool) {
 	return row, row >= 0 && row < n && y > box.y && y < box.y+box.h-1
 }
 
+// sessionsClick goes to the session clicked in the sessions panel, or opens
+// or closes the group clicked.
+func (m *Model) sessionsClick(y int, box rect) tea.Cmd {
+	rows := m.sessionRows()
+
+	n, ok := rowAt(m.sessionTop, y, len(rows), box)
+	if !ok {
+		return nil
+	}
+
+	if rows[n].i < 0 {
+		m.openGroup(rows[n].group, m.closed[rows[n].group])
+		m.focus, m.sessionCursor = focusSessions, n
+
+		return nil
+	}
+
+	cmd := m.switchTo(rows[n].i)
+	m.focus = focusSessions
+
+	return cmd
+}
+
 // panelMouse passes the mouse to the pane or the panel it is over.
 func (m *Model) panelMouse(msg tea.MouseMsg, l layout) tea.Cmd {
 	_, isWheel := msg.(tea.MouseWheelMsg)
@@ -572,11 +614,8 @@ func (m *Model) panelMouse(msg tea.MouseMsg, l layout) tea.Cmd {
 		}
 
 	case l.sessions.contains(x, y):
-		if row, ok := rowAt(m.sessionTop, y, len(m.sessions), l.sessions); isClick && ok {
-			cmd := m.switchTo(row)
-			m.focus = focusSessions
-
-			return cmd
+		if isClick {
+			return m.sessionsClick(y, l.sessions)
 		}
 
 	case l.meter.contains(x, y):
