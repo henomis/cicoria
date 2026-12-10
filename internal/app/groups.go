@@ -218,6 +218,39 @@ func (m *Model) setGroup(id, name string) {
 	m.save()
 }
 
+// moveGroup swaps group name with the next group, down, or the one before
+// it; the sessions in no group stay first.
+func (m *Model) moveGroup(name string, down bool) {
+	var groups []string
+
+	for _, row := range m.sessionRows() {
+		if row.i < 0 {
+			groups = append(groups, row.group)
+		}
+	}
+
+	at := slices.Index(groups, name)
+
+	to := at - 1
+	if down {
+		to = at + 1
+	}
+
+	if at < 0 || to < 0 || to >= len(groups) {
+		return
+	}
+
+	groups[at], groups[to] = groups[to], groups[at]
+	shown := m.current()
+	slices.SortStableFunc(m.sessions, func(a, b *session.Session) int {
+		return slices.Index(groups, a.Group) - slices.Index(groups, b.Group)
+	})
+
+	_, m.active = m.byID(shown.ID)
+	m.sessionCursor = slices.Index(m.sessionRows(), sessionRow{i: -1, group: name})
+	m.save()
+}
+
 // groupRow draws the header of a group, w wide, in the columns of a session
 // row: its fold arrow, the mark of a session in it that needs the user while
 // it is closed, its name, a rule and how many sessions it holds.

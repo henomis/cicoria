@@ -322,3 +322,38 @@ func TestSetGroupMovesSetup(t *testing.T) {
 		t.Errorf("setup group %q", setup.Group)
 	}
 }
+
+// J and K on a group move it past the next or the previous group.
+func TestMoveGroup(t *testing.T) {
+	m, a, b, c := groupModel(t)
+	d := session.New("s4", "docs", m.dir, agent.NewClaude(nil))
+	d.Group = "y"
+	m.sessions = append(m.sessions, d)
+	m.active = 2
+
+	// K at the first group, J at the last do nothing.
+	m.sessionCursor = 1
+	m.sessionsKey("K")
+	m.sessionCursor = 4
+	m.sessionsKey("J")
+	order(t, m, a, b, c, d)
+
+	m.sessionCursor = 1
+	m.sessionsKey("J")
+	order(t, m, a, d, b, c)
+
+	if m.sessionCursor != 3 || m.sessions[m.active] != c {
+		t.Errorf("cursor %d, active %s", m.sessionCursor, m.sessions[m.active].Name)
+	}
+
+	if st, err := session.LoadState(session.StatePath(m.dir)); err != nil || st.Sessions[1].Name != "docs" {
+		t.Errorf("saved %+v, %v", st, err)
+	}
+
+	m.sessionsKey("K")
+	order(t, m, a, b, c, d)
+
+	if m.sessionCursor != 1 || m.sessions[m.active] != c {
+		t.Errorf("cursor %d, active %s", m.sessionCursor, m.sessions[m.active].Name)
+	}
+}
