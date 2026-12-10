@@ -15,6 +15,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -303,5 +304,21 @@ func TestCloseRevealsGroup(t *testing.T) {
 
 	if m.sessions[m.active] != b || m.closed["x"] {
 		t.Errorf("active %s, closed %v", m.sessions[m.active].Name, m.closed["x"])
+	}
+}
+
+func TestSetGroupMovesSetup(t *testing.T) {
+	m, a, b, c := groupModel(t)
+	a.Worktree = m.dir
+	setup := session.New("s4", "api-setup", m.dir, agent.NewClaude(nil))
+	setup.Setup = true
+	m.sessions = slices.Insert(m.sessions, 1, setup)
+
+	m.setGroup(a.ID, "x")
+
+	order(t, m, b, c, a, setup)
+
+	if setup.Group != "x" {
+		t.Errorf("setup group %q", setup.Group)
 	}
 }

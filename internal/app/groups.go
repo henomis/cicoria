@@ -199,15 +199,20 @@ func (m *Model) askGroupName(id string) tea.Cmd {
 // setGroup puts session id in the group name, or in none when it is empty,
 // after the last session of that group.
 func (m *Model) setGroup(id, name string) {
-	cur, i := m.byID(id)
+	cur, _ := m.byID(id)
 	if cur == nil || name == cur.Group {
 		return
 	}
 
 	shown := m.current()
-	m.sessions = slices.Delete(m.sessions, i, i+1)
-	cur.Group = name
-	m.place(cur)
+	// The setup of its worktree goes with it, to stay next to it.
+	for _, s := range append([]*session.Session{cur}, m.setupsOf(cur)...) {
+		_, i := m.byID(s.ID)
+		m.sessions = slices.Delete(m.sessions, i, i+1)
+		s.Group = name
+		m.place(s)
+	}
+
 	_, m.active = m.byID(shown.ID)
 	m.sessionCursor = m.rowOf(slices.Index(m.sessions, cur))
 	m.save()
