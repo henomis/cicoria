@@ -72,10 +72,18 @@ func TestRenderUsage(t *testing.T) {
 	if got := ansi.Strip(rows[4]); got != "│spend ███████········· 42% · 3d0h     │" {
 		t.Errorf("spend row = %q", got)
 	}
+
+	// A limit that has reset has no countdown, and no dot before it.
+	u.Limits = []agent.Limit{{Label: "5h"}}
+
+	rows = renderUsage(u, rect{0, 0, 40, usageH(u)}, now)
+	if got := ansi.Strip(rows[2]); !strings.HasSuffix(strings.TrimRight(got, " │"), "0%") {
+		t.Errorf("reset row = %q", got)
+	}
 }
 
 // TestUsageLimits shows the account's limits with any session's context,
-// leaving out the ones that reset since, and drops nothing for the height.
+// those that reset since at 0%, and drops nothing for the height.
 func TestUsageLimits(t *testing.T) {
 	s := session.New("1", "s", "/p", agent.NewClaude(nil))
 
@@ -94,7 +102,9 @@ func TestUsageLimits(t *testing.T) {
 		{Label: "5h", Percent: 40, Resets: time.Now().Add(-time.Minute)},
 		{Label: "week", Percent: 20, Resets: time.Now().Add(time.Hour)},
 	}
-	if u := m.usage(); u == nil || len(u.Limits) != 1 || u.Limits[0].Label != "week" || u.Context != 5 || usageH(u) != 5 {
+	// The 5h limit has reset: it shows 0% and no countdown.
+	if u := m.usage(); u == nil || len(u.Limits) != 2 || u.Limits[0] != (agent.Limit{Label: "5h"}) ||
+		u.Limits[1].Percent != 20 || u.Context != 5 || usageH(u) != 5 {
 		t.Errorf("with limits: %+v", u)
 	}
 

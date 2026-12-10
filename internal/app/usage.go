@@ -33,8 +33,8 @@ const (
 )
 
 // usage is what the usage box shows for the session on screen, or nil when
-// it has nothing to show: its context, and the account's limits that have
-// not reset since an agent reported them.
+// it has nothing to show: its context, and the account's limits. A limit
+// whose time to reset has come shows 0% until an agent reports it again.
 func (m *Model) usage() *agent.Usage {
 	s := m.current()
 	if s == nil || s.Usage == nil || !m.cfg.Usage {
@@ -46,9 +46,11 @@ func (m *Model) usage() *agent.Usage {
 
 	now := time.Now()
 	for _, l := range m.limits {
-		if l.Resets.IsZero() || l.Resets.After(now) {
-			u.Limits = append(u.Limits, l)
+		if !l.Resets.IsZero() && !l.Resets.After(now) {
+			l = agent.Limit{Label: l.Label}
 		}
+
+		u.Limits = append(u.Limits, l)
 	}
 
 	return &u
@@ -86,7 +88,12 @@ func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	for _, l := range u.Limits {
 		labels = append(labels, l.Label)
 		percents = append(percents, l.Percent)
-		texts = append(texts, fmt.Sprintf("%2.0f%% · %s", l.Percent, resets(l.Resets, now)))
+		text := fmt.Sprintf("%2.0f%%", l.Percent)
+		if !l.Resets.IsZero() {
+			text += " · " + resets(l.Resets, now)
+		}
+
+		texts = append(texts, text)
 	}
 
 	textW := 0
