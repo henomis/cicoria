@@ -116,8 +116,18 @@ func (m *Model) place(s *session.Session) int {
 	return at
 }
 
-// askGroup asks for the group of the session under the cursor: a new name
-// makes a new group, an empty one takes it out of its group.
+// groupPrompt asks for the name of a new group.
+const groupPrompt = "group: "
+
+// groupPick is a choice of the group palette: the group to put a session
+// in, none when name is empty, or ask to type a new name.
+type groupPick struct {
+	id, name string
+	ask      bool
+}
+
+// askGroup asks for the group of the session under the cursor: one of the
+// others, a new one, or none. With no group yet, it asks for a name.
 func (m *Model) askGroup() tea.Cmd {
 	s := m.target()
 	if s == nil {
@@ -125,28 +135,82 @@ func (m *Model) askGroup() tea.Cmd {
 		return nil
 	}
 
-	id := s.ID
-	p := &prompt{input: ui.Input{Prompt: "group: "}}
-	p.input.Set(s.Group)
-	p.done = func(name string) tea.Cmd {
-		cur, i := m.byID(id)
-		if cur == nil || name == cur.Group {
-			return nil
+	var others []string
+
+	for _, o := range m.sessions {
+		if o.Group != "" && o.Group != s.Group && !slices.Contains(others, o.Group) {
+			others = append(others, o.Group)
+		}
+	}
+
+	if len(others) == 0 && s.Group == "" {
+		return m.askGroupName(s.ID)
+	}
+
+	var items []ui.Item
+
+	for _, g := range others {
+		n := 0
+
+		for _, o := range m.sessions {
+			if o.Group == g {
+				n++
+			}
 		}
 
-		shown := m.current()
-		m.sessions = slices.Delete(m.sessions, i, i+1)
-		cur.Group = name
-		m.place(cur)
-		_, m.active = m.byID(shown.ID)
-		m.sessionCursor = m.rowOf(slices.Index(m.sessions, cur))
-		m.save()
+		hint := fmt.Sprint(n, " sessions")
+		if n == 1 {
+			hint = "1 session"
+		}
+
+		items = append(items, ui.Item{Label: g, Hint: hint, Value: groupPick{id: s.ID, name: g}})
+	}
+
+	if s.Group != "" {
+		items = append(items, ui.Item{Label: s.Group, Hint: "◂ now in", Value: groupPick{id: s.ID, name: s.Group}})
+	}
+
+	items = append(items, ui.Item{Label: "New group…", Value: groupPick{id: s.ID, ask: true}})
+	if s.Group != "" {
+		items = append(items, ui.Item{Label: "No group", Value: groupPick{id: s.ID}})
+	}
+
+	m.openPalette("group › ", items)
+
+	return nil
+}
+
+// askGroupName asks for the name of a new group for session id; empty
+// changes nothing.
+func (m *Model) askGroupName(id string) tea.Cmd {
+	p := &prompt{input: ui.Input{Prompt: groupPrompt}}
+	p.done = func(name string) tea.Cmd {
+		if name != "" {
+			m.setGroup(id, name)
+		}
 
 		return nil
 	}
 	m.prompt = p
 
 	return nil
+}
+
+// setGroup puts session id in the group name, or in none when it is empty,
+// after the last session of that group.
+func (m *Model) setGroup(id, name string) {
+	cur, i := m.byID(id)
+	if cur == nil || name == cur.Group {
+		return
+	}
+
+	shown := m.current()
+	m.sessions = slices.Delete(m.sessions, i, i+1)
+	cur.Group = name
+	m.place(cur)
+	_, m.active = m.byID(shown.ID)
+	m.sessionCursor = m.rowOf(slices.Index(m.sessions, cur))
+	m.save()
 }
 
 // groupRow draws the header of a group, w wide, in the columns of a session

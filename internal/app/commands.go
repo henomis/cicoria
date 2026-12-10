@@ -446,8 +446,8 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 	// The agent does not wait for the setup: both are in sight.
 	if setup != nil {
 		// The setup has the agent's ports, to write the port where the
-		// project reads it.
-		setup.Port = s.Port
+		// project reads it, and its group, to stay next to it.
+		setup.Port, setup.Group = s.Port, s.Group
 		m.place(setup)
 		cmds = append(cmds, m.start(setup))
 	}
@@ -1051,6 +1051,12 @@ func (m *Model) choose(it ui.Item) tea.Cmd {
 		return v.run(m)
 	case sessionIn:
 		return m.askWorktree(v.a, v.dir, nil)
+	case groupPick:
+		if v.ask {
+			return m.askGroupName(v.id)
+		}
+
+		m.setGroup(v.id, v.name)
 	case string:
 		m.tree().Reveal(v)
 		m.showFile(v)
@@ -1158,6 +1164,11 @@ func (m *Model) closeSession(i int) tea.Cmd {
 		if m.active > j || m.active >= len(m.sessions) {
 			m.active = max(m.active-1, 0)
 		}
+	}
+
+	// The session left on screen is not hidden in a closed group.
+	if s := m.current(); s != nil {
+		delete(m.closed, s.Group)
 	}
 
 	m.sessionCursor = max(min(m.sessionCursor, len(m.sessionRows())-1), 0)

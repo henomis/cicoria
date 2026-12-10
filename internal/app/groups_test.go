@@ -134,40 +134,82 @@ func TestGroupKeys(t *testing.T) {
 	order(t, m, a, c, b)
 }
 
+// pick types text into the open palette and takes the first match.
+func pick(t *testing.T, m *Model, text string) {
+	t.Helper()
+
+	if m.mode != modePalette {
+		t.Fatalf("no palette, prompt %v", m.prompt != nil)
+	}
+
+	for _, r := range text {
+		m.handleKey(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+}
+
 func TestSetGroup(t *testing.T) {
 	m, a, b, c := groupModel(t)
 
 	m.sessionCursor = 0
-	if m.sessionsKey("f"); m.prompt != nil {
+	if m.sessionsKey("f"); m.prompt != nil || m.mode == modePalette {
 		t.Fatal("f asked for a group")
 	}
-
+	// The other groups come first, with how many sessions they hold.
 	m.sessionsKey("g")
 
-	if m.prompt.input.Value() != "" {
-		t.Errorf("prefilled %q", m.prompt.input.Value())
+	if m.palette.Input.Prompt != "group › " || m.palette.Cursor != 0 {
+		t.Fatalf("palette %q at %d", m.palette.Input.Prompt, m.palette.Cursor)
 	}
 
-	m.prompt.done("x")
+	if got := ansi.Strip(strings.Join(m.palette.View("", 60, 10), "\n")); !strings.Contains(got, "2 sessions") || strings.Contains(got, "No group") {
+		t.Errorf("palette:\n%s", got)
+	}
+
+	pick(t, m, "x")
 	order(t, m, b, c, a)
 
-	if a.Group != "x" || m.sessionCursor != 3 || m.sessions[m.active] != a {
+	if a.Group != "x" || m.sessionCursor != 3 || m.sessions[m.active] != a || m.focus != focusSessions {
 		t.Errorf("group %q, cursor %d, active %s", a.Group, m.sessionCursor, m.sessions[m.active].Name)
 	}
-	// Out of its group, it goes after the last session in none.
-	m.askGroup()
-	m.prompt.done("")
-	order(t, m, a, b, c)
-	// A new group goes at the end; an emptied one is gone.
-	m.sessionCursor = 2
-	m.askGroup()
-	m.prompt.done("y")
-	order(t, m, a, c, b)
+	// Its own group does nothing; esc changes nothing.
+	m.sessionsKey("g")
+	pick(t, m, "x")
+	m.sessionsKey("g")
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	order(t, m, b, c, a)
 
+	if m.mode == modePalette || m.prompt != nil {
+		t.Fatal("still asking")
+	}
+	// No group takes it out: it goes after the last session in none. "no"
+	// puts No group first.
+	m.sessionsKey("g")
+	pick(t, m, "no")
+	order(t, m, a, b, c)
+	// New group… asks for a name; empty changes nothing. A new group goes at
+	// the end.
+	m.sessionCursor = 2
+	m.sessionsKey("g")
+	pick(t, m, "new")
+
+	if m.prompt == nil || m.prompt.input.Prompt != groupPrompt || m.prompt.input.Value() != "" {
+		t.Fatal("no name asked")
+	}
+
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	order(t, m, a, b, c)
+	m.sessionsKey("g")
+	pick(t, m, "new")
+	m.prompt.done("y")
+	m.prompt = nil
+	order(t, m, a, c, b)
+	// An emptied group is gone.
 	m.closed["y"] = true
 	m.sessionCursor = 2 // db, the last in x
-	m.askGroup()
-	m.prompt.done("")
+	m.sessionsKey("g")
+	pick(t, m, "no group")
 	order(t, m, a, c, b)
 
 	if rows := m.sessionRows(); len(rows) != 3 || rows[2].group != "y" {
@@ -178,6 +220,26 @@ func TestSetGroup(t *testing.T) {
 
 	if st, err := session.LoadState(session.StatePath(m.dir)); err != nil || st.Sessions[2].Group != "y" || len(st.Closed) != 1 {
 		t.Errorf("saved %+v, %v", st, err)
+	}
+}
+
+// With no group yet, g asks for a name.
+func TestFirstGroup(t *testing.T) {
+	m, a, b, c := groupModel(t)
+	b.Group, c.Group = "", ""
+
+	m.sessionCursor = 1
+	m.sessionsKey("g")
+
+	if m.mode == modePalette || m.prompt == nil || m.prompt.input.Prompt != groupPrompt {
+		t.Fatal("no name asked")
+	}
+
+	m.prompt.done("z")
+	order(t, m, a, c, b)
+
+	if b.Group != "z" {
+		t.Errorf("group %q", b.Group)
 	}
 }
 
@@ -230,5 +292,16 @@ func TestGroupClickAndReveal(t *testing.T) {
 	// The group opened is saved open.
 	if st, err := session.LoadState(session.StatePath(m.dir)); err != nil || len(st.Closed) > 0 {
 		t.Errorf("saved closed %v, %v", st.Closed, err)
+	}
+}
+
+func TestCloseRevealsGroup(t *testing.T) {
+	m, _, b, _ := groupModel(t)
+	m.active, m.closed["x"] = 0, true
+
+	m.closeSession(0)
+
+	if m.sessions[m.active] != b || m.closed["x"] {
+		t.Errorf("active %s, closed %v", m.sessions[m.active].Name, m.closed["x"])
 	}
 }
