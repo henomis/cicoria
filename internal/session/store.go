@@ -34,6 +34,8 @@ type Saved struct {
 	Agent string `json:"agent"`
 	// Description is what the session is about, in the user's words.
 	Description string `json:"description,omitempty"`
+	// Group is the group of the Sessions panel the session is in, if any.
+	Group string `json:"group,omitempty"`
 	// Dir is the session's working directory. Sessions saved before it was
 	// recorded have none, and work in the directory cicoria was opened on.
 	Dir string `json:"dir,omitempty"`
@@ -72,6 +74,8 @@ type State struct {
 	Cards []Card `json:"cards,omitempty"`
 	// Runs are the command lines of the run box, the last first.
 	Runs []string `json:"runs,omitempty"`
+	// Closed are the groups of the Sessions panel that are closed.
+	Closed []string `json:"closed,omitempty"`
 }
 
 // StatePath returns where the workspace opened on dir is saved.

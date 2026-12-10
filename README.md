@@ -102,7 +102,7 @@ These work in a full-screen file or diff too. `t`, `/`, `space` and `?` open ove
 
 The first time a Codex CLI session starts, Codex asks you to trust the hooks cicoria gives it: pick "Trust all and continue". Until then it works, but reports nothing.
 
-In a side panel, `j`/`k` move, `enter` opens, `tab` goes to the next panel and `esc` gives the keys back to the agent; the status bar shows the other keys of the panel. The mouse works too. In the sessions panel, `,` renames, `e` [describes](#descriptions), `r` restarts, `x` closes the session under the cursor, and `c` creates one. `J`/`K` move the session down and up; the digit keys follow the new order.
+In a side panel, `j`/`k` move, `enter` opens, `tab` goes to the next panel and `esc` gives the keys back to the agent; the status bar shows the other keys of the panel. The mouse works too. In the sessions panel, `,` renames, `e` [describes](#descriptions), `r` restarts, `x` closes the session under the cursor, and `c` creates one. `J`/`K` move the session down and up; the digit keys follow the new order. `g` puts it in a [group](#groups).
 
 The title of the agent pane names the session, its agent, its status, its directory and the git branch that directory is on, or the commit when it is on no branch. It follows a branch the agent switches to.
 
@@ -123,6 +123,12 @@ A session is one agent working in one directory, so one cicoria can hold session
 A name such as `PROJ-1234` does not say what a session is about; its description does, and can be as long as you like. While the sessions panel has the keys (`ctrl+a s`, or a click on a session), the description of the session under the cursor is shown in place of the files panel, and follows the cursor. It stays until you leave the panel, with `enter`, `esc` or `tab`, and then the files come back. No agent is covered or changes size. With no session described, the files stay.
 
 A description too long for the panel ends in `…`; the editor has all of it. To write one in `$VISUAL` or `$EDITOR`, press `e` in the sessions panel, `E` on the board, where `e` is the timeline, or pick "Describe session" in the palette (`ctrl+a space`). Left empty, the session has none. A session started from a card of the [backlog](#backlog) has the card's title and text. The agent does not get the description.
+
+### Groups
+
+Sessions can be kept in groups, one level deep. Press `g` in the sessions panel, or pick "Put session in a group" in the palette, and type a group name: a new name makes a new group, and an empty one takes the session out of its group. A group with no sessions left is gone. Sessions in no group stay at the top.
+
+A group is a header row such as `▾ ─ api ──── 3`, and its sessions follow it. On a group, `enter` opens or closes it, and `l` opens and `h` closes it, as in the files panel; a click opens or closes it too. On a session in a group, `h` goes to its group. A closed group shows `▲` when a session in it needs you. Going to a session in a closed group, with a digit or `ctrl+a n`, opens it. `J`/`K` move a session only among the others of its group. A fork goes in the group of its session. Groups, and which ones are closed, are remembered.
 
 ### A worktree of its own
 
@@ -424,7 +430,7 @@ With `animations` on, a second of ASCII art plays in the agent pane when cicoria
 
 ## What is remembered
 
-Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their descriptions, directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes: each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI and Codex CLI sessions continue their conversation when reopened.
+Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their descriptions, groups, directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes: each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI and Codex CLI sessions continue their conversation when reopened.
 
 A session belongs to the workspace it was created in, wherever it works: one created from `~/src/app` to work in `~/src/lib` comes back when cicoria is opened on `~/src/app`, not on `~/src/lib`. `ctrl+a w` lists the other saved workspaces, with the sessions of theirs that work in this directory and whether another cicoria has them open, and opens the one you pick in place of this one. A workspace that another cicoria has open is asked about before it is opened a second time, from there or with `cicoria` itself: its agents would run twice, on the same conversations. When cicoria is opened on a directory with nothing saved, the status bar says where the other sessions are.
 

@@ -61,6 +61,7 @@ func init() {
 		{"a", "Go to the next session that needs input", (*Model).nextAttention, true},
 		{",", "Rename session", (*Model).askRename, true},
 		{"", "Describe session: write what it is about", (*Model).askDescribe, true},
+		{"", "Put session in a group", (*Model).askGroup, true},
 		{"r", "Restart an exited session", (*Model).restart, true},
 		{"x", "Close session", (*Model).askClose, true},
 		{"-", "Split: show another session below, or close the split", (*Model).askSplit, false},
@@ -153,7 +154,7 @@ func (m *Model) runCommand(keepsView bool, run func(m *Model) tea.Cmd) tea.Cmd {
 
 	if m.mode == modeView {
 		// The cursor of the sessions panel is not on screen.
-		m.sessionCursor = m.active
+		m.sessionCursor = m.rowOf(m.active)
 		if !keepsView {
 			m.closeView()
 		}
@@ -195,7 +196,12 @@ func (m *Model) switchTo(i int) tea.Cmd {
 
 // shownNow follows a change of the session that has the keys.
 func (m *Model) shownNow() tea.Cmd {
-	m.sessionCursor = m.active
+	// A session put on screen is not hidden in a closed group.
+	if s := m.current(); s != nil {
+		delete(m.closed, s.Group)
+	}
+
+	m.sessionCursor = m.rowOf(m.active)
 	m.focus = focusAgent
 	// The commits are those of the session on screen.
 	m.commit, m.log, m.logCursor, m.logTop = "", nil, 0, 0
@@ -345,7 +351,7 @@ func (m *Model) setFocus(f focus) tea.Cmd {
 
 	m.focus = f
 	if f == focusSessions {
-		m.sessionCursor = m.active
+		m.sessionCursor = m.rowOf(m.active)
 	}
 
 	return nil
@@ -415,6 +421,8 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 
 	s := session.New(session.NewID(), name, dir, a)
 	s.ForkFrom, m.forkFrom = m.forkFrom, ""
+	// A fork goes in the group of its session; any other new session in none.
+	s.Group, m.forkGroup = m.forkGroup, ""
 	s.Worktree = made
 	s.Port = m.freePorts()
 	s.Base, _ = git.Head(dir)
@@ -433,17 +441,18 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 		m.dropCard(card.ID)
 	}
 
-	m.sessions = append(m.sessions, s)
-	i := len(m.sessions) - 1
+	m.place(s)
 	cmds := []tea.Cmd{m.start(s)}
 	// The agent does not wait for the setup: both are in sight.
 	if setup != nil {
 		// The setup has the agent's ports, to write the port where the
 		// project reads it.
 		setup.Port = s.Port
-		m.sessions = append(m.sessions, setup)
+		m.place(setup)
 		cmds = append(cmds, m.start(setup))
 	}
+
+	i := slices.Index(m.sessions, s)
 	// The session list grew, which can change the size of the panes.
 	m.resize()
 	cmds = append(cmds, m.switchTo(i))
@@ -948,7 +957,7 @@ func (m *Model) askFork() tea.Cmd {
 		return nil
 	}
 
-	m.forkFrom = s.Conversation
+	m.forkFrom, m.forkGroup = s.Conversation, s.Group
 
 	return m.askWorktree(s.Adapter, s.Dir, nil)
 }
@@ -1151,7 +1160,7 @@ func (m *Model) closeSession(i int) tea.Cmd {
 		}
 	}
 
-	m.sessionCursor = max(min(m.sessionCursor, len(m.sessions)-1), 0)
+	m.sessionCursor = max(min(m.sessionCursor, len(m.sessionRows())-1), 0)
 	// The session left on screen may be the one the pane was shared with.
 	if m.splitWith() == nil {
 		m.split, m.below = "", false

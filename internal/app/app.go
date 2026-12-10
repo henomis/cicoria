@@ -128,8 +128,11 @@ type Model struct {
 
 	// Left and right panels. The files and changes are those of the project
 	// of the session on screen; shown is the directory they were read from.
+	// sessionCursor is a row of sessionRows; closed are the groups of the
+	// Sessions panel that are closed.
 	sessionCursor int
 	sessionTop    int
+	closed        map[string]bool
 	trees         map[string]*ui.Tree
 	shown         string
 	loading       bool
@@ -232,7 +235,9 @@ type Model struct {
 	confirm *confirm
 	// forkFrom is the conversation the session being asked for forks, while
 	// its questions are open.
-	forkFrom  string
+	forkFrom string
+	// forkGroup is the group of the session being forked.
+	forkGroup string
 	message   string
 	messageAt time.Time
 }
@@ -399,6 +404,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 		ipc:         srv,
 		dark:        dark,
 		trees:       map[string]*ui.Tree{},
+		closed:      map[string]bool{},
 		twice:       !agreed && !alone,
 		delivered:   map[string]time.Time{},
 		turnFrom:    map[string]time.Time{},
@@ -427,7 +433,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 
 			s := session.New(saved.ID, saved.Name, sdir, a)
 			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
-			s.Worktree, s.Description = saved.Worktree, saved.Description
+			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
 			// A session keeps its ports, unless the settings changed since.
 			if m.ownPorts(saved.Port) {
 				s.Port = saved.Port
@@ -468,7 +474,11 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	}
 
 	m.active = max(min(st.Active, len(m.sessions)-1), 0)
-	m.sessionCursor = m.active
+	for _, f := range st.Closed {
+		m.closed[f] = true
+	}
+
+	m.sessionCursor = m.rowOf(m.active)
 	m.cards = st.Cards
 	m.runHistory = st.Runs
 
@@ -514,7 +524,7 @@ func (m *Model) project() string {
 }
 
 // tree returns the file tree of the project on screen. Each project keeps
-// its own, so that open folders survive switching back and forth.
+// its own, so that open groups survive switching back and forth.
 func (m *Model) tree() *ui.Tree {
 	dir := m.project()
 	if m.trees[dir] == nil {
@@ -544,7 +554,7 @@ func (m *Model) target() *session.Session {
 
 	i := m.active
 	if m.focus == focusSessions {
-		i = m.sessionCursor
+		i = m.cursorRow().i
 	}
 
 	if i < 0 || i >= len(m.sessions) {
@@ -620,11 +630,23 @@ func (m *Model) save() {
 
 		st.Sessions = append(st.Sessions, session.Saved{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Dir: s.Dir, Conversation: s.Conversation, Base: s.Base,
-			ForkFrom: s.ForkFrom, Description: s.Description, Worktree: s.Worktree, Port: s.Port, Notes: s.Notes, Queue: s.Queue,
+			ForkFrom: s.ForkFrom, Description: s.Description, Group: s.Group, Worktree: s.Worktree, Port: s.Port,
+			Notes: s.Notes, Queue: s.Queue,
 			// A hold is not kept: killed during one, a queue comes back as it was.
 			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
 		})
 	}
+
+	// A group with no session left is gone.
+	for f := range m.closed {
+		if slices.ContainsFunc(m.sessions, func(s *session.Session) bool { return s.Group == f }) {
+			st.Closed = append(st.Closed, f)
+		} else {
+			delete(m.closed, f)
+		}
+	}
+
+	slices.Sort(st.Closed)
 
 	if err := session.SaveState(session.StatePath(m.dir), st); err != nil {
 		m.say("could not save sessions: " + err.Error())

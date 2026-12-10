@@ -118,7 +118,7 @@ func (m *Model) layout() layout {
 	l.left, l.right, l.panels = left > 0, right > 0, true
 
 	if l.left {
-		sessionsH := max(min(len(m.sessions)+2, l.body.h/2), 3)
+		sessionsH := max(min(len(m.sessionRows())+2, l.body.h/2), 3)
 		l.sessions = rect{0, 0, left, sessionsH}
 		l.files = rect{0, sessionsH, left, l.body.h - sessionsH}
 
@@ -493,16 +493,24 @@ func (m *Model) renderSessions(r rect) []string {
 	focused := m.focus == focusSessions
 	// The list scrolls to keep the cursor in sight, or the session on screen
 	// while the panel does not have the keys.
-	cursor := m.active
+	rows := m.sessionRows()
+
+	cursor := m.rowOf(m.active)
 	if focused {
 		cursor = m.sessionCursor
 	}
 
-	m.sessionTop = ui.Window(cursor, m.sessionTop, r.h-2, len(m.sessions))
+	m.sessionTop = ui.Window(cursor, m.sessionTop, r.h-2, len(rows))
 
 	var lines []string
 
-	for i := m.sessionTop; i < len(m.sessions); i++ {
+	for at := m.sessionTop; at < len(rows); at++ {
+		i := rows[at].i
+		if i < 0 {
+			lines = append(lines, ui.Selected(m.groupRow(rows[at].group, r.w-2), r.w-2, focused && at == m.sessionCursor, true))
+			continue
+		}
+
 		s := m.sessions[i]
 
 		num := " "
@@ -532,7 +540,7 @@ func (m *Model) renderSessions(r rect) []string {
 			}
 		}
 
-		lines = append(lines, ui.Selected(row, r.w-2, focused && i == m.sessionCursor, true))
+		lines = append(lines, ui.Selected(row, r.w-2, focused && at == m.sessionCursor, true))
 	}
 
 	return ui.Box("Sessions", lines, r.w, r.h, focused)
@@ -836,7 +844,7 @@ func (m *Model) renderHelp() []string {
 func (m *Model) panelHint() string {
 	switch m.focus {
 	case focusSessions:
-		return "enter go · , rename · e describe · r restart · x close · c new · J/K move · esc back"
+		return "enter go · , rename · e describe · g group · r restart · x close · c new · J/K move · esc back"
 	case focusFiles:
 		return "enter open · d diff · e edit · o open · @ mention · i ignored · esc back"
 	case focusChanges:
@@ -1134,6 +1142,10 @@ func helpPanels(p string) []string {
 		"    the status bar shows the other keys of the panel that has the focus",
 		"    sessions: enter go to it · , rename · e describe · r restart · x close",
 		"              c new · J/K move it down/up, and the digits follow",
+		"              g put it in a group, or empty for none",
+		"              on a group: enter open ⇄ close · h/l close/open",
+		"              h on a session goes to its group; a closed group shows ▲",
+		"              when a session in it needs you",
 		"    files: h/l close/open folder · d diff · e editor · @ mention to the agent",
 		"           o open with the system, as an image or a web page wants",
 		"           i show ⇄ hide what git ignores, which is grey",
