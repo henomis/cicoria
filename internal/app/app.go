@@ -185,8 +185,8 @@ type Model struct {
 	timeline timeline
 	// stats is what Stats shows.
 	stats stats
-	// limits are the usage limits an agent reported last: they are the
-	// account's, the same for every session.
+	// limits are the usage limits the agents reported last, each on its
+	// own: they are the account's, the same for every session.
 	limits []agent.Limit
 	// health is the health view, meter the level the load meter
 	// shows, and hold the hold, while it is on.
@@ -1178,8 +1178,8 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		return nil
 	}
 
-	if u.Usage != nil && len(u.Usage.Limits) > 0 {
-		m.limits = u.Usage.Limits
+	if u.Usage != nil {
+		m.limits = mergeLimits(m.limits, u.Usage.Limits)
 	}
 
 	before, conversation := s.Status, s.Conversation
