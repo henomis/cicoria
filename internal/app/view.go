@@ -507,7 +507,7 @@ func (m *Model) renderSessions(r rect) []string {
 	for at := m.sessionTop; at < len(rows); at++ {
 		i := rows[at].i
 		if i < 0 {
-			lines = append(lines, ui.Selected(m.groupRow(rows[at].group, r.w-2), r.w-2, focused && at == m.sessionCursor, true))
+			lines = append(lines, m.groupRow(rows[at].group, r.w-2, focused && at == m.sessionCursor))
 			continue
 		}
 
@@ -520,7 +520,7 @@ func (m *Model) renderSessions(r rect) []string {
 		// The sessions on screen are marked and coloured, to stand out.
 		lead, name := " ", s.Name
 		if i == m.active || s == m.other() {
-			lead, name = ui.Accent.Render("▸"), ui.Accent.Bold(true).Render(name)
+			lead, name = ui.Accent.Render("▌"), ui.Accent.Bold(true).Render(name)
 		}
 
 		row := fmt.Sprintf("%s%s %s %s", lead, ui.Dim.Render(num), badge(s), name)
@@ -1148,8 +1148,8 @@ func helpPanels(p string) []string {
 		"              g put it in a group: pick one, New group…, or No group",
 		"              on a group: enter open ⇄ close · h/l close/open",
 		"                          J/K move the whole group down/up",
-		"              h on a session goes to its group; a closed group shows ▲",
-		"              when a session in it needs you",
+		"              h on a session goes to its group; a closed group",
+		"              counts its sessions by state, such as ▲1 ●2",
 		"    files: h/l close/open folder · d diff · e editor · @ mention to the agent",
 		"           o open with the system, as an image or a web page wants",
 		"           i show ⇄ hide what git ignores, which is grey",
