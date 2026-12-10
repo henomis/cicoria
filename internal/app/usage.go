@@ -88,6 +88,7 @@ func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	for _, l := range u.Limits {
 		labels = append(labels, l.Label)
 		percents = append(percents, l.Percent)
+
 		text := fmt.Sprintf("%2.0f%%", l.Percent)
 		if !l.Resets.IsZero() {
 			text += " · " + resets(l.Resets, now)
