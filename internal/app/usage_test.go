@@ -135,3 +135,17 @@ func TestResets(t *testing.T) {
 		t.Error("a zero time has a countdown")
 	}
 }
+
+// TestMergeLimits keeps a limit a report leaves out, and updates the others
+// in place.
+func TestMergeLimits(t *testing.T) {
+	five := agent.Limit{Label: "5h", Percent: 4}
+	week := agent.Limit{Label: "week", Percent: 20}
+
+	known := mergeLimits(nil, []agent.Limit{five, week})
+	known = mergeLimits(known, []agent.Limit{{Label: "week", Percent: 21}})
+
+	if len(known) != 2 || known[0] != five || known[1].Percent != 21 {
+		t.Errorf("limits %+v", known)
+	}
+}

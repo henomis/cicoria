@@ -16,6 +16,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +52,20 @@ func (m *Model) usage() *agent.Usage {
 	}
 
 	return &u
+}
+
+// mergeLimits updates the limits known with those reported: a report may
+// leave one out, and that does not mean it is gone.
+func mergeLimits(known, reported []agent.Limit) []agent.Limit {
+	for _, l := range reported {
+		if i := slices.IndexFunc(known, func(k agent.Limit) bool { return k.Label == l.Label }); i >= 0 {
+			known[i] = l
+		} else {
+			known = append(known, l)
+		}
+	}
+
+	return known
 }
 
 // usageH is the height of the usage box: the context, the limits, room for
