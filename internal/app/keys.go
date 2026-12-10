@@ -274,6 +274,10 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 	case "k", keyUp:
 		m.sessionCursor = max(m.sessionCursor-1, 0)
 	case "J", "K":
+		if row.i < 0 {
+			m.moveGroup(row.group, key == "J")
+			return nil
+		}
 		// A session moves only among the others of its group.
 		to := m.sessionCursor + 1
 		if key == "K" {

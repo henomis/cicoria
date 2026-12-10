@@ -1144,6 +1144,7 @@ func helpPanels(p string) []string {
 		"              c new · J/K move it down/up, and the digits follow",
 		"              g put it in a group: pick one, New group…, or No group",
 		"              on a group: enter open ⇄ close · h/l close/open",
+		"                          J/K move the whole group down/up",
 		"              h on a session goes to its group; a closed group shows ▲",
 		"              when a session in it needs you",
 		"    files: h/l close/open folder · d diff · e editor · @ mention to the agent",
