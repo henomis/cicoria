@@ -57,7 +57,7 @@ func TestGroupRows(t *testing.T) {
 	m, _, _, c := groupModel(t)
 
 	got := ansi.Strip(strings.Join(m.renderSessions(rect{w: 26, h: 10}), "\n"))
-	if !strings.Contains(got, "│ ▾ ─ x ─────────────── 2│") || !strings.Contains(got, "│ 2 ◌ web") {
+	if !strings.Contains(got, "│  ▾ x                 2 │") || !strings.Contains(got, "│ 2 ◌ web") {
 		t.Errorf("open group:\n%s", got)
 	}
 
@@ -65,37 +65,37 @@ func TestGroupRows(t *testing.T) {
 	c.Status = agent.NeedsInput
 
 	got = ansi.Strip(strings.Join(m.renderSessions(rect{w: 26, h: 10}), "\n"))
-	if !strings.Contains(got, "│ ▸ ▲ x ─────────────── 2│") || strings.Contains(got, "web") {
+	if !strings.Contains(got, "│  ▸ x             ▲1 ◌1 │") || strings.Contains(got, "web") {
 		t.Errorf("closed group:\n%s", got)
 	}
-	// Closed on the session on screen, the group takes its mark.
+	// Closed on the session on screen, the group takes its mark, left of the band.
 	m.active = 2
 	c.Status = agent.Idle
 
-	if row := m.groupRow("x", 24); ansi.Strip(row) != "▸▸ ─ x ─────────────── 2" || !strings.Contains(row, ui.Accent.Bold(true).Render("x")) {
+	if row := m.groupRow("x", 24, false); ansi.Strip(row) != "▌ ▸ x             ○1 ◌1 " || !strings.HasPrefix(row, ui.Accent.Render("▌")) {
 		t.Errorf("closed group of the session on screen %q", row)
 	}
-	// Open, the session shows its own mark: the group does not.
+	// Under the cursor, the band takes the accent.
+	if row := m.groupRow("x", 24, true); !strings.Contains(row, ui.BandSelected.Render(" ▸ x             ○1 ◌1 ")) {
+		t.Errorf("selected group %q", row)
+	}
+	// Open, the sessions show their own marks: the group counts them.
 	m.closed["x"] = false
 	c.Status = agent.NeedsInput
 
-	if row := ansi.Strip(m.groupRow("x", 24)); strings.Contains(row, "▲") {
+	if row := ansi.Strip(m.groupRow("x", 24, false)); strings.Contains(row, "▲") {
 		t.Errorf("open group row %q", row)
 	}
-	// Narrow, the name is cut so that a dash stays, and the count goes last.
+	// Narrow, the name is cut first, and the count goes when the name would get too short.
+	m.sessions[1].Group, m.sessions[2].Group = "backend", "backend"
 	for w, want := range map[int]string{
-		14: " ▾ ─ x ───── 2",
-		11: " ▾ ─ x ────",
-		7:  " ▾ ─  ─",
+		14: "  ▾ backend 2 ",
+		12: "  ▾ back… 2 ",
+		10: "  ▾ back… ",
 	} {
-		if row := ansi.Strip(m.groupRow("x", w)); row != want {
+		if row := ansi.Strip(m.groupRow("backend", w, false)); row != want {
 			t.Errorf("at %d %q, want %q", w, row, want)
 		}
-	}
-
-	m.sessions[1].Group, m.sessions[2].Group = "backend", "backend"
-	if row := ansi.Strip(m.groupRow("backend", 12)); row != " ▾ ─ ba… ─ 2" {
-		t.Errorf("cut name %q", row)
 	}
 }
 

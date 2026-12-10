@@ -22,7 +22,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -251,48 +250,62 @@ func (m *Model) moveGroup(name string, down bool) {
 	m.save()
 }
 
-// groupRow draws the header of a group, w wide, in the columns of a session
-// row: its fold arrow, the mark of a session in it that needs the user while
-// it is closed, its name, a rule and how many sessions it holds.
-func (m *Model) groupRow(name string, w int) string {
-	n, need := 0, ""
+// groupRow draws the header of a group, w wide: a band, from the second
+// column, with its fold arrow, its name and how many sessions it holds. Closed,
+// it counts them by state instead, most urgent first, and the first column
+// marks a session on screen hidden in it, as it would its own row.
+func (m *Model) groupRow(name string, w int, selected bool) string {
+	var in []*session.Session
 
 	for _, s := range m.sessions {
 		if s.Group == name {
-			n++
-
-			if need == "" && s.Status == agent.NeedsInput {
-				need = badge(s)
-			}
+			in = append(in, s)
 		}
 	}
 
-	arrow, lead, style := "▾", " ", ui.Info
+	arrow, lead, tail := "▾", " ", fmt.Sprint(len(in))
 	if m.closed[name] {
-		arrow = "▸"
-		// A session on screen hidden in it marks the group, as it would its own row.
+		arrow, tail = "▸", tally(in)
+
 		if on := m.current(); on != nil && on.Group == name || m.other() != nil && m.other().Group == name {
-			lead, style = ui.Accent.Render("▸"), ui.Accent.Bold(true)
+			lead = ui.Accent.Render("▌")
 		}
-	} else {
-		need = ""
 	}
 
-	if need == "" {
-		need = ui.Dim.Render("─")
+	bw := w - 1
+	head := " " + arrow + " "
+	// The count gives way when it would leave the name less than four cells.
+	room := bw - ansi.StringWidth(head) - ansi.StringWidth(tail) - 2
+	if room < 4 {
+		tail, room = "", bw-ansi.StringWidth(head)-1
 	}
 
-	tail := ""
-	if w >= 12 {
-		tail = " " + ui.Dim.Render(fmt.Sprint(n))
-	}
-	// The name gives way first, so that at least one dash of the rule stays.
-	if room := w - 7 - ansi.StringWidth(tail); ansi.StringWidth(name) > room {
+	if ansi.StringWidth(name) > room {
 		name = ansi.Truncate(name, max(room, 0), "…")
 	}
 
-	rule := max(w-6-ansi.StringWidth(name)-ansi.StringWidth(tail), 1)
+	style := ui.Band
+	if selected {
+		style = ui.BandSelected
+	}
 
-	return lead + ui.Info.Render(arrow) + " " + need + " " + style.Render(name) + " " +
-		ui.Dim.Render(strings.Repeat("─", rule)) + tail
+	return lead + style.Render(ui.Fit(head+name, bw-ansi.StringWidth(tail)-1)+tail+" ")
+}
+
+// tally counts sessions by the mark of their state, most urgent first: ▲1 ●2.
+func tally(ss []*session.Session) string {
+	n := map[string]int{}
+	for _, s := range ss {
+		n[ansi.Strip(badge(s))]++
+	}
+
+	var parts []string
+
+	for _, mark := range []string{"▲", "●", "✕", "✓", "○", "◌"} {
+		if n[mark] > 0 {
+			parts = append(parts, fmt.Sprint(mark, n[mark]))
+		}
+	}
+
+	return strings.Join(parts, " ")
 }

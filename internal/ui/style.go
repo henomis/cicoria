@@ -34,6 +34,10 @@ var (
 	Warn    = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 	Info    = lipgloss.NewStyle().Foreground(lipgloss.Color("12"))
 	Reverse = lipgloss.NewStyle().Reverse(true)
+
+	// Band is a header row drawn as a bar; BandSelected is one under the cursor.
+	Band         = lipgloss.NewStyle().Background(lipgloss.Color("8")).Foreground(lipgloss.Color("15")).Bold(true)
+	BandSelected = lipgloss.NewStyle().Background(lipgloss.Color("6")).Foreground(lipgloss.Color("0")).Bold(true)
 )
 
 // Fit makes a single line exactly width cells wide, cutting it with an
