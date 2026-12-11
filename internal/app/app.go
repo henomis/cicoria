@@ -92,6 +92,10 @@ type Model struct {
 	cfg config.Config
 	// notifyFailed is set once notify_command has failed and been reported.
 	notifyFailed bool
+	// unknown are the saved sessions of agents no longer configured. They
+	// are saved back as they were, so that setting the agent up again
+	// brings them back.
+	unknown []session.Saved
 	// dir is the directory cicoria was opened on: where new sessions start
 	// by default, and what the saved workspace is filed under.
 	dir      string
@@ -456,8 +460,12 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			// must not send messages by itself.
 			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
 			m.sessions = append(m.sessions, s)
+		} else {
+			m.unknown = append(m.unknown, saved)
 		}
 	}
+
+	m.sayUnknown()
 
 	if len(m.sessions) == 0 {
 		a := m.adapter(cfg.DefaultAgent)
@@ -627,6 +635,24 @@ func (m *Model) say(msg string) {
 	m.message, m.messageAt = msg, time.Now()
 }
 
+// sayUnknown tells which saved sessions were not opened, if any.
+func (m *Model) sayUnknown() {
+	if len(m.unknown) == 0 {
+		return
+	}
+
+	var names []string
+
+	for _, saved := range m.unknown {
+		if !slices.Contains(names, saved.Agent) {
+			names = append(names, saved.Agent)
+		}
+	}
+
+	m.say(fmt.Sprintf("%d saved session(s) not opened, and kept: no agent %s in the settings",
+		len(m.unknown), strings.Join(names, ", ")))
+}
+
 // save remembers the sessions for the next run.
 func (m *Model) save() {
 	st := session.State{Version: session.StateVersion, Dir: m.dir, Cards: m.cards, Runs: m.runHistory}
@@ -648,6 +674,8 @@ func (m *Model) save() {
 			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
 		})
 	}
+
+	st.Sessions = append(st.Sessions, m.unknown...)
 
 	// A group with no session left is gone.
 	for f := range m.closed {

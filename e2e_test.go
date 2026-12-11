@@ -3430,3 +3430,56 @@ func TestRunBox(t *testing.T) {
 	w.gone("run in claude-1:")
 	w.quit()
 }
+
+// A saved session of an agent taken out of the settings is not opened, but
+// kept: it comes back once the agent is set up again.
+func TestSessionOfMissingAgentKept(t *testing.T) {
+	w := newWorkspace(t)
+	path := filepath.Join(filepath.Dir(w.dir), "config.toml")
+
+	setAider := func(on bool) {
+		t.Helper()
+
+		config, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		const aider = "\n[agents.aider]\ncommand = [\"sh\"]\n"
+
+		text := strings.Replace(string(config), aider, "", 1)
+		if on {
+			text += aider
+		}
+
+		if err = os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText("aider")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("aider in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("give this session a worktree of its own?")
+	w.typeText("n")
+	w.see("session name: aider-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("aider-1 · aider")
+	w.quit()
+
+	setAider(false)
+	w.launch(140, 40)
+	w.see("1 saved session(s) not opened, and kept: no agent aider in the settings")
+	w.gone("aider-1")
+	w.quit()
+
+	setAider(true)
+	w.launch(140, 40)
+	w.see("claude-1", "aider-1")
+	w.quit()
+}
