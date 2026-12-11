@@ -49,6 +49,7 @@ func TestLoadAndAdapters(t *testing.T) {
 	cfg, err := Load(write(t, `
 prefix = "ctrl+b"
 notify = false
+notify_command = ["sh", "-c", "true"]
 right_panel = false
 ignored_files = false
 close_on_exit = false
@@ -61,6 +62,10 @@ command = ["aider"]
 `))
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if !slices.Equal(cfg.NotifyCommand, []string{"sh", "-c", "true"}) {
+		t.Errorf("notify_command = %q", cfg.NotifyCommand)
 	}
 
 	if cfg.Prefix != "ctrl+b" || cfg.Notify || !cfg.LeftPanel || cfg.RightPanel || cfg.IgnoredFiles || cfg.CloseOnExit || cfg.DefaultAgent != "claude" {

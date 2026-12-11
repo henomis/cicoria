@@ -52,6 +52,7 @@ while read -r cmd arg; do
           printf 'answer %s\n' "$ans" | cat -v
           hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
+    delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
     turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
     args) prev=; resume=none; how=resume
           for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; [ "$a" = --fork-session ] && how=fork; prev=$a; done
@@ -549,6 +550,73 @@ func (w *workspace) newShell() {
 }
 
 // A file is handed to the system's opener from the files panel.
+// TestNotifyCommand checks that a session not on screen that starts to need
+// input runs notify_command, told about it in its environment, and that a
+// hold stops it.
+func TestNotifyCommand(t *testing.T) {
+	w := newWorkspace(t)
+	out := filepath.Join(filepath.Dir(w.dir), "notified")
+	w.set(fmt.Sprintf(`notify_command = ["sh", "-c", "env >> \"$0\"", %q]`, out))
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+
+	runs := func() string {
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+
+	// claude-2 asks a second later, once claude-1 is on screen.
+	w.line("delay")
+	w.prefix('1')
+	w.see("▲ claude-2 needs input")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for strings.Count(runs(), "CICORIA_EVENT=") < 1 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	env := runs()
+	for _, want := range []string{"CICORIA_EVENT=needs-input", "CICORIA_NAME=claude-2", "CICORIA_AGENT=claude", "CICORIA_TEXT=claude-2 needs input", "CICORIA_QUESTION=May I push?"} {
+		if !strings.Contains(env, want+"\n") {
+			t.Errorf("notify_command was not given %q:\n%s", want, env)
+		}
+	}
+
+	if strings.Contains(env, "CICORIA_SESSION=") {
+		t.Errorf("notify_command was given CICORIA_SESSION:\n%s", env)
+	}
+
+	// Under a hold, a session that starts to need input runs nothing.
+	w.prefix('2')
+	w.see("claude-2 · claude · needs input")
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+	w.line("delay")
+	w.prefix('1')
+	w.prefix('z')
+	w.see("on hold since")
+	time.Sleep(2 * time.Second)
+	// The first enter leaves the note empty, the second ends the hold.
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.gone("what's in your head?")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("▲ claude-2 needs input")
+
+	if n := strings.Count(runs(), "CICORIA_EVENT="); n != 1 {
+		t.Errorf("notify_command ran %d times, want 1 (none under the hold)", n)
+	}
+}
+
 func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)

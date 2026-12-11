@@ -39,6 +39,9 @@ type Config struct {
 	DefaultAgent string `toml:"default_agent"`
 	// Notify enables desktop notifications when a session needs input.
 	Notify bool `toml:"notify"`
+	// NotifyCommand, when set, is run when a session not on screen starts
+	// to need input, with what happened in CICORIA_ environment variables.
+	NotifyCommand []string `toml:"notify_command"`
 	// LeftPanel and RightPanel say whether cicoria opens with the panels on
 	// that side shown: sessions and files on the left, changes and the queue
 	// on the right.
