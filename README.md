@@ -114,7 +114,7 @@ The files panel also lists what git ignores, in grey; an ignored folder is read 
 
 ## Sessions
 
-A session is one agent working in one directory, so one cicoria can hold sessions from several projects. `ctrl+a c` asks for the agent, then the directory (`tab` completes, `ctrl+w` deletes a path component, `ctrl+u` clears, and `~` and relative paths work), then a name, offering one that is free.
+A session is one agent working in one directory, so one cicoria can hold sessions from several projects. `ctrl+a c` asks for the agent, then the directory (`tab` completes, `ctrl+w` deletes a path component, `ctrl+u` clears, and `~` and relative paths work), then a name, offering one that is free. When several directories match, `tab` lists them above the prompt.
 
 `ctrl+a C` forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code and Codex CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.
 
@@ -190,7 +190,7 @@ A bar turns yellow at 70% and red at 90%. The limits show only with a Claude sub
 
 ### Run a command
 
-`ctrl+a !` runs a command such as `make build` or `go test ./...` without opening a shell for it. It asks `run in api: ` on the status line and runs what you type with your `$SHELL`, in the directory of the session on screen (its worktree, if it has one) and with its `CICORIA_PORT`. `tab` completes the path you are typing, and `up` and `down` go through the commands run before, the last first, so running one again is `ctrl+a !`, `up`, `enter`. The workspace remembers the last 50.
+`ctrl+a !` runs a command such as `make build` or `go test ./...` without opening a shell for it. It asks `run in api: ` on the status line and runs what you type with your `$SHELL`, in the directory of the session on screen (its worktree, if it has one) and with its `CICORIA_PORT`. `tab` completes the path you are typing and, when several match, lists them above the prompt. `up` and `down` go through the commands run before, the last first, so running one again is `ctrl+a !`, `up`, `enter`. The workspace remembers the last 50.
 
 The command runs in the background, and the status bar shows `▸ make build` while it does, then `✓ make build done (4s)` or `✕ make build: exit 2 (4s)`. `ctrl+a .` shows what it wrote, both streams, full screen, at its end, where a failure is told: `/` searches it and `q` goes back. While it runs, the view follows what it writes. Of a command that writes a lot, the last megabyte is kept.
 

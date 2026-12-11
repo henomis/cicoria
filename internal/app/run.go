@@ -149,7 +149,7 @@ func (m *Model) askRun() tea.Cmd {
 	id, dir := s.ID, s.Dir
 	p := &prompt{
 		input:    ui.Input{Prompt: "run in " + s.Name + ": "},
-		complete: func(text string) string { return completeLast(dir, text) },
+		complete: func(text string) (string, []string) { return completeLast(dir, text) },
 		history:  m.runHistory,
 		hist:     -1,
 	}
@@ -357,8 +357,10 @@ func (m *Model) runningStatus() string {
 }
 
 // completeLast completes the last word of a command line as a path from
-// dir.
-func completeLast(dir, line string) string {
+// dir, and returns the paths that match when there are several.
+func completeLast(dir, line string) (string, []string) {
 	cut := strings.LastIndex(line, " ") + 1
-	return line[:cut] + completePath(dir, line[cut:], true)
+	word, matches := completePath(dir, line[cut:], true)
+
+	return line[:cut] + word, matches
 }
