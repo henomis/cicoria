@@ -421,8 +421,7 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 
 	s := session.New(session.NewID(), name, dir, a)
 	s.ForkFrom, m.forkFrom = m.forkFrom, ""
-	// A fork goes in the group of its session; any other new session in none.
-	s.Group, m.forkGroup = m.forkGroup, ""
+	s.Group, m.newGroup = m.newGroup, ""
 	s.Worktree = made
 	s.Port = m.freePorts()
 	s.Base, _ = git.Head(dir)
@@ -924,11 +923,20 @@ func (m *Model) askName(a agent.Adapter, dir string, worktree bool, card *sessio
 		offer = m.cardName(a, card.Title, free)
 	}
 
-	p := &prompt{input: ui.Input{Prompt: "session name: "}}
+	label := "session name: "
+	if m.newGroup != "" {
+		label = "session name (in " + m.newGroup + "): "
+	}
+
+	p := &prompt{input: ui.Input{Prompt: label}}
 	p.input.Set(offer)
 	p.done = func(name string) tea.Cmd {
 		if name == "" {
 			name = offer
+		}
+		// A warning of newSession says more than this, so it goes first.
+		if m.newGroup != "" {
+			m.say("put in group " + m.newGroup + " · g in the sessions panel to change")
 		}
 
 		return m.newSession(a, name, dir, worktree, card)
@@ -957,12 +965,20 @@ func (m *Model) askFork() tea.Cmd {
 		return nil
 	}
 
-	m.forkFrom, m.forkGroup = s.Conversation, s.Group
+	m.forkFrom, m.newGroup = s.Conversation, s.Group
 
 	return m.askWorktree(s.Adapter, s.Dir, nil)
 }
 
 func (m *Model) askNewSession() tea.Cmd {
+	// It goes in the group that has the focus: the row under the cursor of
+	// the Sessions panel, a group header included, or the session on screen.
+	if m.focus == focusSessions {
+		m.newGroup = m.cursorRow().group
+	} else if s := m.current(); s != nil {
+		m.newGroup = s.Group
+	}
+
 	if len(m.adapters) == 1 {
 		return m.askDir(m.adapters[0], nil)
 	}

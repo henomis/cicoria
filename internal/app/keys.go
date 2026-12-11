@@ -48,10 +48,10 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		return then
 	}
 
-	// A fork is asked for only while its questions are open.
+	// A new session is asked for only while its questions are open.
 	defer func() {
-		if m.confirm == nil && m.prompt == nil {
-			m.forkFrom, m.forkGroup = "", ""
+		if m.confirm == nil && m.prompt == nil && m.mode != modePalette {
+			m.forkFrom, m.newGroup = "", ""
 		}
 	}()
 	// A pending question or text field takes every key.

@@ -1151,6 +1151,8 @@ func helpPanels(p string) []string {
 		"                          J/K move the whole group down/up",
 		"              h on a session goes to its group; a closed group",
 		"              counts its sessions by state, such as ▲1 ●2",
+		"              a new session goes in the group of the row under",
+		"              the cursor, or of the session on screen",
 		"    files: h/l close/open folder · d diff · e editor · @ mention to the agent",
 		"           o open with the system, as an image or a web page wants",
 		"           i show ⇄ hide what git ignores, which is grey",

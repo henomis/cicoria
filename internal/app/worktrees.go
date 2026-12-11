@@ -211,6 +211,10 @@ func (m *Model) askSessionIn(dir string, shell bool) tea.Cmd {
 		}
 	}
 
+	if s := m.current(); s != nil {
+		m.newGroup = s.Group
+	}
+
 	if len(agents) == 1 {
 		return m.askWorktree(agents[0], dir, nil)
 	}
