@@ -182,6 +182,7 @@ func (c *confirm) answer(key string) tea.Cmd {
 // promptKey types into the text field that is open.
 func (m *Model) promptKey(k tea.KeyPressMsg) tea.Cmd {
 	p := m.prompt
+	p.matches = nil
 
 	switch key := k.String(); key {
 	case keyEnter:
@@ -191,7 +192,9 @@ func (m *Model) promptKey(k tea.KeyPressMsg) tea.Cmd {
 		m.prompt = nil
 	case keyTab:
 		if p.complete != nil {
-			p.input.Set(p.complete(p.input.Value()))
+			text, matches := p.complete(p.input.Value())
+			p.input.Set(text)
+			p.matches = matches
 		}
 	case keyUp, keyDown:
 		p.step(key == keyUp)

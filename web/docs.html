@@ -193,7 +193,7 @@ cicoria -version                     <span class="c"># which version this is</sp
       <p><kbd>ctrl+a</kbd> <kbd>c</kbd> asks three things:</p>
       <ul>
         <li>The agent, when more than one is configured.</li>
-        <li>The directory, starting from the one of the session on screen. <kbd>tab</kbd> completes, <kbd>ctrl+w</kbd> deletes a path component, <kbd>ctrl+u</kbd> clears; <code>~</code> and relative paths work.</li>
+        <li>The directory, starting from the one of the session on screen. <kbd>tab</kbd> completes, <kbd>ctrl+w</kbd> deletes a path component, <kbd>ctrl+u</kbd> clears; <code>~</code> and relative paths work. When several directories match, <kbd>tab</kbd> lists them above the prompt.</li>
         <li>A name. A free one, such as <code>claude-2</code>, is offered and <kbd>enter</kbd> accepts it.</li>
       </ul>
       <p><kbd>ctrl+a</kbd> <kbd>C</kbd> forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code and Codex CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.</p>
@@ -283,7 +283,7 @@ week ██············· 12% · 4d7h</pre>
 
     <section id="run-box">
       <h2>Run a command</h2>
-      <p><kbd>ctrl+a</kbd> <kbd>!</kbd> runs a command such as <code>make build</code> without opening a shell for it: with your <code>$SHELL</code>, in the directory of the session on screen, its worktree if it has one, and with its <code>CICORIA_PORT</code>. <kbd>tab</kbd> completes a path, and <kbd>up</kbd> <kbd>down</kbd> go through the last 50 commands run, the last first.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>!</kbd> runs a command such as <code>make build</code> without opening a shell for it: with your <code>$SHELL</code>, in the directory of the session on screen, its worktree if it has one, and with its <code>CICORIA_PORT</code>. <kbd>tab</kbd> completes a path and, when several match, lists them above the prompt. <kbd>up</kbd> <kbd>down</kbd> go through the last 50 commands run, the last first.</p>
       <p>It runs in the background. The status bar shows <code>▸ make build</code>, then <code>✓ make build done (4s)</code> or <code>✕ make build: exit 2 (4s)</code>. <kbd>ctrl+a</kbd> <kbd>.</kbd> shows what it wrote full screen, at its end, and follows it while it runs; the last megabyte is kept.</p>
       <p>A command gets no input, so one that asks for some ends instead of waiting: anything that needs a terminal is for a <code>shell</code> session. Quitting cicoria stops the commands still running, and asks first.</p>
     </section>

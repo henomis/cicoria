@@ -513,7 +513,7 @@ func (m *Model) askDirNow(a agent.Adapter, card *session.Card) tea.Cmd {
 	base := m.project()
 	p := &prompt{
 		input:    ui.Input{Prompt: a.Name() + " in directory: "},
-		complete: func(text string) string { return completeDir(base, text) },
+		complete: func(text string) (string, []string) { return completeDir(base, text) },
 	}
 	p.input.Set(tilde(base))
 

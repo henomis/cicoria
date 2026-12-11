@@ -219,7 +219,7 @@ func TestRunBox(t *testing.T) {
 	}
 
 	for in, want := range map[string]string{"cat Make": "cat Makefile", "ls scr": "ls scripts/", "ls nope": "ls nope"} {
-		if got := m.prompt.complete(in); got != want {
+		if got, _ := m.prompt.complete(in); got != want {
 			t.Errorf("complete(%q) = %q, want %q", in, got, want)
 		}
 	}

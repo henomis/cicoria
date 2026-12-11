@@ -78,19 +78,20 @@ func resolveDir(base, text string) (string, error) {
 
 // completeDir extends a partly typed directory as far as the directories
 // that exist allow: to the only match, or to what all matches share. The
-// text keeps the form it was typed in.
-func completeDir(base, text string) string { return completePath(base, text, false) }
+// text keeps the form it was typed in. When more than one directory
+// matches, it also returns them all.
+func completeDir(base, text string) (string, []string) { return completePath(base, text, false) }
 
 // completePath extends a partly typed path as completeDir does, to files
 // too when files is set.
-func completePath(base, text string, files bool) string {
+func completePath(base, text string, files bool) (string, []string) {
 	// Split what was typed into the directory to look in and the start of
 	// the name looked for.
 	cut := strings.LastIndex(text, "/") + 1
 
 	typedDir, partial := text[:cut], text[cut:]
 	if text == "~" {
-		return "~/"
+		return "~/", nil
 	}
 
 	lookIn := base
@@ -100,7 +101,7 @@ func completePath(base, text string, files bool) string {
 
 	entries, err := os.ReadDir(lookIn)
 	if err != nil {
-		return text
+		return text, nil
 	}
 
 	var matches []string
@@ -120,9 +121,9 @@ func completePath(base, text string, files bool) string {
 
 	switch len(matches) {
 	case 0:
-		return text
+		return text, nil
 	case 1:
-		return typedDir + matches[0]
+		return typedDir + matches[0], nil
 	}
 
 	common := matches[0]
@@ -132,5 +133,5 @@ func completePath(base, text string, files bool) string {
 		}
 	}
 
-	return typedDir + common
+	return typedDir + common, matches
 }

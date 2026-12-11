@@ -246,8 +246,12 @@ type Model struct {
 // prompt is a line of text being asked for in the status bar.
 type prompt struct {
 	input ui.Input
-	// complete, when set, completes the text on tab.
-	complete func(string) string
+	// complete, when set, completes the text on tab, and returns the entries
+	// that match when there are several.
+	complete func(string) (string, []string)
+	// matches are the entries the last tab found, shown above the prompt
+	// until the next key.
+	matches []string
 	// done receives the text when the user confirms it.
 	done func(string) tea.Cmd
 	// history, when set, is what up and down go through, the last first;

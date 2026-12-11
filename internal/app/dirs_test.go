@@ -17,6 +17,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,14 +109,36 @@ func TestCompleteDir(t *testing.T) {
 		".h":          ".hidden/",      // hidden only when asked for
 		base + "/bet": base + "/beta/", // absolute
 	} {
-		if got := completeDir(base, text); got != want {
+		if got, _ := completeDir(base, text); got != want {
 			t.Errorf("completeDir(%q) = %q, want %q", text, got, want)
 		}
 	}
 
 	// With nothing typed, hidden directories are not among the candidates.
-	if got := completeDir(base, ""); got != "" {
-		t.Errorf("completeDir(\"\") = %q, want nothing in common", got)
+	if got, list := completeDir(base, ""); got != "" || len(list) != 3 {
+		t.Errorf("completeDir(\"\") = %q %q, want nothing in common and three matches", got, list)
+	}
+
+	// Several matches are listed; one is not.
+	if got, list := completeDir(base, "al"); got != "alp" || strings.Join(list, " ") != "alpha/ alpine/" {
+		t.Errorf("completeDir(\"al\") = %q %q", got, list)
+	}
+
+	if _, list := completeDir(base, "b"); list != nil {
+		t.Errorf("completeDir(\"b\") lists %q", list)
+	}
+}
+
+func TestMatchLine(t *testing.T) {
+	list := []string{"api/", "cmd/", "internal/", "web/"}
+	for width, want := range map[int]string{
+		40: " api/  cmd/  internal/  web/",
+		21: " api/  cmd/  … 2 more",
+		12: " … 4 more",
+	} {
+		if got := strings.TrimRight(matchLine(list, width), " "); got != want {
+			t.Errorf("matchLine(%d) = %q, want %q", width, got, want)
+		}
 	}
 }
 
