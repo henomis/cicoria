@@ -973,6 +973,7 @@ func (m *Model) askFork() tea.Cmd {
 func (m *Model) askNewSession() tea.Cmd {
 	// It goes in the group that has the focus: the row under the cursor of
 	// the Sessions panel, a group header included, or the session on screen.
+	m.newGroup = ""
 	if m.focus == focusSessions {
 		m.newGroup = m.cursorRow().group
 	} else if s := m.current(); s != nil {
