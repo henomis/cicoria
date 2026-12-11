@@ -162,6 +162,7 @@ cicoria -version                     <span class="c"># which version this is</sp
           <tr><td>y</td><td>Health: what is behind the load meter</td></tr>
           <tr><td>z</td><td>Hold: pause queues, notifications and the web cockpit for a break</td></tr>
           <tr><td>N</td><td>Turn notifications off or on</td></tr>
+          <tr><td>S</td><td>Settings: what is set, and what can be</td></tr>
           <tr><td>v</td><td>Web cockpit: share sessions with a phone or a browser</td></tr>
           <tr><td>s f g</td><td>Focus the sessions, files, changes panel</td></tr>
           <tr><td>l</td><td>Focus the commits panel</td></tr>
@@ -607,6 +608,7 @@ and add a test for it.</pre>
     <section id="configure">
       <h2>Configuration</h2>
       <p><code>~/.config/cicoria/config.toml</code>, or <code>$XDG_CONFIG_HOME/cicoria/config.toml</code>, or the file given with <code>-config</code>. Every key is optional; an unknown key or an invalid value is an error, not a silent default.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>S</kbd> shows every setting: its value in this run, whether the file sets it or it is the default, and what it means. The settings the file does not set are dimmed, and <kbd>a</kbd> hides them. The agents are listed too, with their command, whether it is found on PATH, and whether the agent reports its status or it is guessed from the screen. The box at the bottom gives the allowed values and the line to write for the row under the cursor. <kbd>e</kbd> opens the file in <code>$VISUAL</code> or <code>$EDITOR</code>. When the editor closes, the page reads the file again: a mistake is shown in red and changes nothing, and a change is used at the next start of cicoria, or when you open another workspace with <kbd>ctrl+a</kbd> <kbd>w</kbd>. cicoria never writes the file.</p>
       <div class="table"><table>
         <thead><tr><th>Key</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>

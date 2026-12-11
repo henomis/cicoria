@@ -3502,3 +3502,49 @@ func TestSessionOfMissingAgentKept(t *testing.T) {
 	w.see("claude-1", "aider-1")
 	w.quit()
 }
+
+// The settings page shows what the file sets, and reads the file again when
+// the editor is closed: a wrong file is said, a right one waits for the next
+// start.
+func TestSettingsPage(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+	path := filepath.Join(home, "config.toml")
+	next := filepath.Join(home, "next.toml")
+	editor := filepath.Join(home, "edit.sh")
+
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\ncp \""+next+"\" \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	config, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.env = append(w.env, "VISUAL=", "EDITOR="+editor)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.prefix('S')
+	w.see("settings  "+path, "animations", "aider", "yours", "e edit config.toml")
+
+	// A wrong value is shown as Load says it, and changes nothing.
+	if err = os.WriteFile(next, append(config, "\n[timeline]\ntext = \"all\"\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w.typeText("e")
+	w.see("· not read", `timeline text is "all"`, "The file was not read")
+
+	// A right one is used at the next start.
+	if err = os.WriteFile(next, []byte(strings.Replace(string(config), "animations = false", "animations = true", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w.typeText("e")
+	w.see("1 change(s) at the next start", "the file now says true: cicoria uses it at the next start")
+	w.gone("The file was not read")
+	w.typeText("q")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+}

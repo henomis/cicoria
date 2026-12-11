@@ -249,6 +249,8 @@ func (m *Model) renderScreen(mode mode) ([]string, bool) {
 		return m.renderStats(), true
 	case modeHealth:
 		return m.renderHealth(), true
+	case modeSettings:
+		return m.renderSettings(), true
 	default:
 		return nil, false
 	}
@@ -1016,6 +1018,8 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		right = m.statsHint()
 	case modeHealth:
 		right = m.healthHint()
+	case modeSettings:
+		right = m.settingsHint()
 	case modeBoard:
 		right = m.boardHint()
 		if m.board.peek {

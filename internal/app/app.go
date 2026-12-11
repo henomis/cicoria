@@ -85,6 +85,7 @@ const (
 	modeTimeline
 	modeStats
 	modeHealth
+	modeSettings
 )
 
 // Model is the root Bubble Tea model.
@@ -205,6 +206,8 @@ type Model struct {
 	health health
 	meter  level
 	hold   *hold
+	// settings is the state of the settings page.
+	settings settingsPage
 
 	// runs are the commands of the run box still running, lastRun the
 	// one whose output ctrl+a . shows, and runHistory the command lines
@@ -656,6 +659,16 @@ func (m *Model) sayUnknown() {
 		len(m.unknown), strings.Join(names, ", ")))
 }
 
+// Say shows msg in the status line, after what New has said there, if
+// anything.
+func (m *Model) Say(msg string) {
+	if m.message != "" {
+		msg = m.message + " · " + msg
+	}
+
+	m.say(msg)
+}
+
 // save remembers the sessions for the next run.
 func (m *Model) save() {
 	st := session.State{Version: session.StateVersion, Dir: m.dir, Cards: m.cards, Runs: m.runHistory}
@@ -1028,6 +1041,12 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 			m.history.Record(session.Event{K: session.KindWorktreeGone, V: msg.path, Src: session.FromTUI})
 			m.say("removed the worktree " + tilde(msg.path))
 		}
+
+	case settingsEditedMsg:
+		m.settingsEdited(msg)
+
+	case settingsFoundMsg:
+		m.settings.found = msg
 
 	case editorMsg:
 		if msg.err != nil {

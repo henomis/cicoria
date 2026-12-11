@@ -120,6 +120,7 @@ func TestLoadRejectsMistakes(t *testing.T) {
 		"low ports":     "port_base = 80",
 		"too many":      "port_base = 65530",
 		"warn below 0":  "[health]\nwarn_agents = -1",
+		"no such agent": `default_agent = "aidr"`,
 	} {
 		if _, err := Load(write(t, content)); err == nil {
 			t.Errorf("%s: Load accepted it", name)

@@ -90,6 +90,11 @@ type Config struct {
 	Timeline TimelineConfig `toml:"timeline"`
 	// Health is what the load meter looks at.
 	Health HealthConfig `toml:"health"`
+
+	// Path is the file the settings were read from, and Set the keys it
+	// sets, as "timeline.text" or "agents.aider".
+	Path string          `toml:"-"`
+	Set  map[string]bool `toml:"-"`
 }
 
 // HealthConfig is what the load meter and the health view look at.
@@ -199,6 +204,8 @@ func Path() string {
 // Load reads the config file at path. A missing file gives the defaults.
 func Load(path string) (Config, error) {
 	cfg := Default()
+	cfg.Path, cfg.Set = path, map[string]bool{}
+
 	if path == "" {
 		return cfg, nil
 	}
@@ -214,6 +221,15 @@ func Load(path string) (Config, error) {
 
 	if u := md.Undecoded(); len(u) > 0 {
 		return cfg, fmt.Errorf("%s: unknown setting %q", path, u[0].String())
+	}
+
+	for _, k := range md.Keys() {
+		cfg.Set[k.String()] = true
+	}
+
+	if !slices.ContainsFunc(cfg.Adapters(), func(a agent.Adapter) bool { return a.Name() == cfg.DefaultAgent }) {
+		return cfg, fmt.Errorf("%s: default_agent is %q: it is claude, copilot, codex, shell or an agent under [agents]",
+			path, cfg.DefaultAgent)
 	}
 
 	if cfg.Changes != ChangesUncommitted && cfg.Changes != ChangesSession {
