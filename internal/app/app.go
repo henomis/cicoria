@@ -236,8 +236,9 @@ type Model struct {
 	// forkFrom is the conversation the session being asked for forks, while
 	// its questions are open.
 	forkFrom string
-	// forkGroup is the group of the session being forked.
-	forkGroup string
+	// newGroup is the group that had the focus when the user asked for a
+	// new session, while its questions are open.
+	newGroup  string
 	message   string
 	messageAt time.Time
 }

@@ -368,3 +368,47 @@ func TestSelectedSessionKeepsItsMark(t *testing.T) {
 		t.Errorf("selected session on screen lost its mark:\n%q", got)
 	}
 }
+
+func TestNewSessionGoesInFocusedGroup(t *testing.T) {
+	// nameAsked answers the directory and returns the name prompt.
+	nameAsked := func(m *Model) string {
+		t.Helper()
+
+		if m.prompt == nil {
+			t.Fatal("no directory asked")
+		}
+
+		m.prompt.done(m.dir)
+
+		if m.prompt == nil {
+			t.Fatal("no name asked")
+		}
+
+		return m.prompt.input.Prompt
+	}
+
+	m, _, _, c := groupModel(t)
+	c.Group = "y"
+	m.adapters, m.cfg.Health.WarnAgents = []agent.Adapter{agent.NewClaude(nil)}, 0
+	// ctrl+a c from web, in x.
+	m.focus, m.active = focusAgent, 1
+	m.askNewSession()
+
+	if got := nameAsked(m); m.newGroup != "x" || got != "session name (in x): " {
+		t.Errorf("from a session in x: group %q, prompt %q", m.newGroup, got)
+	}
+	// c on the header of y: rows api, x, web, y, db.
+	m.prompt, m.focus, m.sessionCursor = nil, focusSessions, 3
+	m.askNewSession()
+
+	if got := nameAsked(m); m.newGroup != "y" {
+		t.Errorf("from the header of y: group %q, prompt %q", m.newGroup, got)
+	}
+	// A card of the board starts in no group.
+	m.prompt, m.newGroup, m.focus = nil, "", focusAgent
+	m.startCard(session.Card{Title: "card"})
+
+	if got := nameAsked(m); m.newGroup != "" || got != "session name: " {
+		t.Errorf("from a card: group %q, prompt %q", m.newGroup, got)
+	}
+}

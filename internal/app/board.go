@@ -530,6 +530,9 @@ func (m *Model) dropCard(id string) {
 // session is started, asking for its agent: its agent gets the card's
 // prompt as the first message.
 func (m *Model) startCard(c session.Card) tea.Cmd {
+	// A card is no fork and goes in no group, whatever an earlier flow left.
+	m.forkFrom, m.newGroup = "", ""
+
 	var agents []agent.Adapter
 
 	for _, a := range m.adapters {
