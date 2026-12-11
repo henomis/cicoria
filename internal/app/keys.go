@@ -134,6 +134,8 @@ func (m *Model) modeKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.statsKey(k), true
 	case modeHealth:
 		return m.healthKey(k), true
+	case modeSettings:
+		return m.settingsKey(k), true
 	case modePalette:
 		if key == keyEsc {
 			m.mode, m.palette = m.paletteFrom, nil
@@ -513,7 +515,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	case modeBoard:
 		return m.boardMouse(msg)
-	case modePalette, modeWeb, modeTimeline, modeStats, modeHealth:
+	case modePalette, modeWeb, modeTimeline, modeStats, modeHealth, modeSettings:
 		return nil
 	default:
 	}

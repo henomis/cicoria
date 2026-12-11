@@ -75,6 +75,7 @@ func init() {
 		{">", "Quote: select text on the agent's screen and send it back with a message", (*Model).startQuote, false},
 		{"z", "Hold: pause queues, notifications and the web cockpit", (*Model).startHold, false},
 		{"N", "Turn notifications off or on", (*Model).toggleNotify, true},
+		{"S", "Settings: what is set, and what can be", (*Model).openSettings, false},
 		{"v", "Web cockpit: share sessions with a phone or a browser…", (*Model).askWeb, false},
 		{"s", "Focus sessions", func(m *Model) tea.Cmd { return m.setFocus(focusSessions) }, false},
 		{"f", "Focus files", func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }, false},
@@ -147,6 +148,10 @@ func (m *Model) runCommand(keepsView bool, run func(m *Model) tea.Cmd) tea.Cmd {
 
 	if m.mode == modeHealth {
 		m.closeHealth()
+	}
+
+	if m.mode == modeSettings {
+		m.mode = m.settings.back
 	}
 
 	if m.mode == modeBoard {
@@ -363,7 +368,7 @@ func (m *Model) notifies() bool { return m.cfg.Notify || len(m.cfg.NotifyCommand
 
 func (m *Model) toggleNotify() tea.Cmd {
 	if !m.notifies() {
-		m.say("no notifications are set up: see notify and notify_command in the settings")
+		m.say("no notifications are set up: see notify and notify_command in the settings (" + m.cfg.Prefix + " S)")
 
 		return nil
 	}

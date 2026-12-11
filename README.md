@@ -79,6 +79,7 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 | `y` | Health: what is behind the load meter |
 | `z` | Hold: pause queues, notifications and the web cockpit for a break |
 | `N` | Turn notifications off or on |
+| `S` | Settings: what is set, and what can be |
 | `v` | Web cockpit: share sessions with a phone or a browser |
 | `s` `f` `g` | Focus the sessions, files, changes panel |
 | `l` | Focus the commits panel |
@@ -366,6 +367,8 @@ You can send a message now or queue it, and interrupt an agent's turn after conf
 It listens on every address, on a free port, so a phone on the same network opens it; `web_address` changes that (`127.0.0.1:0` for this machine only, a Tailscale address for your devices, `0.0.0.0:7777` for a fixed port). The link holds a token that is new at each start and stops working with the cockpit. It is plain HTTP: on a network you do not trust, use a VPN or `tailscale serve`.
 
 ## Configure
+
+`ctrl+a S` shows every setting: its value in this run, whether the file sets it or it is the default, and what it means. The settings the file does not set are dimmed, and `a` hides them. The agents are listed too, with their command, whether it is found on PATH, and whether the agent reports its status or it is guessed from the screen. The box at the bottom gives the allowed values and the line to write for the row under the cursor. `e` opens the file in `$VISUAL` or `$EDITOR`. When the editor closes, the page reads the file again: a mistake is shown in red and changes nothing, and a change is used at the next start of cicoria, or when you open another workspace with `ctrl+a w`. cicoria never writes the file.
 
 `~/.config/cicoria/config.toml`, or under `$XDG_CONFIG_HOME` when that is set (all optional):
 
