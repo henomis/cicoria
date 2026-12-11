@@ -74,6 +74,7 @@ func init() {
 		{"y", "Health: what is behind the load meter", (*Model).openHealth, false},
 		{">", "Quote: select text on the agent's screen and send it back with a message", (*Model).startQuote, false},
 		{"z", "Hold: pause queues, notifications and the web cockpit", (*Model).startHold, false},
+		{"N", "Turn notifications off or on", (*Model).toggleNotify, true},
 		{"v", "Web cockpit: share sessions with a phone or a browser…", (*Model).askWeb, false},
 		{"s", "Focus sessions", func(m *Model) tea.Cmd { return m.setFocus(focusSessions) }, false},
 		{"f", "Focus files", func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }, false},
@@ -353,6 +354,22 @@ func (m *Model) setFocus(f focus) tea.Cmd {
 	if f == focusSessions {
 		m.sessionCursor = m.rowOf(m.active)
 	}
+
+	return nil
+}
+
+// notifies reports whether the settings ask for any notification.
+func (m *Model) notifies() bool { return m.cfg.Notify || len(m.cfg.NotifyCommand) > 0 }
+
+func (m *Model) toggleNotify() tea.Cmd {
+	if !m.notifies() {
+		m.say("no notifications are set up: see notify and notify_command in the settings")
+
+		return nil
+	}
+
+	m.muted = !m.muted
+	m.say(map[bool]string{true: "notifications off", false: "notifications on"}[m.muted])
 
 	return nil
 }

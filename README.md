@@ -78,6 +78,7 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 | `i` | Stats: how your work went, over days |
 | `y` | Health: what is behind the load meter |
 | `z` | Hold: pause queues, notifications and the web cockpit for a break |
+| `N` | Turn notifications off or on |
 | `v` | Web cockpit: share sessions with a phone or a browser |
 | `s` `f` `g` | Focus the sessions, files, changes panel |
 | `l` | Focus the commits panel |
@@ -434,6 +435,8 @@ notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA
 ```
 
 It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.
+
+`ctrl+a N` turns notifications off, both kinds, and on again. The status bar shows `notify ◉` while they are on and `notify ○` while they are off. Each start of cicoria goes back to the settings.
 
 With `animations` on, a second of ASCII art plays in the agent pane when cicoria opens and quits and when a session is created or closed. Any key ends it.
 
