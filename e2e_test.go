@@ -664,7 +664,7 @@ func TestQuitWhileSessionCloses(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
 	w.prefix('x')
-	w.see("close shell-1 and stop its agent?")
+	w.see("close shell-1 and stop its shell?")
 	w.typeText("y")
 	w.gone("shell-1")
 	w.quit()

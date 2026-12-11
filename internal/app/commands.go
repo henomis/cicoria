@@ -1145,8 +1145,12 @@ func (m *Model) askClose() tea.Cmd {
 	// What keeps its worktree, if anything, is asked about once its agent
 	// has ended.
 	stop := "its agent"
+	if isShell(s.Adapter) {
+		stop = "its shell"
+	}
+
 	if len(m.setupsOf(s)) > 0 {
-		stop = "its agent and the setup of its worktree"
+		stop += " and the setup of its worktree"
 	}
 
 	question := fmt.Sprintf("close %s and stop %s?", s.Name, stop)
