@@ -92,6 +92,9 @@ type Model struct {
 	cfg config.Config
 	// notifyFailed is set once notify_command has failed and been reported.
 	notifyFailed bool
+	// muted turns notifications off until cicoria closes; each run starts
+	// from the settings.
+	muted bool
 	// unknown are the saved sessions of agents no longer configured. They
 	// are saved back as they were, so that setting the agent up again
 	// brings them back.
@@ -1258,7 +1261,7 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		cmds = append(cmds, m.refresh())
 	}
 
-	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.hold == nil {
+	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.hold == nil && !m.muted {
 		text := s.Name + " needs input"
 		if m.cfg.Notify {
 			cmds = append(cmds, notify(text))

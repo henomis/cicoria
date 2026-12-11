@@ -161,6 +161,7 @@ cicoria -version                     <span class="c"># which version this is</sp
           <tr><td>i</td><td>Stats: how your work went, over days</td></tr>
           <tr><td>y</td><td>Health: what is behind the load meter</td></tr>
           <tr><td>z</td><td>Hold: pause queues, notifications and the web cockpit for a break</td></tr>
+          <tr><td>N</td><td>Turn notifications off or on</td></tr>
           <tr><td>v</td><td>Web cockpit: share sessions with a phone or a browser</td></tr>
           <tr><td>s f g</td><td>Focus the sessions, files, changes panel</td></tr>
           <tr><td>l</td><td>Focus the commits panel</td></tr>
@@ -659,6 +660,7 @@ teardown = ["docker", "compose", "down"]</pre>
       <p><code>notify_command</code> sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, each time a session not on screen starts to need input, whether <code>notify</code> is on or off. A hold stops it too. What happened is in its environment, never in its command line: <code>CICORIA_EVENT</code> (<code>needs-input</code>), <code>CICORIA_NAME</code>, <code>CICORIA_AGENT</code>, <code>CICORIA_DIR</code>, <code>CICORIA_TEXT</code> (such as <code>api needs input</code>) and <code>CICORIA_QUESTION</code>, the agent's own question when it reports one, else empty. To use them, run a shell:</p>
       <pre>notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']</pre>
       <p>It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>N</kbd> turns notifications off, both kinds, and on again. The status bar shows <code>notify ◉</code> while they are on and <code>notify ○</code> while they are off. Each start of cicoria goes back to the settings.</p>
     </section>
 
     <section id="disk">

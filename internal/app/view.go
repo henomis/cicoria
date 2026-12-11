@@ -949,6 +949,14 @@ func (m *Model) statusLeft(under mode) []string {
 		left = append(left, ui.Info.Render("web"))
 	}
 
+	if m.notifies() {
+		if m.muted {
+			left = append(left, ui.Dim.Render("notify ○"))
+		} else {
+			left = append(left, ui.Info.Render("notify ◉"))
+		}
+	}
+
 	if m.prefix {
 		left = append(left, ui.Reverse.Render(" "+m.cfg.Prefix+" "))
 	}

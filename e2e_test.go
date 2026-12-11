@@ -615,6 +615,25 @@ func TestNotifyCommand(t *testing.T) {
 	if n := strings.Count(runs(), "CICORIA_EVENT="); n != 1 {
 		t.Errorf("notify_command ran %d times, want 1 (none under the hold)", n)
 	}
+
+	// Turned off, notifications run nothing either, until turned on again.
+	w.see("notify ◉")
+	w.prefix('2')
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+	w.line("delay")
+	w.prefix('1')
+	w.prefix('N')
+	w.see("notify ○", "notifications off")
+	w.see("▲ claude-2 needs input")
+	time.Sleep(time.Second)
+
+	if n := strings.Count(runs(), "CICORIA_EVENT="); n != 1 {
+		t.Errorf("notify_command ran %d times, want 1 (none while off)", n)
+	}
+
+	w.prefix('N')
+	w.see("notify ◉", "notifications on")
 }
 
 func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
