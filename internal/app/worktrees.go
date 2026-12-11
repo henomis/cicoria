@@ -211,6 +211,7 @@ func (m *Model) askSessionIn(dir string, shell bool) tea.Cmd {
 		}
 	}
 
+	m.newGroup = ""
 	if s := m.current(); s != nil {
 		m.newGroup = s.Group
 	}

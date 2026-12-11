@@ -23,6 +23,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/config"
+	"github.com/henomis/cicoria/internal/ipc"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -404,11 +406,67 @@ func TestNewSessionGoesInFocusedGroup(t *testing.T) {
 	if got := nameAsked(m); m.newGroup != "y" {
 		t.Errorf("from the header of y: group %q, prompt %q", m.newGroup, got)
 	}
+	// With two agents the picker opens first, and the group outlives its keys.
+	m.prompt, m.newGroup = nil, ""
+	m.adapters = append(m.adapters, agent.NewCodex(nil))
+	m.handleKey(tea.KeyPressMsg{Code: 'c', Text: "c"})
+
+	if m.mode != modePalette {
+		t.Fatal("no agent asked")
+	}
+
+	m.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if got := nameAsked(m); m.newGroup != "y" {
+		t.Errorf("through the agent picker: group %q, prompt %q", m.newGroup, got)
+	}
+	// No focused group, no session on screen: nothing left from before.
+	m.prompt, m.newGroup, m.focus, m.active = nil, "old", focusAgent, -1
+	m.askNewSession()
+
+	if m.newGroup != "" {
+		t.Errorf("with no session on screen: group %q", m.newGroup)
+	}
 	// A card of the board starts in no group.
-	m.prompt, m.newGroup, m.focus = nil, "", focusAgent
+	m.prompt, m.newGroup = nil, ""
+	m.adapters = m.adapters[:1]
 	m.startCard(session.Card{Title: "card"})
 
 	if got := nameAsked(m); m.newGroup != "" || got != "session name: " {
 		t.Errorf("from a card: group %q, prompt %q", m.newGroup, got)
+	}
+}
+
+func TestNewSessionSaysItsGroup(t *testing.T) {
+	m, _, _, c := groupModel(t)
+	// A shell running true: it starts for real, and is no reason for a warning
+	// that would take the place of the message.
+	m.adapters = []agent.Adapter{agent.NewGeneric(config.Shell, []string{"true"})}
+	m.focus, m.active = focusAgent, 1
+
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
+	var err error
+	if m.ipc, err = ipc.Listen(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		for _, s := range m.sessions {
+			s.Close()
+		}
+
+		_ = m.ipc.Close()
+	})
+	m.askNewSession()
+	m.prompt.done(m.dir)
+	m.prompt.done("sh")
+
+	if s := m.sessions[slices.IndexFunc(m.sessions, func(s *session.Session) bool { return s.Name == "sh" })]; s.Group != c.Group {
+		t.Errorf("group %q, want %q", s.Group, c.Group)
+	}
+
+	if want := "put in group x · g in the sessions panel to change"; m.message != want {
+		t.Errorf("status %q, want %q", m.message, want)
 	}
 }
