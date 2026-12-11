@@ -372,6 +372,7 @@ It listens on every address, on a free port, so a phone on the same network open
 prefix = "ctrl+a"
 default_agent = "claude"
 notify = true            # desktop notification when a session not on screen needs input
+notify_command = []      # a command run then too, such as ["ntfy", "publish", "mytopic"]; see below
 left_panel = true        # false opens with sessions and files hidden; ctrl+a [ shows them
 right_panel = true       # false opens with changes and the queue hidden; ctrl+a ] shows them
 changes = "uncommitted"  # "session" opens on everything a session changed since it started
@@ -425,6 +426,14 @@ teardown = ["docker", "compose", "down"]
 ```
 
 A plain `shell` is always available as a session type.
+
+`notify_command` sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, each time a session not on screen starts to need input, whether `notify` is on or off. A hold stops it too. What happened is in its environment, never in its command line: `CICORIA_EVENT` (`needs-input`), `CICORIA_NAME`, `CICORIA_AGENT`, `CICORIA_DIR`, `CICORIA_TEXT` (such as `api needs input`) and `CICORIA_QUESTION`, the agent's own question when it reports one, else empty. To use them, run a shell:
+
+```toml
+notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']
+```
+
+It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.
 
 With `animations` on, a second of ASCII art plays in the agent pane when cicoria opens and quits and when a session is created or closed. Any key ends it.
 

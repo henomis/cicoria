@@ -18,6 +18,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/session"
 )
 
 func TestNotifier(t *testing.T) {
@@ -40,5 +43,26 @@ func TestNotifier(t *testing.T) {
 
 	if got := notifier("linux", text)[0]; got != "notify-send" {
 		t.Errorf("linux notifies with %q", got)
+	}
+}
+
+func TestNotifyEnv(t *testing.T) {
+	s := session.New("s1", "api", "/w", agent.NewClaude(nil))
+	s.Question = "Run `rm x`?"
+	env := notifyEnv([]string{"PATH=/bin", "CICORIA_SESSION=s9", "CICORIA_SOCK=/sock", "CICORIA_PORT=1"}, s, "api needs input")
+
+	for _, kv := range []string{
+		"PATH=/bin", "CICORIA_EVENT=needs-input", "CICORIA_NAME=api", "CICORIA_AGENT=claude",
+		"CICORIA_DIR=/w", "CICORIA_TEXT=api needs input", "CICORIA_QUESTION=Run `rm x`?",
+	} {
+		if !slices.Contains(env, kv) {
+			t.Errorf("env lacks %q: %q", kv, env)
+		}
+	}
+
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "CICORIA_SESSION=") || strings.HasPrefix(kv, "CICORIA_SOCK=") || strings.HasPrefix(kv, "CICORIA_PORT=") {
+			t.Errorf("env keeps %q", kv)
+		}
 	}
 }

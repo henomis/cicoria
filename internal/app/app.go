@@ -16,13 +16,16 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -87,6 +90,8 @@ const (
 // Model is the root Bubble Tea model.
 type Model struct {
 	cfg config.Config
+	// notifyFailed is set once notify_command has failed and been reported.
+	notifyFailed bool
 	// dir is the directory cicoria was opened on: where new sessions start
 	// by default, and what the saved workspace is filed under.
 	dir      string
@@ -365,6 +370,8 @@ type (
 	}
 	// openedMsg reports that a file could not be opened outside cicoria.
 	openedMsg struct{ err error }
+	// notifyFailedMsg reports that notify_command failed.
+	notifyFailedMsg struct{ err error }
 	// removedMsg reports that the worktree of a closed session was removed,
 	// or why it could not be.
 	removedMsg struct {
@@ -976,6 +983,13 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		m.say(msg.err.Error())
 
+	case notifyFailedMsg:
+		// Said once: a command that keeps failing does not fill the status line.
+		if !m.notifyFailed {
+			m.notifyFailed = true
+			m.say("notify_command failed: " + msg.err.Error())
+		}
+
 	case removedMsg:
 		if msg.err != nil {
 			m.say(msg.err.Error())
@@ -1216,8 +1230,15 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		cmds = append(cmds, m.refresh())
 	}
 
-	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.cfg.Notify && m.hold == nil {
-		cmds = append(cmds, notify(s.Name+" needs input"))
+	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.hold == nil {
+		text := s.Name + " needs input"
+		if m.cfg.Notify {
+			cmds = append(cmds, notify(text))
+		}
+
+		if len(m.cfg.NotifyCommand) > 0 {
+			cmds = append(cmds, runNotify(m.cfg.NotifyCommand, notifyEnv(os.Environ(), s, text)))
+		}
 	}
 
 	return tea.Batch(cmds...)
@@ -1401,6 +1422,55 @@ func notify(text string) tea.Cmd {
 
 		return nil
 	}
+}
+
+// notifyTimeout is how long notify_command may run before it is stopped.
+const notifyTimeout = 10 * time.Second
+
+// runNotify runs the user's notify_command with env, its output thrown away.
+func runNotify(argv, env []string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Env = env
+		// It runs in a process group of its own, stopped as a whole: with
+		// sh -c, a hung program under the shell would outlive the timeout.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = time.Second
+
+		if err := cmd.Run(); err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+
+			return notifyFailedMsg{err}
+		}
+
+		return nil
+	}
+}
+
+// notifyEnv is base without any CICORIA_ variable, which would belong to an
+// outer cicoria, plus what notify_command is told about s.
+func notifyEnv(base []string, s *session.Session, text string) []string {
+	env := make([]string, 0, len(base)+6)
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, "CICORIA_") {
+			env = append(env, kv)
+		}
+	}
+
+	return append(env,
+		"CICORIA_EVENT=needs-input",
+		"CICORIA_NAME="+s.Name,
+		"CICORIA_AGENT="+s.Adapter.Name(),
+		"CICORIA_DIR="+s.Dir,
+		"CICORIA_TEXT="+text,
+		"CICORIA_QUESTION="+s.Question,
+	)
 }
 
 // notifier returns the command line that raises a desktop notification on

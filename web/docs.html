@@ -612,6 +612,7 @@ and add a test for it.</pre>
           <tr><td>prefix</td><td><code>"ctrl+a"</code></td><td>The key that starts a command</td></tr>
           <tr><td>default_agent</td><td><code>"claude"</code></td><td>The agent of the first session of a new workspace</td></tr>
           <tr><td>notify</td><td><code>true</code></td><td>Desktop notification when a session not on screen needs input</td></tr>
+          <tr><td>notify_command</td><td><code>[]</code></td><td>A command run then too, to send the alert elsewhere. See <a href="#notify-command">alerts elsewhere</a></td></tr>
           <tr><td>left_panel</td><td><code>true</code></td><td>Open with sessions and files shown</td></tr>
           <tr><td>right_panel</td><td><code>true</code></td><td>Open with changes and the queue shown</td></tr>
           <tr><td>changes</td><td><code>"uncommitted"</code></td><td><code>"session"</code> opens the changes panel on everything since the session started</td></tr>
@@ -654,6 +655,10 @@ command = ["ollama", "launch", "codex", "--model", "gemma4:cloud", "--"]
 repo = "~/src/app"
 setup = ["npm", "ci"]
 teardown = ["docker", "compose", "down"]</pre>
+      <h3 id="notify-command">Alerts elsewhere</h3>
+      <p><code>notify_command</code> sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, each time a session not on screen starts to need input, whether <code>notify</code> is on or off. A hold stops it too. What happened is in its environment, never in its command line: <code>CICORIA_EVENT</code> (<code>needs-input</code>), <code>CICORIA_NAME</code>, <code>CICORIA_AGENT</code>, <code>CICORIA_DIR</code>, <code>CICORIA_TEXT</code> (such as <code>api needs input</code>) and <code>CICORIA_QUESTION</code>, the agent's own question when it reports one, else empty. To use them, run a shell:</p>
+      <pre>notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']</pre>
+      <p>It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.</p>
     </section>
 
     <section id="disk">
@@ -693,6 +698,7 @@ teardown = ["docker", "compose", "down"]</pre>
           <tr><td class="wrap-ok">Queued messages wait</td><td>The queue is paused (it is after a restart, press <kbd>p</kbd>), the agent waits for a permission, the last turn ended on an error, or the agent does not report turn ends and the queue is manual</td></tr>
           <tr><td class="wrap-ok">A session closed at once</td><td>It did not if the agent exited within three seconds: it is kept with <span class="mk-exit">✕</span> so the error can be read. Set <code>close_on_exit = false</code> to keep every session</td></tr>
           <tr><td class="wrap-ok">No notifications</td><td><code>notify-send</code> (or <code>osascript</code> on macOS) is missing, or, in WSL, there is no notification service</td></tr>
+          <tr><td class="wrap-ok"><code>notify_command failed</code></td><td>Your <code>notify_command</code> exited with an error or ran past 10 seconds. Run it by hand to see why. It is said once; cicoria keeps running it</td></tr>
           <tr><td class="wrap-ok">Slow changes panel in WSL</td><td>The project is under <code>/mnt/c</code>. Move it into the distribution's file system</td></tr>
           <tr><td class="wrap-ok">Tests misbehave inside a session</td><td>Its agent has <code>CICORIA_SOCK</code> and <code>CICORIA_SESSION</code> set. Run them with <code>env -u CICORIA_SOCK -u CICORIA_SESSION</code>, as the Makefile does</td></tr>
         </tbody>
