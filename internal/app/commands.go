@@ -730,7 +730,8 @@ func (m *Model) askRemoveWorktree(path string) tea.Cmd {
 	}
 
 	if s := m.workingIn(path); s != nil {
-		m.say("worktree kept at " + tilde(path) + ": " + s.Name + " works there")
+		m.say(keptAt(path, s.Name+" works there"))
+
 		return nil
 	}
 
@@ -786,12 +787,15 @@ func (m *Model) offerRemoveWorktree(w worktreeMsg) {
 }
 
 // keptAt says that the worktree at path is kept, and why when kept says.
+// The directory's name is enough: the full path would push the reason off
+// the one status row.
 func keptAt(path, kept string) string {
+	where := filepath.Base(path)
 	if kept == "" {
-		return "worktree kept at " + tilde(path)
+		return "worktree kept at " + where
 	}
 
-	return "worktree kept at " + tilde(path) + ": " + kept
+	return "worktree kept at " + where + ": " + kept
 }
 
 // teardownTimeout is how long the teardown of a worktree can take before
@@ -847,12 +851,28 @@ func lastLine(out string) string {
 // the worktree at path, or nil.
 func (m *Model) workingIn(path string, except ...*session.Session) *session.Session {
 	for _, s := range m.sessions {
-		if rel, err := filepath.Rel(path, s.Dir); !slices.Contains(except, s) && err == nil && filepath.IsLocal(rel) {
+		if !slices.Contains(except, s) && inside(path, s.Dir) {
 			return s
 		}
 	}
 
 	return nil
+}
+
+// inside reports whether path is root or a file inside it. Links are
+// resolved first, so two names of one directory still match.
+func inside(root, path string) bool {
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
+	}
+
+	rel, err := filepath.Rel(root, path)
+
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // setupsOf returns the sessions that run the setup of the worktree made for
@@ -865,7 +885,7 @@ func (m *Model) setupsOf(s *session.Session) []*session.Session {
 	var setups []*session.Session
 
 	for _, o := range m.sessions {
-		if rel, err := filepath.Rel(s.Worktree, o.Dir); o.Setup && err == nil && filepath.IsLocal(rel) {
+		if o.Setup && inside(s.Worktree, o.Dir) {
 			setups = append(setups, o)
 		}
 	}

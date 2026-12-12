@@ -137,6 +137,12 @@ func newWorkspace(t *testing.T) *workspace {
 	t.Helper()
 	bin := buildBinary(t)
 	home := t.TempDir()
+	// The shell and git report the real path. On macOS that resolves /var
+	// to /private/var, so the test has to use the same name.
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
+
 	dir := filepath.Join(home, "project")
 
 	must := func(err error) {
@@ -236,8 +242,9 @@ func (w *workspace) see(wants ...string) {
 		missing := ""
 
 		for _, want := range wants {
-			if !strings.Contains(screen, plain(want)) {
+			if !shown(screen, plain(want)) {
 				missing = want
+
 				break
 			}
 		}
@@ -253,6 +260,70 @@ func (w *workspace) see(wants ...string) {
 			w.t.Fatalf("screen never showed %q; got:\n%s", missing, screen)
 		}
 	}
+}
+
+// shown reports whether the screen shows want. A line longer than its pane
+// wraps, so the text is also looked for with those wraps joined.
+func shown(screen, want string) bool {
+	if strings.Contains(screen, want) {
+		return true
+	}
+
+	return strings.Contains(unwrapped(screen), want)
+}
+
+// unwrapped joins the centre pane where a full row continues on the next
+// one. The frame between the two rows is not part of the text.
+func unwrapped(screen string) string {
+	var b strings.Builder
+
+	cont := false
+
+	for _, line := range strings.Split(screen, "\n") {
+		parts := strings.Split(line, "│")
+		cell := field(parts, widestPane(parts))
+		text := strings.TrimRight(cell, " ")
+
+		if cont {
+			b.WriteString(text)
+		} else if text != "" {
+			b.WriteByte('\n')
+			b.WriteString(text)
+		}
+
+		// A row that fills the pane has no trailing space, so the next row
+		// continues it.
+		cont = text == cell && ansi.StringWidth(cell) >= 40
+	}
+
+	return b.String()
+}
+
+func field(parts []string, i int) string {
+	if i < 0 || i >= len(parts) {
+		return ""
+	}
+
+	return parts[i]
+}
+
+// widestPane is the column of the widest pane. A pane is the text just
+// before a ││ seam. The width counts the padding, so a short wrap still
+// sits in the centre pane rather than in a side panel.
+func widestPane(parts []string) int {
+	best, bestW := -1, 0
+
+	for i := 0; i < len(parts)-1; i++ {
+		if parts[i+1] != "" {
+			continue
+		}
+
+		if w := ansi.StringWidth(parts[i]); w > bestW {
+			best, bestW = i, w
+		}
+	}
+
+	return best
 }
 
 // title waits until the window title is want.
@@ -714,7 +785,9 @@ func TestScrollBack(t *testing.T) {
 // a message about it.
 func TestQuote(t *testing.T) {
 	w := newWorkspace(t)
-	w.launch(140, 40)
+	// A macOS temporary path is long. The centre pane at 140 columns wraps
+	// it, and the quote is a drag along one row.
+	w.launch(200, 40)
 	w.see("claude-1 · claude · idle")
 	w.line("pwd")
 	w.see("in " + w.dir)
@@ -2196,6 +2269,9 @@ func TestPrefixInView(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
+	// The file list arrives after the agent is idle. Searching before it
+	// is there matches nothing.
+	w.see("main.go")
 	w.prefix('/')
 	w.see("file ›")
 	w.typeText("main")

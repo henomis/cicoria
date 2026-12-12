@@ -25,6 +25,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -135,14 +136,74 @@ type Server struct {
 	callTimeout time.Duration
 }
 
-// Listen creates the socket in the user's runtime directory.
+// Listen creates the socket in the user's runtime directory. A directory
+// whose path is too long for a unix socket is skipped: macOS allows 103
+// bytes, and a test's temporary directory can be longer than that.
 func Listen() (*Server, error) {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = os.TempDir()
+	name := fmt.Sprintf("cicoria-%d.sock", os.Getpid())
+
+	var last error
+
+	for _, dir := range socketDirs() {
+		path := filepath.Join(dir, name)
+		if !socketFits(path) {
+			last = fmt.Errorf("listen on %s: path too long", path)
+
+			continue
+		}
+
+		return listenAt(path)
 	}
 
-	path := filepath.Join(dir, fmt.Sprintf("cicoria-%d.sock", os.Getpid()))
+	if last == nil {
+		last = errors.New("no directory for the socket")
+	}
+
+	return nil, last
+}
+
+// socketDirs is where the socket may go, the preferred place first.
+func socketDirs() []string {
+	var dirs []string
+
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+
+		for _, have := range dirs {
+			if have == dir {
+				return
+			}
+		}
+
+		dirs = append(dirs, dir)
+	}
+	add(os.Getenv("XDG_RUNTIME_DIR"))
+	add(os.TempDir())
+	add("/tmp")
+
+	return dirs
+}
+
+// A unix socket path shares sun_path with its terminating NUL. Linux allows
+// 108 bytes there, and macOS 104.
+const (
+	sunPathMax       = 108 - 1
+	sunPathMaxDarwin = 104 - 1
+)
+
+// socketFits reports whether path can be a unix socket on this system.
+func socketFits(path string) bool {
+	limit := sunPathMax
+	if runtime.GOOS == "darwin" {
+		limit = sunPathMaxDarwin
+	}
+
+	return len(path) <= limit
+}
+
+func listenAt(path string) (*Server, error) {
 	_ = os.Remove(path)
 
 	ln, err := net.Listen("unix", path)
@@ -152,6 +213,7 @@ func Listen() (*Server, error) {
 
 	if err = os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()
+
 		return nil, err
 	}
 
