@@ -122,6 +122,12 @@ func (m *Model) askWorkspace() tea.Cmd {
 	return nil
 }
 
+// openTwice asks before a second cicoria runs the agents of dir. The
+// directory's name is what fits on the status row.
+func openTwice(dir string) string {
+	return filepath.Base(dir) + " is open in another cicoria, and its agents would run twice. open it here too?"
+}
+
 // askOpen closes this workspace to open another in its place.
 func (m *Model) askOpen(w workspace) tea.Cmd {
 	open := func() tea.Cmd {
@@ -132,7 +138,7 @@ func (m *Model) askOpen(w workspace) tea.Cmd {
 	}
 	// Two of them would run the same agents on the same conversations.
 	m.confirm = &confirm{
-		question: tilde(w.dir) + " is open in another cicoria, and its agents would run twice. open it here too?",
+		question: openTwice(w.dir),
 		yes:      open,
 	}
 

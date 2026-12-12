@@ -15,11 +15,44 @@
 package ipc
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// A runtime directory deeper than a unix socket allows still gets a socket.
+func TestListenWhenRuntimeDirIsTooLong(t *testing.T) {
+	dir := t.TempDir()
+	name := "cicoria-1.sock"
+
+	for socketFits(filepath.Join(dir, name)) {
+		dir = filepath.Join(dir, "long-runtime-directory")
+	}
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+
+	srv, err := Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = srv.Close() }()
+
+	if strings.HasPrefix(srv.Path(), dir) {
+		t.Errorf("socket stayed in the long directory: %s", srv.Path())
+	}
+
+	if !socketFits(srv.Path()) {
+		t.Errorf("socket path is too long: %s", srv.Path())
+	}
+}
 
 func TestForwardReachesServer(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())

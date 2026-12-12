@@ -413,7 +413,9 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 // last.
 func paneTitle(head, dir, branch string, room int) string {
 	if branch == "" {
-		return head + " · " + dir
+		// The end of the path is the directory's name. A long temporary
+		// path would otherwise be cut there by the border.
+		return head + " · " + fitEnd(dir, room-ansi.StringWidth(head+" · "))
 	}
 
 	free := room - ansi.StringWidth(head+" ·  · ")
@@ -436,6 +438,22 @@ func paneTitle(head, dir, branch string, room int) string {
 // minPart is how much of a directory and of a branch's name is shown before
 // the other gives way.
 const minPart = 12
+
+// fitEnd shortens s to width, keeping its end.
+func fitEnd(s string, width int) string {
+	w := ansi.StringWidth(s)
+	if width <= 0 || w <= width {
+		return s
+	}
+
+	if width == 1 {
+		return "…"
+	}
+
+	// TruncateLeft removes a number of cells from the start. The ellipsis
+	// takes one cell, so one less than width stays of the end.
+	return "…" + ansi.TruncateLeft(s, w-(width-1), "")
+}
 
 // middle cuts a text that is wider than width in the middle, so that both
 // its start and its end can be read.
@@ -888,7 +906,8 @@ func (m *Model) renderStatus() string {
 	}
 
 	if gap < 1 {
-		return ui.Fit(text, m.width)
+		// A glyph in the last cell scrolls this row off the screen.
+		return ui.Fit(text, m.width-1) + " "
 	}
 
 	return text + strings.Repeat(" ", gap) + right

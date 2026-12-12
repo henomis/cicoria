@@ -295,6 +295,11 @@ func count(dir, root string, changes []Change, against []string) {
 		stats = parseNumstat(out)
 	}
 
+	// git names the real directory. The caller may still hold a link to it,
+	// such as /var for /private/var, and a relative path between the two
+	// climbs out of the repository.
+	dir, root = resolved(dir), resolved(root)
+
 	for i := range changes {
 		c := &changes[i]
 		if c.Untracked() {
@@ -373,6 +378,15 @@ func parseNumstat(out []byte) map[string][2]int {
 	}
 
 	return stats
+}
+
+// resolved returns path with symbolic links removed, or path when that fails.
+func resolved(path string) string {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+
+	return path
 }
 
 // countLines counts the lines of a file, giving 0 when it cannot be read or
