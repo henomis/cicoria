@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/session"
@@ -131,14 +132,55 @@ func TestCompleteDir(t *testing.T) {
 
 func TestMatchLine(t *testing.T) {
 	list := []string{"api/", "cmd/", "internal/", "web/"}
-	for width, want := range map[int]string{
-		40: " api/  cmd/  internal/  web/",
-		21: " api/  cmd/  … 2 more",
-		12: " … 4 more",
+	for _, tt := range []struct {
+		from, width int
+		want        string
+		n           int
+	}{
+		{0, 40, " api/  cmd/  internal/  web/", 4},
+		{0, 23, " api/  cmd/  1-2 of 4", 2},
+		{2, 23, " internal/  3-3 of 4", 1},
+		{3, 23, " web/  4-4 of 4", 1},
+		{2, 14, " 3 of 4  inte…", 1},
 	} {
-		if got := strings.TrimRight(matchLine(list, width), " "); got != want {
-			t.Errorf("matchLine(%d) = %q, want %q", width, got, want)
+		got, n := matchLine(list, tt.from, tt.width)
+		if got = strings.TrimRight(got, " "); got != tt.want || n != tt.n {
+			t.Errorf("matchLine(%d, %d) = %q %d, want %q %d", tt.from, tt.width, got, n, tt.want, tt.n)
 		}
+	}
+}
+
+// Tab again shows the next matches, and the first again after the last; any
+// other key, or a paste, closes the list.
+func TestTabPagesMatches(t *testing.T) {
+	base := tree(t, "api/", "cmd/", "internal/", "web/")
+	m := &Model{width: 23, prompt: &prompt{
+		complete: func(text string) (string, []string) { return completeDir(base, text) },
+	}}
+	tab := tea.KeyPressMsg{Code: tea.KeyTab}
+
+	for i, want := range []int{0, 2, 3, 0} {
+		m.promptKey(tab)
+
+		if m.prompt.from != want || len(m.prompt.matches) != 4 {
+			t.Errorf("tab %d shows from %d of %q, want from %d", i+1, m.prompt.from, m.prompt.matches, want)
+		}
+	}
+
+	m.promptKey(tab)
+	m.promptKey(tea.KeyPressMsg{Code: 'w', Text: "w"})
+
+	if m.prompt.matches != nil || m.prompt.from != 0 {
+		t.Errorf("typing keeps %q from %d", m.prompt.matches, m.prompt.from)
+	}
+
+	m.prompt.input.Set("")
+	m.promptKey(tab)
+	m.Update(tea.PasteMsg{Content: "w"})
+	m.promptKey(tab)
+
+	if got := m.prompt.input.Value(); got != "web/" {
+		t.Errorf("tab after a paste gives %q, want web/", got)
 	}
 }
 

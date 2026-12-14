@@ -265,8 +265,9 @@ type prompt struct {
 	// that match when there are several.
 	complete func(string) (string, []string)
 	// matches are the entries the last tab found, shown above the prompt
-	// until the next key.
+	// until a key other than tab; from is the first one shown.
 	matches []string
+	from    int
 	// done receives the text when the user confirms it.
 	done func(string) tea.Cmd
 	// history, when set, is what up and down go through, the last first;
@@ -1201,6 +1202,8 @@ func (m *Model) pasted(msg tea.PasteMsg) tea.Cmd {
 	// A prompt of cicoria's own takes the paste before the agent.
 	if m.prompt != nil {
 		m.prompt.input.Insert(msg.Content)
+		m.prompt.matches = nil
+
 		return nil
 	}
 	// Nothing reaches an agent during a hold, past a question, or behind
