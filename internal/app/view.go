@@ -224,7 +224,8 @@ func (m *Model) View() tea.View {
 	rows = rows[:min(len(rows), m.height-1)]
 	if m.prompt != nil && len(m.prompt.matches) > 0 && len(rows) > 0 {
 		// Drawn over the last row, so no pane changes size on each tab.
-		rows[len(rows)-1] = ui.Dim.Render(matchLine(m.prompt.matches, m.width))
+		line, _ := matchLine(m.prompt.matches, m.prompt.from, m.width)
+		rows[len(rows)-1] = ui.Dim.Render(line)
 	}
 
 	rows = append(rows, m.renderStatus())
@@ -897,21 +898,24 @@ func (m *Model) renderStatus() string {
 }
 
 // matchLine lists as many of the matches of a completion as fit in width,
-// and counts the others.
-func matchLine(matches []string, width int) string {
+// starting at from, and returns how many it lists. When some are left out,
+// it says which ones are shown.
+func matchLine(matches []string, from, width int) (string, int) {
+	total, rest := len(matches), matches[from:]
 	// Each name takes at least three columns, so more never fit.
-	for n := min(len(matches), width/3); n > 0; n-- {
-		line := " " + strings.Join(matches[:n], "  ")
-		if n < len(matches) {
-			line += fmt.Sprintf("  … %d more", len(matches)-n)
+	for n := min(len(rest), width/3); n > 0; n-- {
+		line := " " + strings.Join(rest[:n], "  ")
+		if n < total {
+			line += fmt.Sprintf("  %d-%d of %d", from+1, from+n, total)
 		}
 
 		if ansi.StringWidth(line) <= width {
-			return ui.Fit(line, width)
+			return ui.Fit(line, width), n
 		}
 	}
 
-	return ui.Fit(fmt.Sprintf(" … %d more", len(matches)), width)
+	// Not even one name fits: cut it, with its place first.
+	return ui.Fit(fmt.Sprintf(" %d of %d  %s", from+1, total, rest[0]), width), 1
 }
 
 // statusAsk returns the status line when it is taken by a question, a text
@@ -1059,8 +1063,8 @@ func helpSessions(p string) []string {
 		ui.Bold.Render("  New session"),
 		"    pick the agent, the directory it works in and a name: tab completes the",
 		"    directory, ctrl+w deletes a path component, ctrl+u clears. When several",
-		"    directories match, tab lists them above the prompt. The side panels",
-		"    follow the session on screen.",
+		"    directories match, tab lists them above the prompt, and tab again shows",
+		"    the next ones. The side panels follow the session on screen.",
 		"    Where another session already works, the new one is offered a git worktree",
 		"    of its own, <repository>.worktrees/<name>, on no branch until one is made:",
 		"    y takes it, n or enter does not. A shell does not count: it is not offered",
@@ -1073,7 +1077,8 @@ func helpSessions(p string) []string {
 		ui.Bold.Render("  Run a command"),
 		"    " + p + " ! runs a command in the directory of the session on screen.",
 		"    tab completes a path and, when several match, lists them above the",
-		"    prompt. up/down go through the last 50 commands run, the last first.",
+		"    prompt; tab again shows the next ones. up/down go through the last 50",
+		"    commands run, the last first.",
 		"",
 		ui.Bold.Render("  Fork"),
 		"    " + p + " C starts a new session that goes on from a copy of the",
