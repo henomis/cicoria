@@ -148,6 +148,11 @@ func TestMatchLine(t *testing.T) {
 			t.Errorf("matchLine(%d, %d) = %q %d, want %q %d", tt.from, tt.width, got, n, tt.want, tt.n)
 		}
 	}
+
+	// One-letter names that fill the line exactly all fit.
+	if got, n := matchLine(strings.Split("abcdefgh", ""), 0, 23); n != 8 {
+		t.Errorf("matchLine lists %d of 8 names: %q", n, got)
+	}
 }
 
 // Tab again shows the next matches, and the first again after the last; any
@@ -167,7 +172,14 @@ func TestTabPagesMatches(t *testing.T) {
 		}
 	}
 
+	// The screen shows the page tab went to.
+	m.height = 10
 	m.promptKey(tab)
+
+	if got := m.View().Content; !strings.Contains(got, "internal/  3-3 of 4") {
+		t.Errorf("the screen does not show the second page:\n%s", got)
+	}
+
 	m.promptKey(tea.KeyPressMsg{Code: 'w', Text: "w"})
 
 	if m.prompt.matches != nil || m.prompt.from != 0 {

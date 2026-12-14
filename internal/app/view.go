@@ -902,8 +902,9 @@ func (m *Model) renderStatus() string {
 // it says which ones are shown.
 func matchLine(matches []string, from, width int) (string, int) {
 	total, rest := len(matches), matches[from:]
-	// Each name takes at least three columns, so more never fit.
-	for n := min(len(rest), width/3); n > 0; n-- {
+	// Each name takes at least three columns, the space before the first
+	// being one and not two, so more never fit.
+	for n := min(len(rest), (width+1)/3); n > 0; n-- {
 		line := " " + strings.Join(rest[:n], "  ")
 		if n < total {
 			line += fmt.Sprintf("  %d-%d of %d", from+1, from+n, total)
