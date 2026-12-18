@@ -20,11 +20,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"syscall"
+	"text/tabwriter"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -40,6 +44,7 @@ const usage = `cicoria — a terminal workspace for supervising coding agents
 
 Usage:
   cicoria [flags] [directory]   open the workspace of a project (default: .)
+  cicoria ls                    list the cicorias kept alive on this machine
   cicoria keep [-config PATH] [-stop-after DURATION] directory
                                 hold cicoria for keep-alive (started by cicoria)
   cicoria hook [name]           report an agent hook event (used by agents)
@@ -75,6 +80,11 @@ func main() {
 			os.Exit(1)
 		}
 
+		return
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "ls" {
+		listKept(os.Stdout, time.Now())
 		return
 	}
 
@@ -150,6 +160,45 @@ func attachKeep(dir, configPath, stopAfter string, start bool) error {
 	}
 
 	return err
+}
+
+// listKept is "cicoria ls": one line for each cicoria kept alive.
+func listKept(w io.Writer, now time.Time) {
+	kept := keep.Kept()
+	if len(kept) == 0 {
+		_, _ = fmt.Fprintln(w, "No cicoria is kept alive.")
+		return
+	}
+
+	const gap = 3 // spaces between the dir and the rest
+
+	home, _ := os.UserHomeDir()
+	tw := tabwriter.NewWriter(w, 0, 0, gap, ' ', 0)
+
+	for _, in := range kept {
+		dir := in.Dir
+		if rest, ok := strings.CutPrefix(dir, home); home != "" && ok && (rest == "" || rest[0] == '/') {
+			dir = "~" + rest
+		}
+
+		since := in.Since.Local()
+
+		at := since.Format("15:04")
+		if y, m, d := since.Date(); y != now.Year() || m != now.Month() || d != now.Day() {
+			at = since.Format("2006-01-02")
+		}
+
+		switch {
+		case !in.OK:
+			_, _ = fmt.Fprintf(tw, "%s\tkept by another version of cicoria\n", dir)
+		case in.Attached:
+			_, _ = fmt.Fprintf(tw, "%s\tattached: %s on %s since %s\n", dir, in.TTY, in.From, at)
+		default:
+			_, _ = fmt.Fprintf(tw, "%s\tdetached since %s\n", dir, at)
+		}
+	}
+
+	_ = tw.Flush()
 }
 
 // released is the version of a released binary, set when it is built.

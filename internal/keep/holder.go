@@ -103,6 +103,7 @@ func Hold(dir string, args []string, stopAfter time.Duration) (int, error) {
 	logger.Printf("listening on %s for %s", sock, dir)
 
 	h := &holder{
+		dir:       dir,
 		argv:      append([]string{exe}, args...),
 		env:       append(os.Environ(), EnvSocket+"="+sock),
 		logger:    logger,
@@ -114,6 +115,7 @@ func Hold(dir string, args []string, stopAfter time.Duration) (int, error) {
 
 // holder runs one child on a PTY and lends it to one client at a time.
 type holder struct {
+	dir     string // the workspace, as info tells it
 	argv    []string
 	env     []string
 	logger  *log.Logger
@@ -125,6 +127,8 @@ type holder struct {
 	mu         sync.Mutex
 	client     *sink
 	clientBy   string
+	clientHi   hello     // the client's hello, for info
+	since      time.Time // see Info
 	modes      modes
 	ptmx       *os.File
 	child      *os.Process
@@ -137,6 +141,10 @@ type holder struct {
 // serve accepts clients on ln until the child ends, and returns its status.
 func (h *holder) serve(ln net.Listener) int {
 	h.exited = make(chan int, 1)
+
+	h.mu.Lock()
+	h.since = time.Now()
+	h.mu.Unlock()
 
 	go func() {
 		for {
@@ -187,7 +195,16 @@ func (h *holder) attach(p *peer) {
 	_ = p.SetReadDeadline(time.Time{})
 
 	var hi hello
-	if err = json.Unmarshal(line, &hi); err != nil || hi.V != Version || hi.Op != opAttach && hi.Op != opDetach {
+
+	err = json.Unmarshal(line, &hi)
+
+	// Info is answered whatever the version, so that any cicoria ls lists this one.
+	if err == nil && hi.Op == opInfo {
+		_ = writeJSON(p, h.info())
+		return
+	}
+
+	if err != nil || hi.V != Version || hi.Op != opAttach && hi.Op != opDetach {
 		_ = writeJSON(p, reply{V: Version, Why: "version"})
 		return
 	}
@@ -263,7 +280,7 @@ func (h *holder) leave(p *peer, by string) {
 		}
 
 		h.client.finish()
-		h.client = nil
+		h.client, h.since = nil, time.Now()
 		h.unwatched()
 	}
 
@@ -320,7 +337,7 @@ func (h *holder) detachAsked(pid int) {
 		c.queue(frameDetach, []byte{detachAsked})
 		c.finish()
 
-		h.client = nil
+		h.client, h.since = nil, time.Now()
 		h.unwatched()
 	}
 
@@ -332,6 +349,19 @@ func (h *holder) detachAsked(pid int) {
 	}
 
 	h.logger.Printf("detach asked by cicoria, pid %d", pid)
+}
+
+// info says what the holder holds and who watches it.
+func (h *holder) info() Info {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	in := Info{V: Version, OK: true, Dir: h.dir, Attached: h.client != nil, Since: h.since}
+	if in.Attached {
+		in.TTY, in.From = h.clientHi.TTY, h.clientHi.From
+	}
+
+	return in
 }
 
 // unwatched starts the stop-after timer: with no client for stopAfter, the
@@ -381,7 +411,7 @@ func (h *holder) take(p *peer, hi hello, by string) (bool, string) {
 		old.queue(frameDetach, []byte{detachTakeover})
 		old.finish()
 
-		h.client, kicked = nil, true
+		h.client, h.since, kicked = nil, time.Now(), true
 		h.logger.Printf("taken over from %s", h.clientBy)
 	}
 
@@ -423,7 +453,7 @@ func (h *holder) take(p *peer, hi hello, by string) (bool, string) {
 		return false, failed()
 	}
 
-	h.client, h.clientBy = newSink(p), by
+	h.client, h.clientBy, h.clientHi, h.since = newSink(p), by, hi, time.Now()
 
 	if h.idle != nil {
 		h.idle.Stop()

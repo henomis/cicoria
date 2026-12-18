@@ -3678,6 +3678,20 @@ func (w *workspace) keepSocket() string {
 	return socks[0]
 }
 
+// ls is what "cicoria ls" prints.
+func (w *workspace) ls() string {
+	w.t.Helper()
+	cmd := exec.Command(w.bin, "ls")
+	cmd.Env = w.env
+
+	out, err := cmd.Output()
+	if err != nil {
+		w.t.Fatalf("cicoria ls: %v", err)
+	}
+
+	return string(out)
+}
+
 // keepLog is the holder's log, or "".
 func (w *workspace) keepLog() string {
 	logs, _ := filepath.Glob(filepath.Join(filepath.Dir(w.dir), "state", "cicoria", "*", "keep.log"))
@@ -3775,6 +3789,10 @@ func TestKeepAlive(t *testing.T) {
 	w.line("again")
 	w.see("got again")
 
+	if out := w.ls(); !strings.Contains(out, "project") || !strings.Contains(out, "attached: ") {
+		t.Fatalf("ls while held:\n%s", out)
+	}
+
 	// (b) A second terminal asks, and on yes the first one ends.
 	first := w.tm
 	w.launchKeep()
@@ -3796,6 +3814,10 @@ func TestKeepAlive(t *testing.T) {
 		t.Fatal("the holder went with a detach")
 	}
 
+	if out := w.ls(); !strings.Contains(out, "project") || !strings.Contains(out, "detached since ") {
+		t.Fatalf("ls after a detach:\n%s", out)
+	}
+
 	// (d) Plain cicoria shows the held one; ctrl+a q stops it, the client
 	// ends well, and the holder and its socket go.
 	w.launch(140, 40)
@@ -3807,6 +3829,10 @@ func TestKeepAlive(t *testing.T) {
 	}
 
 	w.noSocket()
+
+	if out := w.ls(); out != "No cicoria is kept alive.\n" {
+		t.Fatalf("ls after quit:\n%s", out)
+	}
 
 	if out, _ := exec.Command("pgrep", "-f", w.bin+" keep").Output(); len(out) > 0 {
 		t.Fatalf("a holder runs after quit: %s", out)

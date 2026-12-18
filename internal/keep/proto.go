@@ -66,6 +66,7 @@ const (
 	bufSize   = 32 << 10 // what one read takes from a terminal
 	opAttach  = "attach"
 	opDetach  = "detach" // from the cicoria the holder runs
+	opInfo    = "info"   // from anyone: what the holder holds, read-only
 )
 
 // maxSocketPath is the longest socket path macOS takes.
@@ -89,6 +90,19 @@ type reply struct {
 	OK  bool   `json:"ok"`
 	Why string `json:"why,omitempty"`
 	By  string `json:"by,omitempty"`
+}
+
+// Info is the holder's answer to an info hello. Since is when the client
+// attached, or when the last one left, or when the holder started. OK
+// false is a holder of another version, which refused the hello.
+type Info struct {
+	V        int       `json:"v"`
+	OK       bool      `json:"ok"`
+	Dir      string    `json:"dir"`
+	Attached bool      `json:"attached"`
+	TTY      string    `json:"tty,omitempty"`
+	From     string    `json:"from,omitempty"`
+	Since    time.Time `json:"since"`
 }
 
 // helloEnv are the variables a client passes on, for the child it starts.
