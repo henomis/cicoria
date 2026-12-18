@@ -79,6 +79,9 @@ type Config struct {
 	// UpdateCheck asks GitHub, when a released cicoria starts, whether a
 	// newer release is out, and says so on the status line.
 	UpdateCheck bool `toml:"update_check"`
+	// KeepAlive keeps cicoria, and so its agents, running when its terminal
+	// goes away: "cicoria" in the same directory shows it again.
+	KeepAlive bool `toml:"keep_alive"`
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
 	WebAddress string `toml:"web_address"`
