@@ -241,7 +241,8 @@ func (m *Model) settingsItems(w int) []settingsItem {
 		}
 
 		if len(entries) > 0 {
-			items = append(items, settingsItem{section: g}, settingsItem{row: settingRow(w, "setting", "type", "default", "meaning")})
+			head := settingRow(w, "setting", "type", "default", "meaning")
+			items = append(items, settingsItem{section: g}, settingsItem{row: head})
 			items = append(items, entries...)
 		}
 	}

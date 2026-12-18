@@ -45,36 +45,43 @@ const (
 
 const allowedBool = "true or false"
 
+// Types shown in the settings page's type column.
+const (
+	typeBool   = "boolean"
+	typeNumber = "number"
+	typePath   = "string path"
+)
+
 // Settings lists every key of the file but the [agents] and [[worktree]]
 // tables, which the settings page shows apart.
 //
 //nolint:lll // one row per setting reads best
 var Settings = []Setting{
 	{"prefix", GroupScreen, "The key that starts a command", "a key, such as \"ctrl+a\" or \"ctrl+b\"", "string key"},
-	{"left_panel", GroupScreen, "Open with sessions and files shown", allowedBool, "boolean"},
-	{"right_panel", GroupScreen, "Open with changes and the queue shown", allowedBool, "boolean"},
-	{"ignored_files", GroupScreen, "Open with the files git ignores in the files panel", allowedBool, "boolean"},
+	{"left_panel", GroupScreen, "Open with sessions and files shown", allowedBool, typeBool},
+	{"right_panel", GroupScreen, "Open with changes and the queue shown", allowedBool, typeBool},
+	{"ignored_files", GroupScreen, "Open with the files git ignores in the files panel", allowedBool, typeBool},
 	{"changes", GroupScreen, "What the changes panel counts when cicoria opens", "\"uncommitted\" or \"session\"", "string uncommitted|session"},
-	{"animations", GroupScreen, "ASCII art when cicoria opens and quits, and a session starts or ends", allowedBool, "boolean"},
-	{"update_check", GroupScreen, "Say on the status line when a newer cicoria is out; asks GitHub at start", allowedBool, "boolean"},
-	{"health.meter", GroupScreen, "Show the load meter under the files panel", allowedBool, "boolean"},
+	{"animations", GroupScreen, "ASCII art when cicoria opens and quits, and a session starts or ends", allowedBool, typeBool},
+	{"update_check", GroupScreen, "Say on the status line when a newer cicoria is out; asks GitHub at start", allowedBool, typeBool},
+	{"health.meter", GroupScreen, "Show the load meter under the files panel", allowedBool, typeBool},
 	{"default_agent", GroupSessions, "The agent of the first session of a new workspace", "claude, copilot, codex, shell or an agent of yours", "string agent name"},
-	{"close_on_exit", GroupSessions, "Close a session when its agent's process ends", allowedBool, "boolean"},
-	{"agent_messages", GroupSessions, "Give agents the tools to message or ask other sessions", allowedBool, "boolean"},
-	{"usage", GroupSessions, "Show how full a Claude Code session is, in place of your own status line", allowedBool, "boolean"},
-	{"health.warn_agents", GroupSessions, "Warn when a new session makes this many agents work at once", "0 for never, or more", "number"},
-	{"notify", GroupNotifications, "A notice when a session not on screen needs input, or as notify_on says", allowedBool, "boolean"},
+	{"close_on_exit", GroupSessions, "Close a session when its agent's process ends", allowedBool, typeBool},
+	{"agent_messages", GroupSessions, "Give agents the tools to message or ask other sessions", allowedBool, typeBool},
+	{"usage", GroupSessions, "Show how full a Claude Code session is, in place of your own status line", allowedBool, typeBool},
+	{"health.warn_agents", GroupSessions, "Warn when a new session makes this many agents work at once", "0 for never, or more", typeNumber},
+	{"notify", GroupNotifications, "A notice when a session not on screen needs input, or as notify_on says", allowedBool, typeBool},
 	{"notify_via", GroupNotifications, "How the notice of notify reaches you", "\"desktop\", \"terminal\" (works over SSH) or \"bell\"", "string desktop|terminal|bell"},
 	{"notify_on", GroupNotifications, "What notify and notify_command are for", "a list of \"needs-input\", \"failed\" and \"done\"", "list needs-input|failed|done"},
 	{"notify_command", GroupNotifications, "A command run then too, even with notify off, to send the alert elsewhere", "a command line, such as [\"ntfy\", \"publish\", \"topic\"]", "list"},
 	{"web_address", GroupWeb, "Where the web cockpit listens; port 0 picks a free one", "a host and a port, such as \"127.0.0.1:0\"", "string host:port"},
-	{"web_cert", GroupWeb, "A certificate for the web cockpit, which then uses https", "\"\" for none, or the path of a PEM file", "string path"},
-	{"web_key", GroupWeb, "The key of web_cert", "\"\" for none, or the path of a PEM file", "string path"},
-	{"port_base", GroupWeb, "The first port given to sessions, in CICORIA_PORT", "0 for none, or a port from 1024", "number"},
-	{"ports_per_session", GroupWeb, "How many ports each session has to itself", "1 or more", "number"},
-	{"worktree_dir", GroupWorktrees, "Where worktrees go, as <worktree_dir>/<repository>/<session>", "\"\" for next to the repository, or a path", "string path"},
+	{"web_cert", GroupWeb, "A certificate for the web cockpit, which then uses https", "\"\" for none, or the path of a PEM file", typePath},
+	{"web_key", GroupWeb, "The key of web_cert", "\"\" for none, or the path of a PEM file", typePath},
+	{"port_base", GroupWeb, "The first port given to sessions, in CICORIA_PORT", "0 for none, or a port from 1024", typeNumber},
+	{"ports_per_session", GroupWeb, "How many ports each session has to itself", "1 or more", typeNumber},
+	{"worktree_dir", GroupWorktrees, "Where worktrees go, as <worktree_dir>/<repository>/<session>", "\"\" for next to the repository, or a path", typePath},
 	{"timeline.text", GroupHistory, "What the timeline keeps of what you send and agents answer", "\"none\", \"preview\" or \"full\"", "string none|preview|full"},
-	{"timeline.keep_days", GroupHistory, "How many days of history are kept", "1 or more", "number"},
+	{"timeline.keep_days", GroupHistory, "How many days of history are kept", "1 or more", typeNumber},
 }
 
 // Value returns the value of key in c as it would be written in the file,
