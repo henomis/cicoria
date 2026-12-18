@@ -303,3 +303,106 @@ func TestHolderOutputAfterWriteTimeout(t *testing.T) {
 		t.Errorf("got %q, want the late output", out)
 	}
 }
+
+// With no client for stopAfter the child is stopped and serve returns; a
+// client attaching meanwhile cancels the timer.
+func TestHolderStopAfter(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "k.sock")
+
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const stopAfter = 300 * time.Millisecond
+
+	h := &holder{argv: []string{"cat"}, logger: log.New(io.Discard, "", 0), stopAfter: stopAfter}
+	done := make(chan int, 1)
+
+	go func() { done <- h.serve(ln) }()
+
+	attach := func() *peer {
+		c, dialErr := net.Dial("unix", sock)
+		if dialErr != nil {
+			t.Fatal(dialErr)
+		}
+
+		p, _, handErr := hand(c, hello{V: Version, Op: opAttach, Cols: 80, Rows: 24})
+		if handErr != nil {
+			t.Fatal(handErr)
+		}
+
+		return p
+	}
+
+	_ = attach().Close()
+
+	time.Sleep(stopAfter / 3)
+
+	second := attach()
+
+	select {
+	case <-done:
+		t.Fatal("stopped with a client attached")
+	case <-time.After(2 * stopAfter):
+	}
+
+	_ = second.Close()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the holder did not stop with no client")
+	}
+}
+
+// A detach asked by anyone but the child is refused, and the client stays.
+func TestHolderDetachOnlyFromChild(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "k.sock")
+
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &holder{argv: []string{"cat"}, logger: log.New(io.Discard, "", 0)}
+
+	go h.serve(ln)
+
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p, _, err := hand(c, hello{V: Version, Op: opAttach, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = p.Close() }()
+
+	if err = Detach(sock); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(100 * time.Millisecond)
+
+	h.mu.Lock()
+	still := h.client != nil
+	h.mu.Unlock()
+
+	if _, known := peerPID(p.Conn); known && !still {
+		t.Error("a detach from outside cicoria let the client go")
+	}
+
+	// As the child would ask it.
+	h.detachAsked(0)
+
+	h.mu.Lock()
+	still = h.client != nil
+	h.mu.Unlock()
+
+	if still {
+		t.Error("the client stayed after a detach")
+	}
+}

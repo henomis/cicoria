@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -287,7 +288,10 @@ func baseCommand(o LaunchOpts, argv []string) *exec.Cmd {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = o.Dir
 
-	cmd.Env = append(cmd.Environ(),
+	// The keep-alive socket lets its holder be told to detach: it is cicoria's alone.
+	env := slices.DeleteFunc(cmd.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "CICORIA_KEEP=") })
+
+	cmd.Env = append(env,
 		ipc.EnvSocket+"="+o.Socket,
 		ipc.EnvSession+"="+o.SessionID,
 		ipc.EnvKey+"="+o.Key,

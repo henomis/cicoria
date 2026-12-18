@@ -33,6 +33,7 @@ import (
 	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/git"
+	"github.com/henomis/cicoria/internal/keep"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -97,6 +98,23 @@ func init() {
 		{"?", "Help", func(m *Model) tea.Cmd { m.helpFrom, m.mode, m.helpTop = m.mode, modeHelp, 0; return nil }, true},
 		{"q", "Quit", (*Model).askQuit, true},
 	}
+
+	// Only a cicoria held for keep-alive has a terminal to let go of.
+	if os.Getenv(keep.EnvSocket) != "" {
+		commands = append(commands, command{
+			"D", "Detach: give the terminal back, and leave cicoria and its agents running", (*Model).detach, true,
+		})
+	}
+}
+
+// detach asks the keep-alive holder to let the terminal go; cicoria and its
+// agents go on.
+func (m *Model) detach() tea.Cmd {
+	if err := keep.Detach(os.Getenv(keep.EnvSocket)); err != nil {
+		m.say("cannot detach: " + err.Error())
+	}
+
+	return nil
 }
 
 // runPrefix runs the command bound to a key pressed after the prefix.

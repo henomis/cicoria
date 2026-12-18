@@ -114,7 +114,7 @@ func Attach(dir string, args []string) (int, error) {
 
 	fmt.Print(pushTitle)
 
-	status, takenOver, err := relay(p, r, stdin, out)
+	status, why, err := relay(p, r, stdin, out)
 
 	// Stop sending what the terminal types, then throw away what it sent
 	// meanwhile, so that no late reply lands in the shell.
@@ -125,17 +125,22 @@ func Attach(dir string, args []string) (int, error) {
 	_ = term.Restore(in, state)
 	_ = flushInput(in)
 
-	if takenOver {
+	switch why {
+	case detachTakeover:
 		fmt.Println("cicoria was taken over by another terminal; it is still running.")
+	case detachAsked:
+		fmt.Printf("cicoria is still running. Run cicoria -keep %s to see it again.\n", dir)
+	case detachIdle:
+		fmt.Println("cicoria stopped: no terminal was attached for too long.")
 	}
 
 	return status, err
 }
 
 // relay copies the terminal to the holder and back until the holder says
-// goodbye or goes. It returns cicoria's status and whether another
-// terminal took the screen.
-func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, bool, error) {
+// goodbye or goes. It returns cicoria's status and the reason of a detach,
+// or noDetach.
+func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, byte, error) {
 	winch := make(chan os.Signal, 1)
 	signal.Notify(winch, syscall.SIGWINCH)
 
@@ -167,22 +172,26 @@ func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, bool, error) {
 	for {
 		t, payload, err := readFrame(r)
 		if err != nil {
-			return 1, false, errors.New("lost the connection to the keep-alive holder")
+			return 1, noDetach, errors.New("lost the connection to the keep-alive holder")
 		}
 
 		switch t {
 		case frameOutput:
 			if _, err = os.Stdout.Write(payload); err != nil {
-				return 1, false, err
+				return 1, noDetach, err
 			}
 		case frameExit:
 			if len(payload) == 1 {
-				return int(payload[0]), false, nil
+				return int(payload[0]), noDetach, nil
 			}
 
-			return 1, false, nil
+			return 1, noDetach, nil
 		case frameDetach:
-			return 0, len(payload) == 1 && payload[0] == detachTakeover, nil
+			if len(payload) == 1 {
+				return 0, payload[0], nil
+			}
+
+			return 0, detachAsked, nil
 		}
 	}
 }
@@ -278,4 +287,24 @@ func startHolder(sock string, args []string) (net.Conn, error) {
 	}
 
 	return nil, errors.New(msg)
+}
+
+// Detach asks the holder on sock to let its terminal go, leaving cicoria
+// running. It is sent by the cicoria the holder runs.
+func Detach(sock string) error {
+	conn, err := net.DialTimeout("unix", sock, writeTimeout)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+
+	data, err := json.Marshal(hello{V: Version, Op: opDetach})
+	if err != nil {
+		return err
+	}
+
+	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_, err = conn.Write(append(data, '\n'))
+
+	return err
 }

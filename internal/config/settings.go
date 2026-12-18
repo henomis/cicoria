@@ -67,6 +67,7 @@ var Settings = []Setting{
 	{"health.meter", GroupScreen, "Show the load meter under the files panel", allowedBool, typeBool},
 	{"default_agent", GroupSessions, "The agent of the first session of a new workspace", "claude, copilot, codex, shell or an agent of yours", "string agent name"},
 	{"keep_alive", GroupSessions, "Keep cicoria and its agents running when its terminal goes away", allowedBool, typeBool},
+	{"keep_alive_stop_after", GroupSessions, "With keep-alive on, stop cicoria and its agents after that long with no terminal", "a duration such as \"30m\", or \"\" for never", "string duration"},
 	{"close_on_exit", GroupSessions, "Close a session when its agent's process ends", allowedBool, typeBool},
 	{"agent_messages", GroupSessions, "Give agents the tools to message or ask other sessions", allowedBool, typeBool},
 	{"usage", GroupSessions, "Show how full a Claude Code session is, in place of your own status line", allowedBool, typeBool},

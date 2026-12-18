@@ -46,7 +46,13 @@ const (
 const (
 	detachAsked    byte = 0
 	detachTakeover byte = 1
+	detachIdle     byte = 2
+	noDetach       byte = 0xff // relay ended without a detach
 )
+
+// EnvSocket names the holder's socket in the environment of the cicoria it
+// runs, and only there.
+const EnvSocket = "CICORIA_KEEP"
 
 // maxFrame is the largest payload a frame carries.
 const maxFrame = 1 << 20
@@ -56,6 +62,7 @@ const (
 	resizeLen = 4        // a resize frame's payload
 	bufSize   = 32 << 10 // what one read takes from a terminal
 	opAttach  = "attach"
+	opDetach  = "detach" // from the cicoria the holder runs
 )
 
 // maxSocketPath is the longest socket path macOS takes.
