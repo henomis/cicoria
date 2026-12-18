@@ -104,13 +104,16 @@ func Hold(dir string, args []string) (int, error) {
 
 // holder runs one child on a PTY and lends it to one client at a time.
 type holder struct {
-	argv   []string
-	env    []string
-	logger *log.Logger
+	argv    []string
+	env     []string
+	logger  *log.Logger
+	timeout time.Duration // of its peers; writeTimeout when 0
 
+	focusMu    sync.Mutex // see attach
 	mu         sync.Mutex
-	client     *peer
+	client     *sink
 	clientBy   string
+	modes      modes
 	ptmx       *os.File
 	cols, rows int
 	exited     chan int // gets the child's status once it ends
@@ -128,7 +131,7 @@ func (h *holder) serve(ln net.Listener) int {
 				return
 			}
 
-			go h.attach(&peer{Conn: c})
+			go h.attach(&peer{Conn: c, timeout: h.timeout})
 		}
 	}()
 
@@ -159,7 +162,7 @@ func (h *holder) serve(ln net.Listener) int {
 func (h *holder) attach(p *peer) {
 	defer func() { _ = p.Close() }()
 
-	_ = p.SetReadDeadline(time.Now().Add(writeTimeout))
+	_ = p.SetReadDeadline(p.deadline())
 	r := bufio.NewReader(p)
 
 	line, err := r.ReadSlice('\n')
@@ -177,20 +180,25 @@ func (h *holder) attach(p *peer) {
 
 	by := fmt.Sprintf("%s on %s, since %s", hi.TTY, hi.From, time.Now().Format("15:04"))
 
-	if !h.take(p, hi, by) {
+	// Focus reports are written outside h.mu, so that a child not reading
+	// its input cannot stop the relay of its output; focusMu keeps a
+	// leaving client's focus-lost before the next one's focus-gained.
+	h.focusMu.Lock()
+
+	ok, focus := h.take(p, hi, by)
+	if ok && focus {
+		_, _ = h.ptmx.Write([]byte(focusIn))
+	}
+
+	h.focusMu.Unlock()
+
+	if !ok {
 		return
 	}
 
 	h.logger.Printf("attached: %s", by)
 
-	defer func() {
-		h.mu.Lock()
-		if h.client == p {
-			h.client = nil
-		}
-		h.mu.Unlock()
-		h.logger.Printf("detached: %s", by)
-	}()
+	defer h.leave(p, by)
 
 	for {
 		t, payload, readErr := readFrame(r)
@@ -202,23 +210,18 @@ func (h *holder) attach(p *peer) {
 		case frameInput:
 			// After a takeover the old client's buffered frames are dropped.
 			h.mu.Lock()
-			mine := h.client == p
+			mine := h.is(p)
 			h.mu.Unlock()
 
-			if !mine {
-				return
+			if mine {
+				_, _ = h.ptmx.Write(payload)
 			}
-
-			_, _ = h.ptmx.Write(payload)
 		case frameResize:
 			if len(payload) == resizeLen {
 				h.mu.Lock()
-				if h.client != p {
-					h.mu.Unlock()
-					return
+				if h.is(p) {
+					h.resize(int(binary.BigEndian.Uint16(payload)), int(binary.BigEndian.Uint16(payload[2:])))
 				}
-
-				h.resize(int(binary.BigEndian.Uint16(payload)), int(binary.BigEndian.Uint16(payload[2:])))
 				h.mu.Unlock()
 			}
 		case frameDetach:
@@ -227,26 +230,60 @@ func (h *holder) attach(p *peer) {
 	}
 }
 
-// take makes p the client, or tells it why not. The reply is written under
-// the lock, so no output frame goes out before it.
-func (h *holder) take(p *peer, hi hello, by string) bool {
+// leave forgets p, a client that went, and tells the child focus was lost.
+func (h *holder) leave(p *peer, by string) {
+	h.focusMu.Lock()
+	defer h.focusMu.Unlock()
+
+	h.mu.Lock()
+
+	why := "gone"
+
+	gone := h.is(p)
+	if gone {
+		if r := h.client.reason(); r != "" {
+			why = r
+		}
+
+		h.client.finish()
+		h.client = nil
+	}
+
+	lost := gone && h.modes.on[focusMode]
+	h.mu.Unlock()
+
+	if lost {
+		_, _ = h.ptmx.Write([]byte(focusOut))
+	}
+
+	h.logger.Printf("detached: %s (%s)", by, why)
+}
+
+// is says whether p is the client. Called with h.mu held.
+func (h *holder) is(p *peer) bool { return h.client != nil && h.client.p == p }
+
+// take makes p the client, or tells it why not, and says whether the child
+// wants to hear that focus came back. The reply and the modes on are
+// written under the lock, so they go out before any output frame.
+func (h *holder) take(p *peer, hi hello, by string) (bool, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if old := h.client; old != nil {
 		if !hi.Takeover {
 			_ = writeJSON(p, reply{V: Version, Why: "busy", By: h.clientBy})
-			return false
+			return false, false
 		}
 
-		_ = old.send(frameDetach, []byte{detachTakeover})
-		_ = old.Close()
+		old.queue(frameDetach, []byte{detachTakeover})
+		old.finish()
 
+		h.client = nil
 		h.logger.Printf("taken over from %s", h.clientBy)
 	}
 
 	if h.stopped {
-		return false
+		return false, false
 	}
 
 	if h.ptmx == nil {
@@ -257,19 +294,22 @@ func (h *holder) take(p *peer, hi hello, by string) bool {
 			h.stopped = true
 			h.exited <- 1
 
-			return false
+			return false, false
 		}
 	} else {
 		h.resize(hi.Cols, hi.Rows)
 	}
 
 	if writeJSON(p, reply{V: Version, OK: true}) != nil {
-		return false
+		return false, false
 	}
 
-	h.client, h.clientBy = p, by
+	h.client, h.clientBy = newSink(p), by
+	if replay := h.modes.replay(); len(replay) > 0 {
+		h.client.queue(frameOutput, replay)
+	}
 
-	return true
+	return true, h.modes.on[focusMode]
 }
 
 // start runs the child on a new PTY with the first client's size and
@@ -314,9 +354,10 @@ func (h *holder) relay(cmd *exec.Cmd) {
 		n, err := h.ptmx.Read(buf)
 		if n > 0 {
 			h.mu.Lock()
-			if c := h.client; c != nil && c.send(frameOutput, buf[:n]) != nil {
-				_ = c.Close()
-				h.client = nil
+			h.modes.scan(buf[:n])
+
+			if c := h.client; c != nil {
+				c.queue(frameOutput, buf[:n]) // a client dropped is logged as it detaches
 			}
 			h.mu.Unlock()
 		}
@@ -339,8 +380,9 @@ func (h *holder) relay(cmd *exec.Cmd) {
 
 	h.mu.Lock()
 	if c := h.client; c != nil {
-		_ = c.send(frameExit, []byte{byte(status)}) //nolint:gosec // exit statuses fit
-		_ = c.Close()
+		c.queue(frameExit, []byte{byte(status)}) //nolint:gosec // exit statuses fit
+		c.finish()
+
 		h.client = nil
 	}
 	h.mu.Unlock()
@@ -377,8 +419,123 @@ func writeJSON(p *peer, v any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	_ = p.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_ = p.SetWriteDeadline(p.deadline())
 	_, err = p.Write(append(data, '\n'))
 
 	return err
+}
+
+// Focus reports, written to the child when a terminal comes and goes.
+const (
+	focusIn  = "\x1b[I"
+	focusOut = "\x1b[O"
+)
+
+// maxQueued is how far behind a client may be before it is dropped as dead.
+const maxQueued = 4 << 20
+
+// sink writes frames to one client from a goroutine of its own, so that a
+// slow client never stops the relay of the child's output.
+type sink struct {
+	p *peer
+
+	mu   sync.Mutex
+	buf  []byte // frames not written yet
+	dead bool   // dropped: too far behind, or a write failed
+	why  string // why it was dropped
+	done bool   // to be closed once buf is written
+	wake chan struct{}
+}
+
+func newSink(p *peer) *sink {
+	_ = p.SetWriteDeadline(time.Time{}) // left by the reply
+	s := &sink{p: p, wake: make(chan struct{}, 1)}
+
+	go s.run()
+
+	return s
+}
+
+// queue adds a frame. A client more than maxQueued behind is closed, and
+// queue then says false.
+func (s *sink) queue(t byte, payload []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.dead {
+		return false
+	}
+
+	if len(s.buf)+headLen+len(payload) > maxQueued {
+		s.dead, s.why = true, fmt.Sprintf("more than %d bytes behind", maxQueued)
+		_ = s.p.Close()
+		s.poke()
+
+		return false
+	}
+
+	s.buf = appendFrame(s.buf, t, payload)
+	s.poke()
+
+	return true
+}
+
+// finish closes the connection once the frames queued are written, or
+// after writeTimeout to a client that does not read them.
+func (s *sink) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.done = true
+	_ = s.p.SetWriteDeadline(s.p.deadline())
+	s.poke()
+}
+
+func (s *sink) poke() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *sink) run() {
+	var err error
+
+	defer func() {
+		_ = s.p.Close()
+
+		s.mu.Lock()
+		if err != nil && s.why == "" {
+			s.why = err.Error()
+		}
+
+		s.dead, s.buf = true, nil
+		s.mu.Unlock()
+	}()
+
+	for range s.wake {
+		s.mu.Lock()
+		b, done := s.buf, s.done
+		s.buf = nil
+		s.mu.Unlock()
+
+		if _, err = s.p.Write(b); err != nil || done && s.empty() {
+			return
+		}
+	}
+}
+
+// reason is why the client was dropped, or "".
+func (s *sink) reason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.why
+}
+
+func (s *sink) empty() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.buf) == 0
 }

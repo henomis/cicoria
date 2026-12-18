@@ -147,3 +147,159 @@ func TestHolderBusyTakeover(t *testing.T) {
 		t.Fatal("the holder did not end with its child")
 	}
 }
+
+func TestModes(t *testing.T) {
+	var m modes
+
+	// Split inside sequences, several parameters, set then reset, the
+	// keyboard protocol pushed twice and popped once, modifyOtherKeys.
+	for _, chunk := range []string{
+		"hello\x1b[?1049h\x1b[?10", "00;1006;1004h text \x1b", "[?1006l\x1b[>1u\x1b[>3u\x1b[<u",
+		"\x1b[?2026h\x1b[2J\x1b]0;title\a\x1b[?25l\x1b[>4;2m\x1b[1m",
+	} {
+		m.scan([]byte(chunk))
+	}
+
+	want := "\x1b[?25l\x1b[?1000h\x1b[?1004h\x1b[?1006l\x1b[?1049h\x1b[>4;2m\x1b[>1u"
+	if got := string(m.replay()); got != want {
+		t.Errorf("replay = %q, want %q", got, want)
+	}
+
+	if !m.on[focusMode] || !m.on[syncMode] {
+		t.Errorf("modes on = %v", m.on)
+	}
+
+	m.scan([]byte("\x1b[?1004;1049;1000l\x1b[<2u\x1b[>4m\x1b[?25h"))
+
+	want = "\x1b[?25h\x1b[?1000l\x1b[?1004l\x1b[?1006l\x1b[?1049l\x1b[>4m"
+	if got := string(m.replay()); got != want {
+		t.Errorf("after reset, replay = %q, want %q", got, want)
+	}
+}
+
+// A client that does not read is dropped once more than 4 MiB wait for it,
+// besides the frames being written.
+func TestSinkDropsSlowClient(t *testing.T) {
+	a, b := net.Pipe()
+	defer func() { _ = b.Close() }()
+
+	s := newSink(&peer{Conn: a})
+	chunk := make([]byte, maxFrame)
+
+	for i := range 3 * maxQueued / maxFrame {
+		if !s.queue(frameOutput, chunk) {
+			if i < maxQueued/maxFrame-1 { // frame heads take a little room
+				t.Fatalf("dropped after %d MiB", i)
+			}
+
+			return
+		}
+	}
+
+	t.Fatal("a client that never reads was not dropped")
+}
+
+// A terminal that attaches later is told the modes on first, and the child
+// hears that focus came back.
+func TestHolderReplaysModes(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "k.sock")
+
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &holder{argv: []string{"sh", "-c", `printf '\033[?1004h\033[?1049hready\n'; exec cat`}, logger: log.New(io.Discard, "", 0)}
+
+	go h.serve(ln)
+
+	attach := func() (*peer, *bufio.Reader) {
+		c, dialErr := net.Dial("unix", sock)
+		if dialErr != nil {
+			t.Fatal(dialErr)
+		}
+
+		p, r, helloErr := hand(c, hello{V: Version, Op: opAttach, Cols: 80, Rows: 24})
+		if helloErr != nil {
+			t.Fatal(helloErr)
+		}
+
+		return p, r
+	}
+
+	until := func(r *bufio.Reader, want string) string {
+		var out []byte
+
+		for !bytes.Contains(out, []byte(want)) {
+			typ, p, readErr := readFrame(r)
+			if readErr != nil || typ != frameOutput {
+				t.Fatalf("got %d %v before %q, after %q", typ, readErr, want, out)
+			}
+
+			out = append(out, p...)
+		}
+
+		return string(out)
+	}
+
+	first, r := attach()
+	until(r, "ready")
+
+	_ = first.Close()
+
+	time.Sleep(100 * time.Millisecond) // the holder sees the first one go
+
+	second, r := attach()
+	defer func() { _ = second.send(frameInput, []byte{4}) }()
+
+	if out := until(r, "[I"); !strings.HasPrefix(out, "\x1b[?1004h\x1b[?1049h") {
+		t.Errorf("a new terminal got %q, want the modes first", out)
+	}
+}
+
+// Output long after the reply still reaches the client: the reply's write
+// deadline does not stay on the connection.
+func TestHolderOutputAfterWriteTimeout(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "k.sock")
+
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &holder{
+		argv: []string{"sh", "-c", "sleep 0.5; echo late"}, logger: log.New(io.Discard, "", 0),
+		timeout: 100 * time.Millisecond,
+	}
+
+	go h.serve(ln)
+
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, r, err := hand(c, hello{V: Version, Op: opAttach, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out []byte
+
+	for {
+		typ, p, readErr := readFrame(r)
+		if readErr != nil {
+			t.Fatalf("lost the holder after %q: %v", out, readErr)
+		}
+
+		if typ == frameExit {
+			break
+		}
+
+		out = append(out, p...)
+	}
+
+	if !bytes.Contains(out, []byte("late")) {
+		t.Errorf("got %q, want the late output", out)
+	}
+}
