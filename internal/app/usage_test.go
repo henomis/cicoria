@@ -114,6 +114,26 @@ func TestUsageLimits(t *testing.T) {
 	}
 }
 
+// TestUsageModel shows the model and the effort on the first row, each
+// only when reported, and cuts the effort first when the box is narrow.
+func TestUsageModel(t *testing.T) {
+	for _, c := range []struct {
+		model, effort, want string
+		w                   int
+	}{
+		{"Opus 5.5", "medium", "│Opus 5.5 · medium", 40},
+		{"Opus 5.5", "", "│Opus 5.5 ", 40},
+		{"", "", "│ctx", 40},
+		{"Opus 5.5", "medium", "│Opus 5.5 · med…│", 17},
+	} {
+		u := &agent.Usage{Window: 1000, Model: c.model, Effort: c.effort}
+		box := renderUsage(u, rect{0, 0, c.w, usageH(u)}, time.Now())
+		if got := ansi.Strip(box[1]); !strings.HasPrefix(got, c.want) {
+			t.Errorf("first row %q, want %q", got, c.want)
+		}
+	}
+}
+
 // TestUsagePercentPadding pads a one-digit percent with a space, not a zero.
 func TestUsagePercentPadding(t *testing.T) {
 	u := &agent.Usage{Context: 5, Window: 1000}

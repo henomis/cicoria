@@ -72,7 +72,7 @@ while read -r cmd arg; do
           printf '%s' '{"hook_event_name":"UserPromptSubmit"}' | CICORIA_SESSION="$arg" CICORIA_KEY= "$CICORIA_BIN" hook
           echo "forged $?" ;;
     many) seq 1 100 ;;
-    usage) printf '{"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' |
+    usage) printf '{"model":{"display_name":"Opus 5.5"},"effort":{"level":"medium"},"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' |
           "$CICORIA_BIN" hook statusline
           echo "status line exit $?" ;;
     *)    echo "got $cmd $arg" ;;
@@ -1156,7 +1156,7 @@ func TestUsage(t *testing.T) {
 	w.gone("─ Usage ─")
 
 	w.line("usage")
-	w.see("status line exit 0", "─ Usage ─", "ctx", "62% · 124k/200k", "5h", "95% · ")
+	w.see("status line exit 0", "─ Usage ─", "Opus 5.5 · medium", "ctx", "62% · 124k/200k", "5h", "95% · ")
 	w.gone("my-own-status")
 	w.quit()
 }
