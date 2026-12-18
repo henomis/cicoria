@@ -39,6 +39,7 @@ type Caller func(ipc.Event) (ipc.Reply, error)
 func Serve(ctx context.Context, args []string, version string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	session := fs.String("session", "", "the session the agent runs in")
+	key := fs.String("key", "", "the secret of the session's process")
 
 	socket := fs.String("socket", "", "the socket of the running cicoria")
 	if err := fs.Parse(args); err != nil {
@@ -49,7 +50,10 @@ func Serve(ctx context.Context, args []string, version string) error {
 		return errors.New("mcp: -session and -socket are required")
 	}
 
-	call := func(ev ipc.Event) (ipc.Reply, error) { return ipc.Request(*socket, ev) }
+	call := func(ev ipc.Event) (ipc.Reply, error) {
+		ev.Key = *key
+		return ipc.Request(*socket, ev)
+	}
 
 	return New(*session, version, call).Run(ctx, &sdk.StdioTransport{})
 }

@@ -15,6 +15,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -172,7 +173,8 @@ func TestCallToShellRefused(t *testing.T) {
 // failed, does nothing.
 func TestExpiredCallDropped(t *testing.T) {
 	m, api, web := callsModel(t)
-	ev := ipc.Event{Session: web.ID, Call: &ipc.Call{Op: ipc.OpSend, To: "api", Text: "hi"}, Deadline: time.Now().Add(-time.Second)}
+	web.Key = "k"
+	ev := ipc.Event{Session: web.ID, Key: "k", Call: &ipc.Call{Op: ipc.OpSend, To: "api", Text: "hi"}, Deadline: time.Now().Add(-time.Second)}
 	m.handleHook(ev)
 
 	if len(api.Queue) != 0 {
@@ -184,6 +186,34 @@ func TestExpiredCallDropped(t *testing.T) {
 
 	if len(api.Queue) != 1 {
 		t.Errorf("a call in time was not queued: %+v", api.Queue)
+	}
+}
+
+// An event or a call that does not carry the current key of its session
+// is not from its agent, and does nothing.
+func TestEventKey(t *testing.T) {
+	m, api, web := callsModel(t)
+	work := json.RawMessage(`{"hook_event_name":"UserPromptSubmit"}`)
+
+	// A session never started has no key; an empty key must not match it.
+	m.handleHook(ipc.Event{Session: api.ID, Payload: work})
+
+	api.Key, web.Key = "api-key", "web-key"
+
+	for _, key := range []string{"", "web-key", "old-key"} {
+		m.handleHook(ipc.Event{Session: api.ID, Key: key, Payload: work})
+		m.handleHook(ipc.Event{Session: web.ID, Key: key + "x", Call: &ipc.Call{Op: ipc.OpSend, To: "api", Text: "hi"}})
+	}
+
+	if api.Status == agent.Working || len(api.Queue) != 0 {
+		t.Fatalf("a forged event was taken: status %v, queue %+v", api.Status, api.Queue)
+	}
+
+	m.handleHook(ipc.Event{Session: api.ID, Key: "api-key", Payload: work})
+	m.handleHook(ipc.Event{Session: web.ID, Key: "web-key", Call: &ipc.Call{Op: ipc.OpSend, To: "api", Text: "hi"}})
+
+	if api.Status != agent.Working || len(api.Queue) != 1 {
+		t.Errorf("the right key was not taken: status %v, queue %+v", api.Status, api.Queue)
 	}
 }
 

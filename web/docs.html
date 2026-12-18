@@ -560,7 +560,7 @@ and add a test for it.</pre>
       <p>cicoria never scrapes an integrated agent's screen for its status. It gives the agent process hooks, and the hooks report back:</p>
       <ol class="flow">
         <li><b>The agent runs a hook</b>On a prompt, a tool call, a notification or the end of a turn, it runs <code>cicoria hook</code> with a JSON payload on stdin.</li>
-        <li><b>The hook forwards it</b>It sends <code>{session, payload}</code> to the socket named in <code>CICORIA_SOCK</code>, for the session in <code>CICORIA_SESSION</code>, and always exits 0.</li>
+        <li><b>The hook forwards it</b>It sends <code>{session, key, payload}</code> to the socket named in <code>CICORIA_SOCK</code>, for the session in <code>CICORIA_SESSION</code> with the key in <code>CICORIA_KEY</code>, and always exits 0.</li>
         <li><b>The adapter reads it</b>Each agent's adapter turns the event into an update: status, turn ended, file touched, conversation ID, answer.</li>
         <li><b>The workspace acts</b>The session's mark changes, a notification may fire, and on a turn's end the next queued message goes out.</li>
       </ol>
@@ -686,6 +686,7 @@ teardown = ["docker", "compose", "down"]</pre>
         <tbody>
           <tr><td>CICORIA_SOCK</td><td>The socket path of the running workspace</td></tr>
           <tr><td>CICORIA_SESSION</td><td>The session the process belongs to</td></tr>
+          <tr><td>CICORIA_KEY</td><td>A secret made each time the agent starts. An event or a call without the right one is dropped</td></tr>
           <tr><td>CICORIA_BIN</td><td>The cicoria binary, for the hooks of Copilot CLI and Codex CLI</td></tr>
           <tr><td>CICORIA_PORT</td><td>The first of the ports the session has to itself, <code>ports_per_session</code> of them. Not set with <code>port_base = 0</code></td></tr>
         </tbody>

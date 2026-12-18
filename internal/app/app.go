@@ -17,6 +17,7 @@ package app
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"os"
@@ -1227,6 +1228,17 @@ func (m *Model) seen() {
 }
 
 func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
+	// Only the process cicoria started for the session knows its key: an
+	// event from any other is not the session's.
+	// shortcut: the agent can still make a call for its own session through
+	// the socket, skipping its MCP prompt; give the MCP server a second key
+	// once each agent is known not to hand it to its shell.
+	s, i := m.byID(ev.Session)
+	if s == nil || s.Key == "" || subtle.ConstantTimeCompare([]byte(ev.Key), []byte(s.Key)) != 1 {
+		ev.Answer(refuse("this call is not from the agent of a session in cicoria"))
+		return nil
+	}
+
 	if ev.Call != nil {
 		// The agent was told the call failed: doing it now would surprise it.
 		if ev.Expired(time.Now()) {
@@ -1238,11 +1250,6 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		ev.Answer(r)
 
 		return cmd
-	}
-
-	s, i := m.byID(ev.Session)
-	if s == nil {
-		return nil
 	}
 
 	u, ok := s.Adapter.MapEvent(ev)
