@@ -145,13 +145,11 @@ func attachKeep(dir, configPath, stopAfter string) error {
 	}
 
 	status, err := keep.Attach(dir, args)
-	if err != nil {
-		return err
+	if err == nil {
+		os.Exit(status)
 	}
 
-	os.Exit(status)
-
-	return nil
+	return err
 }
 
 // released is the version of a released binary, set when it is built.
@@ -207,7 +205,8 @@ func run(args []string) error {
 	}
 
 	// Inside a holder, CICORIA_KEEP is set and this is the interface itself.
-	if (*keepAlive || cfg.KeepAlive) && os.Getenv(keep.EnvSocket) == "" {
+	// A held cicoria on this workspace is shown, keep-alive on or not.
+	if os.Getenv(keep.EnvSocket) == "" && (*keepAlive || cfg.KeepAlive || keep.Running(dir)) {
 		return attachKeep(dir, *configPath, cfg.KeepAliveStopAfter)
 	}
 

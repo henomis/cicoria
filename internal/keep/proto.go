@@ -46,9 +46,12 @@ const (
 const (
 	detachAsked    byte = 0
 	detachTakeover byte = 1
-	detachIdle     byte = 2
-	noDetach       byte = 0xff // relay ended without a detach
+	// 2, stopped for being idle, is reserved: the holder stops only with no client.
+	noDetach byte = 0xff // relay ended without a detach
 )
+
+// whyStopping is the reply of a holder whose cicoria has ended.
+const whyStopping = "stopping"
 
 // EnvSocket names the holder's socket in the environment of the cicoria it
 // runs, and only there.

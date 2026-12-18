@@ -563,7 +563,7 @@ and add a test for it.</pre>
       <h2>Keep alive</h2>
       <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>.</p>
       <ul>
-        <li>Run <code>cicoria -keep</code> again in the same directory, or <code>cicoria</code> with the setting on, to see it again.</li>
+        <li>Run <code>cicoria</code> again in the same directory to see it again.</li>
         <li>When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.</li>
         <li><kbd>ctrl+a</kbd> <kbd>D</kbd> detaches: it gives the terminal back and leaves cicoria running.</li>
         <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits as before, and stops the agents.</li>

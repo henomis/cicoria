@@ -3678,6 +3678,29 @@ func (w *workspace) keepSocket() string {
 	return socks[0]
 }
 
+// keepLog is the holder's log, or "".
+func (w *workspace) keepLog() string {
+	logs, _ := filepath.Glob(filepath.Join(filepath.Dir(w.dir), "state", "cicoria", "*", "keep.log"))
+	if len(logs) == 0 {
+		return ""
+	}
+
+	data, _ := os.ReadFile(logs[0])
+
+	return string(data)
+}
+
+// noSocket waits until the holder's socket is gone.
+func (w *workspace) noSocket() {
+	w.t.Helper()
+
+	for deadline := time.Now().Add(5 * time.Second); w.keepSocket() != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("the holder's socket is still there; its log:\n%s", w.keepLog())
+		}
+	}
+}
+
 // done waits for the cicoria on screen to end.
 func (w *workspace) done() {
 	w.t.Helper()
@@ -3732,7 +3755,16 @@ func TestKeepAlive(t *testing.T) {
 	w.see("claude-1 · claude · idle", "agent ready")
 	w.line("first")
 	w.see("got first")
+
+	detached := strings.Count(w.keepLog(), "detached:")
 	_ = w.tm.Close()
+
+	// The next terminal would be asked to take over until the holder sees it go.
+	for deadline := time.Now().Add(5 * time.Second); strings.Count(w.keepLog(), "detached:") == detached; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the holder did not see its terminal go:\n%s", w.keepLog())
+		}
+	}
 
 	if w.keepSocket() == "" {
 		t.Fatal("the holder went with its terminal")
@@ -3764,18 +3796,27 @@ func TestKeepAlive(t *testing.T) {
 		t.Fatal("the holder went with a detach")
 	}
 
-	// (d) ctrl+a q stops cicoria, and the holder and its socket go.
-	w.launchKeep()
+	// (d) Plain cicoria shows the held one; ctrl+a q stops it, the client
+	// ends well, and the holder and its socket go.
+	w.launch(140, 40)
 	w.see("claude-1 · claude · idle", "got again")
 	w.quit()
 
-	for deadline := time.Now().Add(5 * time.Second); w.keepSocket() != ""; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the holder's socket is still there after quit")
-		}
+	if err := w.tm.Err(); err != nil || strings.Contains(w.tm.String(), "lost the connection") {
+		t.Fatalf("quit ended the client with %v:\n%s", err, w.tm.String())
 	}
+
+	w.noSocket()
 
 	if out, _ := exec.Command("pgrep", "-f", w.bin+" keep").Output(); len(out) > 0 {
 		t.Fatalf("a holder runs after quit: %s", out)
 	}
+
+	// With keep_alive_stop_after, a cicoria with no terminal stops.
+	w.set(`keep_alive_stop_after = "1s"`)
+	w.launchKeep()
+	w.see("claude-1 · claude · idle")
+	w.prefix('D')
+	w.done()
+	w.noSocket()
 }
