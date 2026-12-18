@@ -1,0 +1,166 @@
+// Copyright 2026 Simone Vellei
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package keep keeps cicoria running when its terminal goes away: a holder
+// runs cicoria on a terminal of its own, and a client relays the user's
+// terminal to it over a unix socket.
+package keep
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/henomis/cicoria/internal/session"
+)
+
+// Version is the protocol version: it changes only when the frames do.
+const Version = 1
+
+// Frame types, after the hello and its reply.
+const (
+	frameInput  byte = 1 // client to holder: bytes read from the terminal
+	frameOutput byte = 2 // holder to client: bytes to write to the terminal
+	frameResize byte = 3 // client to holder: u16 columns, u16 rows
+	frameDetach byte = 4 // either: u8 reason
+	frameExit   byte = 5 // holder to client: u8 exit status of cicoria
+)
+
+// Reasons of a detach frame.
+const (
+	detachAsked    byte = 0
+	detachTakeover byte = 1
+)
+
+// maxFrame is the largest payload a frame carries.
+const maxFrame = 1 << 20
+
+const (
+	headLen   = 5        // a frame's type and length
+	resizeLen = 4        // a resize frame's payload
+	bufSize   = 32 << 10 // what one read takes from a terminal
+	opAttach  = "attach"
+)
+
+// maxSocketPath is the longest socket path macOS takes.
+const maxSocketPath = 104
+
+// hello is the first line a client sends.
+type hello struct {
+	V        int               `json:"v"`
+	Op       string            `json:"op"`
+	Cols     int               `json:"cols"`
+	Rows     int               `json:"rows"`
+	TTY      string            `json:"tty"`
+	From     string            `json:"from"`
+	Takeover bool              `json:"takeover"`
+	Env      map[string]string `json:"env"`
+}
+
+// reply is the holder's answer to a hello.
+type reply struct {
+	V   int    `json:"v"`
+	OK  bool   `json:"ok"`
+	Why string `json:"why,omitempty"`
+	By  string `json:"by,omitempty"`
+}
+
+// helloEnv are the variables a client passes on, for the child it starts.
+var helloEnv = []string{"TERM", "COLORTERM", "TERM_PROGRAM", "NO_COLOR"}
+
+// SocketPath is the holder's socket for the workspace on dir, next to its
+// saved state.
+func SocketPath(dir string) (string, error) {
+	state := session.StatePath(dir)
+	if state == "" {
+		return "", errors.New("no state directory for keep-alive")
+	}
+
+	sock := filepath.Join(filepath.Dir(state), "keep.sock")
+	if len(sock) > maxSocketPath {
+		return "", fmt.Errorf("the keep-alive socket path %s is longer than %d bytes", sock, maxSocketPath)
+	}
+
+	return sock, nil
+}
+
+func logPath(sock string) string { return filepath.Join(filepath.Dir(sock), "keep.log") }
+
+// writeFrame writes one frame: [u8 type][u32 length][payload].
+func writeFrame(w io.Writer, t byte, p []byte) error {
+	if len(p) > maxFrame {
+		return fmt.Errorf("frame of %d bytes is too long", len(p))
+	}
+
+	buf := make([]byte, headLen+len(p))
+	buf[0] = t
+	binary.BigEndian.PutUint32(buf[1:headLen], uint32(len(p))) //nolint:gosec // bounded by maxFrame
+	copy(buf[5:], p)
+	_, err := w.Write(buf)
+
+	return err
+}
+
+// readFrame reads one frame written by writeFrame.
+func readFrame(r io.Reader) (byte, []byte, error) {
+	var head [headLen]byte
+	if _, err := io.ReadFull(r, head[:]); err != nil {
+		return 0, nil, err
+	}
+
+	n := binary.BigEndian.Uint32(head[1:])
+	if n > maxFrame {
+		return 0, nil, fmt.Errorf("frame of %d bytes is too long", n)
+	}
+
+	p := make([]byte, n)
+	if _, err := io.ReadFull(r, p); err != nil {
+		return 0, nil, err
+	}
+
+	return head[0], p, nil
+}
+
+func resizePayload(cols, rows int) []byte {
+	p := make([]byte, resizeLen)
+	binary.BigEndian.PutUint16(p, uint16(cols))     //nolint:gosec // terminal sizes fit
+	binary.BigEndian.PutUint16(p[2:], uint16(rows)) //nolint:gosec // terminal sizes fit
+
+	return p
+}
+
+// peer is one end of a connection; writes from several goroutines take turns.
+type peer struct {
+	net.Conn
+
+	mu sync.Mutex
+}
+
+// send writes a frame. A peer that takes more than writeTimeout to take
+// it is treated as gone, so that it cannot stop the other side.
+func (p *peer) send(t byte, payload []byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	_ = p.SetWriteDeadline(time.Now().Add(writeTimeout))
+
+	return writeFrame(p.Conn, t, payload)
+}
+
+const writeTimeout = 5 * time.Second

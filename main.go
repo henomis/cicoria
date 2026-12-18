@@ -32,6 +32,7 @@ import (
 	"github.com/henomis/cicoria/internal/app"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/ipc"
+	"github.com/henomis/cicoria/internal/keep"
 	"github.com/henomis/cicoria/internal/mcp"
 )
 
@@ -39,6 +40,8 @@ const usage = `cicoria — a terminal workspace for supervising coding agents
 
 Usage:
   cicoria [flags] [directory]   open the workspace of a project (default: .)
+  cicoria keep [-config PATH] directory
+                                hold cicoria for keep-alive (started by cicoria)
   cicoria hook [name]           report an agent hook event (used by agents)
   cicoria mcp -session ID -socket PATH
                                 the MCP server through which an agent messages
@@ -75,10 +78,74 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "keep" {
+		flags := flag.NewFlagSet("cicoria keep", flag.ExitOnError)
+		flags.String("config", config.Path(), "path of the config file, passed on to cicoria")
+		_ = flags.Parse(os.Args[2:])
+
+		if flags.NArg() != 1 {
+			fmt.Fprintln(os.Stderr, "cicoria: keep needs one directory")
+			os.Exit(1)
+		}
+
+		status, err := keep.Hold(flags.Arg(0), os.Args[2:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cicoria:", err)
+		}
+
+		os.Exit(status)
+	}
+
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "cicoria:", err)
 		os.Exit(1)
 	}
+}
+
+// workspaceDir is the directory named in args, "." when none, as the real
+// path agents see, so that it matches what they report.
+func workspaceDir(args []string) (string, error) {
+	dir := "."
+
+	switch len(args) {
+	case 0:
+	case 1:
+		dir = args[0]
+	default:
+		return "", errors.New("too many arguments")
+	}
+
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return "", err
+	}
+
+	if st, statErr := os.Stat(dir); statErr != nil || !st.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", dir)
+	}
+
+	return dir, nil
+}
+
+// attachKeep is cicoria with keep-alive on: the terminal attaches to the
+// workspace's holder, and cicoria's exit status becomes this one's.
+func attachKeep(dir, configPath string) error {
+	if os.Getenv("CICORIA_SESSION") != "" {
+		return errors.New("keep-alive does not attach from inside a cicoria session")
+	}
+
+	status, err := keep.Attach(dir, []string{"-config", configPath, dir})
+	if err != nil {
+		return err
+	}
+
+	os.Exit(status)
+
+	return nil
 }
 
 // released is the version of a released binary, set when it is built.
@@ -111,6 +178,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("cicoria", flag.ExitOnError)
 	configPath := flags.String("config", config.Path(), "path of the config file")
 	showVersion := flags.Bool("version", false, "print the version and exit")
+	keepAlive := flags.Bool("keep", false, "keep cicoria running when its terminal goes away")
 	flags.Usage = func() {
 		_, _ = fmt.Fprint(flags.Output(), usage)
 		flags.PrintDefaults()
@@ -122,32 +190,19 @@ func run(args []string) error {
 		return nil
 	}
 
-	dir := "."
-
-	switch flags.NArg() {
-	case 0:
-	case 1:
-		dir = flags.Arg(0)
-	default:
-		return errors.New("too many arguments")
-	}
-
-	dir, err := filepath.Abs(dir)
+	dir, err := workspaceDir(flags.Args())
 	if err != nil {
 		return err
-	}
-	// Agents see the real path, so use the same one to match what they report.
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return err
-	}
-
-	if st, statErr := os.Stat(dir); statErr != nil || !st.IsDir() {
-		return fmt.Errorf("%s is not a directory", dir)
 	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		return err
+	}
+
+	// Inside a holder, CICORIA_KEEP is set and this is the interface itself.
+	if (*keepAlive || cfg.KeepAlive) && os.Getenv("CICORIA_KEEP") == "" {
+		return attachKeep(dir, *configPath)
 	}
 
 	dark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
