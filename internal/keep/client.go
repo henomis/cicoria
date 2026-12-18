@@ -49,9 +49,10 @@ const (
 )
 
 // Attach is "cicoria" with keep-alive on: it attaches the terminal to the
-// workspace's holder, starting one with args when there is none, and
-// returns cicoria's exit status.
-func Attach(dir string, args []string) (int, error) {
+// workspace's holder, starting one with args when there is none and start
+// is true, and returns cicoria's exit status. With start false and no
+// holder to attach to, it returns ErrNoHolder.
+func Attach(dir string, args []string, start bool) (int, error) {
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return 1, err
@@ -82,7 +83,7 @@ func Attach(dir string, args []string) (int, error) {
 
 	defer func() { _ = term.Restore(in, state) }()
 
-	p, r, err := connect(sock, args, hi)
+	p, r, err := connect(sock, args, hi, start)
 
 	stdin := bufio.NewReader(os.Stdin)
 
@@ -102,7 +103,7 @@ func Attach(dir string, args []string) (int, error) {
 		}
 
 		hi.Takeover = true
-		p, r, err = connect(sock, args, hi)
+		p, r, err = connect(sock, args, hi, start)
 	}
 
 	if err != nil {
@@ -193,25 +194,49 @@ func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, byte, error) {
 	}
 }
 
-// connect attaches to the holder on sock, starting one with args when none
-// answers. A holder whose cicoria just ended refuses: then it starts the next.
-func connect(sock string, args []string, hi hello) (*peer, *bufio.Reader, error) {
+// connect attaches to the holder on sock, starting one with args, at most
+// once, when none answers and start is true. A holder whose cicoria just
+// ended refuses: then the next one is started.
+func connect(sock string, args []string, hi hello, start bool) (*peer, *bufio.Reader, error) {
+	started := false
+
 	for deadline := time.Now().Add(startWait); ; time.Sleep(startPoll) {
 		conn, err := net.Dial("unix", sock)
-		if err != nil {
+
+		switch {
+		case err == nil:
+		case !start:
+			return nil, nil, ErrNoHolder
+		case !started:
+			started = true
+
 			if conn, err = startHolder(sock, args); err != nil {
 				return nil, nil, err
 			}
+		case time.Now().After(deadline):
+			return nil, nil, err
+		default:
+			continue
 		}
 
 		p, r, err := hand(conn, hi)
-		if !errors.Is(err, errStopping) || time.Now().After(deadline) {
+
+		switch {
+		case !errors.Is(err, errStopping):
 			return p, r, err
+		case !start:
+			return nil, nil, ErrNoHolder
+		case time.Now().After(deadline):
+			return nil, nil, err
 		}
 	}
 }
 
 var errStopping = errors.New("the keep-alive holder is stopping")
+
+// ErrNoHolder is Attach's answer, with start false, when no holder takes
+// the terminal.
+var ErrNoHolder = errors.New("no keep-alive holder for the workspace")
 
 // Running says whether a holder answers for the workspace on dir.
 func Running(dir string) bool {
