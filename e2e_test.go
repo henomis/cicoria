@@ -3627,7 +3627,7 @@ func TestSettingsPage(t *testing.T) {
 	}
 
 	w.env = append(w.env, "VISUAL=", "EDITOR="+editor)
-	w.launch(140, 44)
+	w.launch(140, 52)
 	w.see("claude-1 · claude · idle")
 	w.prefix('S')
 	w.see("settings  "+path, "animations", "aider", "yours", "e edit config.toml")

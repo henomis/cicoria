@@ -60,6 +60,10 @@ func TestSettingsCoverEveryKey(t *testing.T) {
 		if _, ok := Default().Value(s.Key); !ok {
 			t.Errorf("%s has no value", s.Key)
 		}
+
+		if s.Type == "" {
+			t.Errorf("%s has no type", s.Key)
+		}
 	}
 }
 

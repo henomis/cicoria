@@ -14,10 +14,11 @@
 
 package app
 
-// The settings page shows every setting: its value in this run, whether the
-// file sets it, and what it means. It never writes the file: e opens it in
-// the editor, and the page reads it again when the editor is closed. What
-// the file says then is used at the next start.
+// The settings page shows every setting: its type, its default, and what it
+// means; what the file does not set is dimmed, and the box below the list
+// gives its value in this run. It never writes the file: e opens it in the
+// editor, and the page reads it again when the editor is closed. What the
+// file says then is used at the next start.
 
 import (
 	"fmt"
@@ -240,7 +241,7 @@ func (m *Model) settingsItems(w int) []settingsItem {
 		}
 
 		if len(entries) > 0 {
-			items = append(items, settingsItem{section: g})
+			items = append(items, settingsItem{section: g}, settingsItem{row: settingRow(w, "setting", "type", "default", "meaning")})
 			items = append(items, entries...)
 		}
 	}
@@ -266,17 +267,8 @@ func (m *Model) settingItem(s config.Setting, w int) settingsItem {
 	def, _ := config.Default().Value(s.Key)
 	inFile, _ := file.Value(s.Key)
 
-	from := fromDefault
-	if file.Set[s.Key] {
-		from = fromFile
-		if inFile == def {
-			from = "file, same as default"
-		}
-	}
-
-	valueW := max(min(w/6, 30), 12)
 	it := settingsItem{
-		row: fmt.Sprintf("  %-20s %-*s %-22s %s", s.Key, valueW, ui.Fit(now, valueW), from, s.Meaning),
+		row: settingRow(w, s.Key, s.Type, def, s.Meaning),
 		dim: !file.Set[s.Key],
 	}
 
@@ -299,12 +291,18 @@ func (m *Model) settingItem(s config.Setting, w int) settingsItem {
 	}
 
 	it.detail = []string{
-		fmt.Sprintf("Allowed: %s. Default: %s. %s", s.Allowed, def, set),
-		"Read when cicoria starts.",
+		fmt.Sprintf("In this run: %s. Default: %s. %s", now, def, set),
+		"Allowed: " + s.Allowed + ". Read when cicoria starts.",
 		"In config.toml:  " + line,
 	}
 
 	return it
+}
+
+// settingRow lines up the columns of a setting row and of its header.
+func settingRow(w int, key, typ, def, meaning string) string {
+	typeW, defW := max(min(w/5, 28), 14), max(min(w/6, 30), 12)
+	return fmt.Sprintf("  %-20s %-*s %-*s %s", key, typeW, ui.Fit(typ, typeW), defW, ui.Fit(def, defW), meaning)
 }
 
 // runNote says how this run differs from the settings for key, by what the
