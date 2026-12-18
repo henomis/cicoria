@@ -28,6 +28,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -1096,6 +1097,9 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 
 		return m.askRemoveWorktree(msg.s.Worktree)
 
+	case noticeMsg:
+		return m.notice(msg)
+
 	case readyMsg:
 		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term {
 			return m.trySend(s)
@@ -1271,6 +1275,9 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	turnStart, inTurn := m.turnFrom[s.ID]
 	s.Apply(u, m.watching(i), now)
 	m.recordTurn(s, u, now)
+	// Taken before a queued message is sent below, which starts a new turn:
+	// the notice is then dropped, as its status no longer holds.
+	e, since := noticeEvent(s.Status, before, u), s.Since
 
 	if s.Conversation != conversation {
 		m.save()
@@ -1295,18 +1302,107 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		cmds = append(cmds, m.refresh())
 	}
 
-	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.hold == nil && !m.muted {
-		text := s.Name + " needs input"
-		if m.cfg.Notify {
-			cmds = append(cmds, notify(text))
-		}
+	if e != "" && slices.Contains(m.cfg.NotifyOn, e) && m.mayNotify(i) {
+		n := noticeMsg{s.ID, e, since}
 
-		if len(m.cfg.NotifyCommand) > 0 {
-			cmds = append(cmds, runNotify(m.cfg.NotifyCommand, notifyEnv(os.Environ(), s, text)))
-		}
+		cmds = append(cmds, tea.Tick(noticeAfter, func(time.Time) tea.Msg { return n }))
 	}
 
 	return tea.Batch(cmds...)
+}
+
+// noticeAfter is how long a status must hold before it is notified: one
+// that changes sooner, such as a turn ended and the next message sent at
+// once, is not news.
+const noticeAfter = time.Second
+
+// noticeMsg is an event of a session to notify, once its status, which
+// began at since, has held for noticeAfter.
+type noticeMsg struct {
+	id, event string
+	since     time.Time
+}
+
+// noticeEvent is the event, as notify_on names it, of a status that moved
+// from before to now by u; "" when there is none.
+func noticeEvent(now, before agent.Status, u agent.Update) string {
+	switch {
+	case now == before:
+		return ""
+	case now == agent.NeedsInput:
+		return config.EventNeedsInput
+	case u.Failed:
+		return config.EventFailed
+	case u.TurnEnded:
+		return config.EventDone
+	}
+
+	return ""
+}
+
+// mayNotify reports whether the session at i may be notified now: it is
+// not on screen, and the user did not silence notifications.
+func (m *Model) mayNotify(i int) bool { return !m.watching(i) && m.hold == nil && !m.muted }
+
+// notice delivers n if its status still holds.
+func (m *Model) notice(n noticeMsg) tea.Cmd {
+	s, i := m.byID(n.id)
+	if s == nil || !s.Since.Equal(n.since) || !m.mayNotify(i) {
+		return nil
+	}
+
+	text := s.Name + " needs input"
+
+	switch n.event {
+	case config.EventFailed:
+		text = s.Name + ": the turn ended on an error"
+	case config.EventDone:
+		text = s.Name + " is done"
+	}
+
+	var cmds []tea.Cmd
+
+	if m.cfg.Notify {
+		switch m.cfg.NotifyVia {
+		case config.NotifyTerminal:
+			cmds = append(cmds, tea.Raw(terminalNotice(os.Getenv("TMUX") != "", text)))
+		case config.NotifyBell:
+			cmds = append(cmds, tea.Raw("\a"))
+		default:
+			cmds = append(cmds, notify(text))
+		}
+	}
+
+	if len(m.cfg.NotifyCommand) > 0 {
+		cmds = append(cmds, runNotify(m.cfg.NotifyCommand, notifyEnv(os.Environ(), s, n.event, text)))
+	}
+
+	return tea.Batch(cmds...)
+}
+
+// terminalNotice is the escape sequence, OSC 9, that asks the terminal to
+// show text as a notification, passed through tmux when inside it.
+func terminalNotice(tmux bool, text string) string {
+	text = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r):
+			return -1
+		case r == ';':
+			// So that a name such as "4;1" is not read as another OSC 9 command.
+			return ','
+		}
+
+		return r
+	}, text)
+
+	seq := "\x1b]9;" + text + "\x1b\\"
+	// tmux passes on what is wrapped so, with each ESC doubled, when its
+	// allow-passthrough option is on.
+	if tmux {
+		seq = "\x1bPtmux;" + strings.ReplaceAll(seq, "\x1b", "\x1b\x1b") + "\x1b\\"
+	}
+
+	return seq
 }
 
 // whenReady sends an agent that has just started, and is ready now, the
@@ -1520,7 +1616,7 @@ func runNotify(argv, env []string) tea.Cmd {
 
 // notifyEnv is base without any CICORIA_ variable, which would belong to an
 // outer cicoria, plus what notify_command is told about s.
-func notifyEnv(base []string, s *session.Session, text string) []string {
+func notifyEnv(base []string, s *session.Session, event, text string) []string {
 	env := make([]string, 0, len(base)+6)
 	for _, kv := range base {
 		if !strings.HasPrefix(kv, "CICORIA_") {
@@ -1529,7 +1625,7 @@ func notifyEnv(base []string, s *session.Session, text string) []string {
 	}
 
 	return append(env,
-		"CICORIA_EVENT=needs-input",
+		"CICORIA_EVENT="+event,
 		"CICORIA_NAME="+s.Name,
 		"CICORIA_AGENT="+s.Adapter.Name(),
 		"CICORIA_DIR="+s.Dir,
