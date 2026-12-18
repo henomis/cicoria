@@ -33,6 +33,9 @@ import (
 const (
 	EnvSocket  = "CICORIA_SOCK"
 	EnvSession = "CICORIA_SESSION"
+	// EnvKey is the secret of the session's process, which its events carry
+	// to show they come from it.
+	EnvKey = "CICORIA_KEY"
 	// EnvSelf is the path of the cicoria binary, for hooks to call.
 	EnvSelf = "CICORIA_BIN"
 )
@@ -44,6 +47,9 @@ const maxEvent = 4 << 20
 type Event struct {
 	// Session is the cicoria session the agent belongs to.
 	Session string `json:"session"`
+	// Key is the secret cicoria gave the session's process: an event
+	// without the session's current one is dropped.
+	Key string `json:"key,omitempty"`
 	// Name is the name of the hook, for agents whose payload does not say.
 	Name string `json:"name,omitempty"`
 	// Payload is the agent's own hook data, passed through untouched.
@@ -305,5 +311,5 @@ func Forward(name string, r io.Reader) error {
 		return errors.New("hook payload is not JSON")
 	}
 
-	return Send(path, Event{Session: session, Name: name, Payload: payload})
+	return Send(path, Event{Session: session, Key: os.Getenv(EnvKey), Name: name, Payload: payload})
 }

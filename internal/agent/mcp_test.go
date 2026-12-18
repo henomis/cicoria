@@ -23,7 +23,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-var wantMCPArgs = []string{"mcp", "-session", "abc", "-socket", "/run/s.sock"}
+var wantMCPArgs = []string{"mcp", "-session", "abc", "-key", "k", "-socket", "/run/s.sock"}
 
 // mcpEntry reads cicoria's server out of an mcpServers JSON configuration.
 func mcpEntry(t *testing.T, config string) map[string]any {
@@ -68,7 +68,7 @@ func TestMCPServer(t *testing.T) {
 	t.Setenv("COPILOT_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
-	o := LaunchOpts{SessionID: "abc", Dir: "/proj", Self: "/bin/cicoria", Socket: "/run/s.sock", Messages: true}
+	o := LaunchOpts{SessionID: "abc", Key: "k", Dir: "/proj", Self: "/bin/cicoria", Socket: "/run/s.sock", Messages: true}
 
 	t.Run("claude", func(t *testing.T) {
 		args := NewClaude(nil).Command(o).Args

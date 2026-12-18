@@ -75,7 +75,7 @@ func TestClaudeCommand(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 
 	c := NewClaude(nil)
-	o := LaunchOpts{SessionID: "abc", Dir: "/work/my.repo", Self: "/bin/cicoria", Socket: "/run/c.sock"}
+	o := LaunchOpts{SessionID: "abc", Key: "k", Dir: "/work/my.repo", Self: "/bin/cicoria", Socket: "/run/c.sock"}
 
 	cmd := c.Command(o)
 	// Claude Code names a new conversation itself: given an ID it already
@@ -88,7 +88,7 @@ func TestClaudeCommand(t *testing.T) {
 		t.Errorf("Dir = %q", cmd.Dir)
 	}
 
-	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") || !slices.Contains(cmd.Env, "CICORIA_SOCK=/run/c.sock") {
+	if !slices.Contains(cmd.Env, "CICORIA_SESSION=abc") || !slices.Contains(cmd.Env, "CICORIA_SOCK=/run/c.sock") || !slices.Contains(cmd.Env, "CICORIA_KEY=k") {
 		t.Error("session environment not set")
 	}
 

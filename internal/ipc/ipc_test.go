@@ -33,6 +33,7 @@ func TestForwardReachesServer(t *testing.T) {
 
 	t.Setenv(EnvSocket, srv.Path())
 	t.Setenv(EnvSession, "s1")
+	t.Setenv(EnvKey, "k")
 
 	if err = Forward("stop", strings.NewReader(`{"hook_event_name":"Stop"}`)); err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestForwardReachesServer(t *testing.T) {
 
 	select {
 	case ev := <-srv.Events():
-		if ev.Session != "s1" || ev.Name != "stop" || string(ev.Payload) != `{"hook_event_name":"Stop"}` {
+		if ev.Session != "s1" || ev.Key != "k" || ev.Name != "stop" || string(ev.Payload) != `{"hook_event_name":"Stop"}` {
 			t.Errorf("got %+v", ev)
 		}
 	case <-time.After(2 * time.Second):

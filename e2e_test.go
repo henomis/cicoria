@@ -66,6 +66,10 @@ while read -r cmd arg; do
     branch) git switch -q -c "$arg" ;;
     size) echo "size $(stty size)" ;;
     pwd)  echo "in $PWD" ;;
+    id)   echo "session=$CICORIA_SESSION" ;;
+    forge) printf '%s' '{"hook_event_name":"UserPromptSubmit"}' | CICORIA_SESSION="$arg" "$CICORIA_BIN" hook
+          printf '%s' '{"hook_event_name":"UserPromptSubmit"}' | CICORIA_SESSION="$arg" CICORIA_KEY= "$CICORIA_BIN" hook
+          echo "forged $?" ;;
     many) seq 1 100 ;;
     usage) printf '{"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' |
           "$CICORIA_BIN" hook statusline
@@ -1752,6 +1756,43 @@ func TestAskSession(t *testing.T) {
 		t.Fatal("an answer nobody asked for was sent back")
 	}
 
+	w.quit()
+}
+
+// An agent that reports events as another session, with its own key or
+// none, changes nothing there.
+func TestForgedSession(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.line("id")
+	w.see("session=")
+
+	id := regexp.MustCompile(`session=([0-9a-f-]{36})`).FindStringSubmatch(w.tm.String())
+	if id == nil {
+		t.Fatalf("no session id on screen:\n%s", w.tm.String())
+	}
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+	w.line("forge " + id[1])
+	w.see("forged 0")
+	// Its own events still count, and come after the forged ones.
+	w.line("work")
+	w.see("claude-2 · claude · working")
+
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+
+	w.prefix('1')
+	w.see("claude-1 · claude · idle")
 	w.quit()
 }
 
