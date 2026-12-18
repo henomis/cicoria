@@ -63,9 +63,9 @@ func TestRenderSettings(t *testing.T) {
 		}
 	}
 
-	// Muted, both kinds of notification say so.
-	if n := strings.Count(got, "off in this run: ctrl+b N"); n != 2 {
-		t.Errorf("%d rows say notifications are off, want notify and notify_command:\n%s", n, got)
+	// Muted, every notification setting says so.
+	if n := strings.Count(got, "off in this run: ctrl+b N"); n != 4 {
+		t.Errorf("%d rows say notifications are off, want the four notify keys:\n%s", n, got)
 	}
 
 	// The box under a long command shows all of it, wrapped.

@@ -53,6 +53,7 @@ while read -r cmd arg; do
           hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
     delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
+    after) (sleep 2; hook "$arg") & ;;
     turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
     args) prev=; resume=none; how=resume
           for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; [ "$a" = --fork-session ] && how=fork; prev=$a; done
@@ -638,6 +639,65 @@ func TestNotifyCommand(t *testing.T) {
 
 	w.prefix('N')
 	w.see("notify ◉", "notifications on")
+}
+
+// TestNotifyOn checks that a turn of a session not on screen that ends on
+// an error runs notify_command when notify_on lists "failed", and that a
+// turn that ends well runs nothing when it does not list "done".
+func TestNotifyOn(t *testing.T) {
+	w := newWorkspace(t)
+	out := filepath.Join(filepath.Dir(w.dir), "notified")
+	w.set(fmt.Sprintf(`notify_command = ["sh", "-c", "env >> \"$0\"", %q]`, out))
+	w.set(`notify_on = ["failed"]`)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+
+	runs := func() string {
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+
+	// The turn of claude-2 ends two seconds later, once claude-1 is on screen.
+	w.line("work")
+	w.see("claude-2 · claude · working")
+	w.line(`after {"hook_event_name":"Stop"}`)
+	w.prefix('1')
+	w.see("claude-1 · claude · idle")
+	time.Sleep(4 * time.Second)
+
+	if r := runs(); r != "" {
+		t.Fatalf("notify_command ran for a turn that ended well:\n%s", r)
+	}
+
+	w.prefix('2')
+	w.see("claude-2 · claude · idle")
+	w.line("work")
+	w.see("claude-2 · claude · working")
+	w.line(`after {"hook_event_name":"StopFailure"}`)
+	w.prefix('1')
+	w.see("claude-2: the turn ended on an error")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(runs(), "CICORIA_EVENT=") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	env := runs()
+	for _, want := range []string{"CICORIA_EVENT=failed", "CICORIA_NAME=claude-2", "CICORIA_TEXT=claude-2: the turn ended on an error"} {
+		if !strings.Contains(env, want+"\n") {
+			t.Errorf("notify_command was not given %q:\n%s", want, env)
+		}
+	}
 }
 
 func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
@@ -3567,7 +3627,7 @@ func TestSettingsPage(t *testing.T) {
 	}
 
 	w.env = append(w.env, "VISUAL=", "EDITOR="+editor)
-	w.launch(140, 40)
+	w.launch(140, 44)
 	w.see("claude-1 · claude · idle")
 	w.prefix('S')
 	w.see("settings  "+path, "animations", "aider", "yours", "e edit config.toml")

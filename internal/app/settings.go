@@ -313,7 +313,7 @@ func (m *Model) runNote(key string) []string {
 	p := m.cfg.Prefix
 
 	switch key {
-	case "notify", "notify_command":
+	case "notify", "notify_via", "notify_on", "notify_command":
 		if m.muted && m.notifies() {
 			return []string{"off in this run: " + p + " N turns notifications on again"}
 		}

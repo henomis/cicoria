@@ -128,6 +128,8 @@ func TestLoadRejectsMistakes(t *testing.T) {
 		"too many":      "port_base = 65530",
 		"warn below 0":  "[health]\nwarn_agents = -1",
 		"no such agent": `default_agent = "aidr"`,
+		"notify via":    `notify_via = "email"`,
+		"notify on":     `notify_on = ["needs-input", "idle"]`,
 	} {
 		if _, err := Load(write(t, content)); err == nil {
 			t.Errorf("%s: Load accepted it", name)
@@ -144,6 +146,22 @@ func TestLoadHealth(t *testing.T) {
 	cfg, err = Load(write(t, "[health]\nmeter = false\nwarn_agents = 0"))
 	if err != nil || cfg.Health.Meter || cfg.Health.WarnAgents != 0 {
 		t.Errorf("health = %+v, %v", cfg.Health, err)
+	}
+}
+
+func TestLoadNotify(t *testing.T) {
+	cfg, err := Load(write(t, ""))
+	if err != nil || !cfg.Notify || cfg.NotifyVia != "desktop" || !slices.Equal(cfg.NotifyOn, []string{"needs-input"}) {
+		t.Errorf("notify by default = %v %q %q, %v", cfg.Notify, cfg.NotifyVia, cfg.NotifyOn, err)
+	}
+
+	cfg, err = Load(write(t, "notify = false\nnotify_via = \"bell\"\nnotify_on = [\"failed\", \"done\"]\nnotify_command = [\"true\"]"))
+	if err != nil || cfg.Notify || cfg.NotifyVia != "bell" || !slices.Equal(cfg.NotifyOn, []string{"failed", "done"}) || len(cfg.NotifyCommand) != 1 {
+		t.Errorf("notify = %v %q %q %q, %v", cfg.Notify, cfg.NotifyVia, cfg.NotifyOn, cfg.NotifyCommand, err)
+	}
+
+	if cfg, err = Load(write(t, "notify_on = []")); err != nil || len(cfg.NotifyOn) != 0 {
+		t.Errorf("an empty notify_on = %q, %v", cfg.NotifyOn, err)
 	}
 }
 

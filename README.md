@@ -337,7 +337,7 @@ A click on it, or `ctrl+a y`, opens the **health view**. First, live, the rules 
 
 `ctrl+a z`, or `z` in the health view, **holds** everything for a break of at least 15 minutes. Short breaks lower fatigue a little ([Albulescu et al., PLOS ONE, 2022](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0272460)); 15 minutes is a guess, longer than the breaks of that study. While the hold lasts, the agents do not work:
 
-- Every queue is paused, no desktop notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.
+- Every queue is paused, no notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.
 - The agents go out of sight: the screen shows the hold, how long it has lasted against the 15 minutes, and what is paused.
 - It asks what is in your head, to write it down and leave it there: the hold screen shows it while the hold lasts. It is never sent to an agent, and goes with the hold. `esc` skips it.
 - `enter` ends the hold, or a click; other keys do nothing, so that one pressed to wake the screen does not end the break.
@@ -375,7 +375,9 @@ It listens on every address, on a free port, so a phone on the same network open
 ```toml
 prefix = "ctrl+a"
 default_agent = "claude"
-notify = true            # desktop notification when a session not on screen needs input
+notify = true            # a notice when a session not on screen needs input; see below
+notify_via = "desktop"   # how the notice comes: "desktop", "terminal" or "bell"
+notify_on = ["needs-input"]  # what notify and notify_command are for; also "failed" and "done"
 notify_command = []      # a command run then too, such as ["ntfy", "publish", "mytopic"]; see below
 left_panel = true        # false opens with sessions and files hidden; ctrl+a [ shows them
 right_panel = true       # false opens with changes and the queue hidden; ctrl+a ] shows them
@@ -433,7 +435,11 @@ teardown = ["docker", "compose", "down"]
 
 A plain `shell` is always available as a session type.
 
-`notify_command` sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, each time a session not on screen starts to need input, whether `notify` is on or off. A hold stops it too. What happened is in its environment, never in its command line: `CICORIA_EVENT` (`needs-input`), `CICORIA_NAME`, `CICORIA_AGENT`, `CICORIA_DIR`, `CICORIA_TEXT` (such as `api needs input`) and `CICORIA_QUESTION`, the agent's own question when it reports one, else empty. To use them, run a shell:
+A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. `notify_on` says what it is for: `needs-input` (the default), `failed` (a turn ended on an error) and `done` (a turn ended). Claude Code, Codex CLI and Copilot CLI report when a turn ends; Claude Code and Copilot CLI report when it fails. A shell or another command of yours reports neither, so it gives no notice.
+
+`notify_via` says how the notice of `notify` comes. `desktop` raises a desktop notification. `terminal` asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs `set -g allow-passthrough on`. `bell` rings the terminal's bell. With `notify = false` no notice comes, whatever `notify_via` says.
+
+`notify_command` sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, for each notice that `notify_on` asks for, whether `notify` is on or off. A hold stops it too. What happened is in its environment, never in its command line: `CICORIA_EVENT` (`needs-input`, `failed` or `done`), `CICORIA_NAME`, `CICORIA_AGENT`, `CICORIA_DIR`, `CICORIA_TEXT` (such as `api needs input` or `api is done`) and `CICORIA_QUESTION`, the agent's own question when it reports one, else empty. To use them, run a shell:
 
 ```toml
 notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']

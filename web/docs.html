@@ -526,7 +526,7 @@ and add a test for it.</pre>
       <h3>Hold</h3>
       <p><kbd>ctrl+a</kbd> <kbd>z</kbd>, or <kbd>z</kbd> in the health view, holds everything for a break of at least 15 minutes. Short breaks lower fatigue a little (<a href="https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0272460">Albulescu et al., PLOS ONE, 2022</a>); 15 minutes is a guess, longer than the breaks of that study. While the hold lasts, the agents do not work:</p>
       <ul>
-        <li>Every queue is paused, no desktop notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.</li>
+        <li>Every queue is paused, no notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.</li>
         <li>The agents go out of sight: the screen shows the hold, how long it has lasted against the 15 minutes, and what is paused.</li>
         <li>It asks what is in your head, to write it down and leave it there: the hold screen shows it while the hold lasts. It is never sent to an agent, and goes with the hold. <kbd>esc</kbd> skips it.</li>
         <li><kbd>enter</kbd> ends the hold, or a click; other keys do nothing, so that one pressed to wake the screen does not end the break.</li>
@@ -614,8 +614,10 @@ and add a test for it.</pre>
         <tbody>
           <tr><td>prefix</td><td><code>"ctrl+a"</code></td><td>The key that starts a command</td></tr>
           <tr><td>default_agent</td><td><code>"claude"</code></td><td>The agent of the first session of a new workspace</td></tr>
-          <tr><td>notify</td><td><code>true</code></td><td>Desktop notification when a session not on screen needs input</td></tr>
-          <tr><td>notify_command</td><td><code>[]</code></td><td>A command run then too, to send the alert elsewhere. See <a href="#notify-command">alerts elsewhere</a></td></tr>
+          <tr><td>notify</td><td><code>true</code></td><td>A notice when a session not on screen needs input. See <a href="#notify-command">notifications</a></td></tr>
+          <tr><td>notify_via</td><td><code>"desktop"</code></td><td>How the notice comes: <code>"desktop"</code>, <code>"terminal"</code> or <code>"bell"</code></td></tr>
+          <tr><td>notify_on</td><td><code>["needs-input"]</code></td><td>What <code>notify</code> and <code>notify_command</code> are for; also <code>"failed"</code> and <code>"done"</code></td></tr>
+          <tr><td>notify_command</td><td><code>[]</code></td><td>A command run then too, to send the alert elsewhere. See <a href="#notify-command">notifications</a></td></tr>
           <tr><td>left_panel</td><td><code>true</code></td><td>Open with sessions and files shown</td></tr>
           <tr><td>right_panel</td><td><code>true</code></td><td>Open with changes and the queue shown</td></tr>
           <tr><td>changes</td><td><code>"uncommitted"</code></td><td><code>"session"</code> opens the changes panel on everything since the session started</td></tr>
@@ -660,8 +662,10 @@ command = ["ollama", "launch", "codex", "--model", "gemma4:cloud", "--"]
 repo = "~/src/app"
 setup = ["npm", "ci"]
 teardown = ["docker", "compose", "down"]</pre>
-      <h3 id="notify-command">Alerts elsewhere</h3>
-      <p><code>notify_command</code> sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, each time a session not on screen starts to need input, whether <code>notify</code> is on or off. A hold stops it too. What happened is in its environment, never in its command line: <code>CICORIA_EVENT</code> (<code>needs-input</code>), <code>CICORIA_NAME</code>, <code>CICORIA_AGENT</code>, <code>CICORIA_DIR</code>, <code>CICORIA_TEXT</code> (such as <code>api needs input</code>) and <code>CICORIA_QUESTION</code>, the agent's own question when it reports one, else empty. To use them, run a shell:</p>
+      <h3 id="notify-command">Notifications</h3>
+      <p>A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. <code>notify_on</code> says what it is for: <code>needs-input</code> (the default), <code>failed</code> (a turn ended on an error) and <code>done</code> (a turn ended). Claude Code, Codex CLI and Copilot CLI report when a turn ends; Claude Code and Copilot CLI report when it fails. A shell or another command of yours reports neither, so it gives no notice.</p>
+      <p><code>notify_via</code> says how the notice of <code>notify</code> comes. <code>desktop</code> raises a desktop notification. <code>terminal</code> asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs <code>set -g allow-passthrough on</code>. <code>bell</code> rings the terminal's bell. With <code>notify = false</code> no notice comes, whatever <code>notify_via</code> says.</p>
+      <p><code>notify_command</code> sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, for each notice that <code>notify_on</code> asks for, whether <code>notify</code> is on or off. A hold stops it too. What happened is in its environment, never in its command line: <code>CICORIA_EVENT</code> (<code>needs-input</code>, <code>failed</code> or <code>done</code>), <code>CICORIA_NAME</code>, <code>CICORIA_AGENT</code>, <code>CICORIA_DIR</code>, <code>CICORIA_TEXT</code> (such as <code>api needs input</code> or <code>api is done</code>) and <code>CICORIA_QUESTION</code>, the agent's own question when it reports one, else empty. To use them, run a shell:</p>
       <pre>notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']</pre>
       <p>It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.</p>
       <p><kbd>ctrl+a</kbd> <kbd>N</kbd> turns notifications off, both kinds, and on again. The status bar shows <code>notify ◉</code> while they are on and <code>notify ○</code> while they are off. Each start of cicoria goes back to the settings.</p>

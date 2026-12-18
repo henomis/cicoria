@@ -364,11 +364,14 @@ func (m *Model) setFocus(f focus) tea.Cmd {
 }
 
 // notifies reports whether the settings ask for any notification.
-func (m *Model) notifies() bool { return m.cfg.Notify || len(m.cfg.NotifyCommand) > 0 }
+func (m *Model) notifies() bool {
+	return (m.cfg.Notify || len(m.cfg.NotifyCommand) > 0) && len(m.cfg.NotifyOn) > 0
+}
 
 func (m *Model) toggleNotify() tea.Cmd {
 	if !m.notifies() {
-		m.say("no notifications are set up: see notify and notify_command in the settings (" + m.cfg.Prefix + " S)")
+		m.say("no notifications are set up: see notify, notify_on and notify_command in the settings (" +
+			m.cfg.Prefix + " S)")
 
 		return nil
 	}

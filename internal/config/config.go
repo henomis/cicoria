@@ -38,11 +38,19 @@ type Config struct {
 	Prefix string `toml:"prefix"`
 	// DefaultAgent is the agent started when cicoria opens with no sessions.
 	DefaultAgent string `toml:"default_agent"`
-	// Notify enables desktop notifications when a session needs input.
+	// Notify enables the notice, delivered as NotifyVia says, of the events
+	// of NotifyOn.
 	Notify bool `toml:"notify"`
-	// NotifyCommand, when set, is run when a session not on screen starts
-	// to need input, with what happened in CICORIA_ environment variables.
+	// NotifyCommand, when set, is run on the events of NotifyOn, whether
+	// Notify is on or off, with what happened in CICORIA_ environment
+	// variables.
 	NotifyCommand []string `toml:"notify_command"`
+	// NotifyVia is how the notice of Notify is delivered: "desktop",
+	// "terminal" (an escape sequence to cicoria's terminal) or "bell".
+	NotifyVia string `toml:"notify_via"`
+	// NotifyOn lists the events that Notify and NotifyCommand are for:
+	// "needs-input", "failed" and "done".
+	NotifyOn []string `toml:"notify_on"`
 	// LeftPanel and RightPanel say whether cicoria opens with the panels on
 	// that side shown: sessions and files on the left, changes and the queue
 	// on the right.
@@ -143,6 +151,20 @@ const (
 	ChangesSession = "session"
 )
 
+// How the notice of notify comes, as notify_via says.
+const (
+	NotifyDesktop  = "desktop"
+	NotifyTerminal = "terminal"
+	NotifyBell     = "bell"
+)
+
+// The events notify_on can list, as CICORIA_EVENT names them.
+const (
+	EventNeedsInput = "needs-input"
+	EventFailed     = "failed"
+	EventDone       = "done"
+)
+
 // AgentConfig describes one agent.
 type AgentConfig struct {
 	Command []string `toml:"command"`
@@ -162,6 +184,8 @@ func Default() Config {
 		Prefix:          "ctrl+a",
 		DefaultAgent:    agent.NameClaude,
 		Notify:          true,
+		NotifyVia:       NotifyDesktop,
+		NotifyOn:        []string{EventNeedsInput},
 		LeftPanel:       true,
 		RightPanel:      true,
 		Changes:         ChangesUncommitted,
@@ -242,6 +266,10 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
 	}
 
+	if err = checkNotify(path, &cfg); err != nil {
+		return cfg, err
+	}
+
 	if err = checkWeb(path, &cfg); err != nil {
 		return cfg, err
 	}
@@ -306,6 +334,22 @@ func (c Config) Worktree(main string) WorktreeConfig {
 	}
 
 	return WorktreeConfig{}
+}
+
+// checkNotify checks notify_via and notify_on.
+func checkNotify(path string, cfg *Config) error {
+	if v := cfg.NotifyVia; v != NotifyDesktop && v != NotifyTerminal && v != NotifyBell {
+		return fmt.Errorf("%s: notify_via is %q: it can be %q, %q or %q", path, v, NotifyDesktop, NotifyTerminal, NotifyBell)
+	}
+
+	for _, e := range cfg.NotifyOn {
+		if e != EventNeedsInput && e != EventFailed && e != EventDone {
+			return fmt.Errorf("%s: notify_on holds %q: it can hold %q, %q and %q",
+				path, e, EventNeedsInput, EventFailed, EventDone)
+		}
+	}
+
+	return nil
 }
 
 // checkWeb checks the settings of the web cockpit, and expands a leading ~
