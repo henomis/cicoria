@@ -62,4 +62,5 @@ Why: the files an agent keeps are its own. Their place and format change between
 ## How to work
 
 - For a change to a feature or to how it behaves, agree the plan with the maintainer before writing code.
+- When a feature works only for some agents (Claude Code, Codex CLI, Copilot CLI, generic), do not decide alone. Ask the maintainer first. The usual answer: support it where the agent offers the means, and give the other agents a fallback.
 - Never run `rm -rf` on a path built from a shell variable.
