@@ -129,7 +129,10 @@ const callTimeout = 3 * time.Second
 
 // Server receives events on a unix socket.
 type Server struct {
-	path   string
+	path string
+	// dir is the private directory made for the socket, removed on close;
+	// empty when the socket is in the runtime directory.
+	dir    string
 	ln     net.Listener
 	events chan Event
 	// closed is closed with the server, and readers counts the connections
@@ -141,11 +144,19 @@ type Server struct {
 	callTimeout time.Duration
 }
 
-// Listen creates the socket in the user's runtime directory.
+// Listen creates the socket in the user's runtime directory, or, without one,
+// in a private directory of its own in the temporary directory.
 func Listen() (*Server, error) {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
+	dir, private := os.Getenv("XDG_RUNTIME_DIR"), ""
 	if dir == "" {
-		dir = os.TempDir()
+		// The temporary directory is shared: a directory only the user can
+		// enter keeps others from the socket before its mode is set.
+		var err error
+		if dir, err = os.MkdirTemp("", "cicoria-"); err != nil {
+			return nil, err
+		}
+
+		private = dir
 	}
 
 	path := filepath.Join(dir, fmt.Sprintf("cicoria-%d.sock", os.Getpid()))
@@ -153,16 +164,21 @@ func Listen() (*Server, error) {
 
 	ln, err := net.Listen("unix", path)
 	if err != nil {
+		removeDir(private)
 		return nil, fmt.Errorf("listen on %s: %w", path, err)
 	}
 
 	if err = os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()
+		_ = os.Remove(path)
+
+		removeDir(private)
+
 		return nil, err
 	}
 
 	s := &Server{
-		path: path, ln: ln, callTimeout: callTimeout,
+		path: path, dir: private, ln: ln, callTimeout: callTimeout,
 		events: make(chan Event, eventBuffer), closed: make(chan struct{}),
 	}
 	go s.accept()
@@ -251,7 +267,17 @@ func (s *Server) Close() error {
 		err = errors.Join(err, rm)
 	}
 
+	removeDir(s.dir)
+
 	return err
+}
+
+// removeDir removes the private directory of a socket, if there is one. It
+// is empty by then, and is kept if it is not.
+func removeDir(dir string) {
+	if dir != "" {
+		_ = os.Remove(dir)
+	}
 }
 
 // Send reports one event to the server listening on path.
