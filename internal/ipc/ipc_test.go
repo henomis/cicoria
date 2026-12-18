@@ -15,6 +15,8 @@
 package ipc
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -188,5 +190,34 @@ func TestCallExpires(t *testing.T) {
 
 	if (Event{Session: "s1"}).Expired(time.Now()) {
 		t.Error("a hook event has expired")
+	}
+}
+
+func TestListenWithoutRuntimeDirUsesPrivateDir(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", t.TempDir())
+
+	srv, err := Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Dir(srv.Path())
+
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if dir == os.Getenv("TMPDIR") || info.Mode().Perm() != 0o700 {
+		t.Fatalf("socket dir %s has mode %v, want a private 0700 dir", dir, info.Mode().Perm())
+	}
+
+	if err = srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("socket dir %s still there after close: %v", dir, err)
 	}
 }
