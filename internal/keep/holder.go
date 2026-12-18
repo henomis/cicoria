@@ -385,13 +385,13 @@ func (h *holder) take(p *peer, hi hello, by string) (bool, string) {
 		h.logger.Printf("taken over from %s", h.clientBy)
 	}
 
-	// With the old client gone and no new one, nobody watches.
+	// With no client left, nobody watches: the stop-after timer runs.
 	failed := func() string {
+		h.unwatched()
+
 		if !kicked {
 			return ""
 		}
-
-		h.unwatched()
 
 		if h.modes.on[focusMode] {
 			return focusOut
