@@ -116,9 +116,14 @@ func Attach(dir string, args []string) (int, error) {
 
 	status, takenOver, err := relay(p, r, stdin, out)
 
+	// Stop sending what the terminal types, then throw away what it sent
+	// meanwhile, so that no late reply lands in the shell.
+	_ = p.Close()
+
 	fmt.Print(reset)
 
 	_ = term.Restore(in, state)
+	_ = flushInput(in)
 
 	if takenOver {
 		fmt.Println("cicoria was taken over by another terminal; it is still running.")

@@ -108,13 +108,17 @@ func writeFrame(w io.Writer, t byte, p []byte) error {
 		return fmt.Errorf("frame of %d bytes is too long", len(p))
 	}
 
-	buf := make([]byte, headLen+len(p))
-	buf[0] = t
-	binary.BigEndian.PutUint32(buf[1:headLen], uint32(len(p))) //nolint:gosec // bounded by maxFrame
-	copy(buf[5:], p)
-	_, err := w.Write(buf)
+	_, err := w.Write(appendFrame(nil, t, p))
 
 	return err
+}
+
+// appendFrame appends a frame to buf; p is at most maxFrame long.
+func appendFrame(buf []byte, t byte, p []byte) []byte {
+	buf = append(buf, t)
+	buf = binary.BigEndian.AppendUint32(buf, uint32(len(p))) //nolint:gosec // bounded by maxFrame
+
+	return append(buf, p...)
 }
 
 // readFrame reads one frame written by writeFrame.
@@ -149,7 +153,17 @@ func resizePayload(cols, rows int) []byte {
 type peer struct {
 	net.Conn
 
-	mu sync.Mutex
+	mu      sync.Mutex
+	timeout time.Duration // writeTimeout when 0; tests shorten it
+}
+
+// deadline is when a read or write that started now has taken too long.
+func (p *peer) deadline() time.Time {
+	if p.timeout == 0 {
+		return time.Now().Add(writeTimeout)
+	}
+
+	return time.Now().Add(p.timeout)
 }
 
 // send writes a frame. A peer that takes more than writeTimeout to take
@@ -158,7 +172,7 @@ func (p *peer) send(t byte, payload []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	_ = p.SetWriteDeadline(time.Now().Add(writeTimeout))
+	_ = p.SetWriteDeadline(p.deadline())
 
 	return writeFrame(p.Conn, t, payload)
 }
