@@ -21,6 +21,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -412,5 +413,113 @@ func TestHolderDetachOnlyFromChild(t *testing.T) {
 
 	if still {
 		t.Error("the client stayed after a detach")
+	}
+}
+
+// An info hello says the dir and who is attached, and does not attach.
+func TestHolderInfo(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "k.sock")
+
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &holder{dir: "/work/proj", argv: []string{"cat"}, logger: log.New(io.Discard, "", 0)}
+	start := time.Now()
+
+	go h.serve(ln)
+
+	in, err := askInfo(sock)
+	if err != nil || in.Dir != "/work/proj" || in.Attached || in.Since.Before(start.Add(-time.Second)) {
+		t.Fatalf("before attach: %+v %v", in, err)
+	}
+
+	c, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p, _, err := hand(c, hello{V: Version, Op: opAttach, Cols: 80, Rows: 24, TTY: "pts/9", From: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	in, err = askInfo(sock)
+	if err != nil || !in.Attached || in.TTY != "pts/9" || in.From != "test" {
+		t.Fatalf("attached: %+v %v", in, err)
+	}
+
+	attachedAt := in.Since
+
+	h.detachAsked(0)
+
+	_ = p.Close()
+
+	in, err = askInfo(sock)
+	if err != nil || in.Attached || in.TTY != "" || in.Since.Before(attachedAt) {
+		t.Fatalf("detached: %+v %v", in, err)
+	}
+
+	// The info hellos did not count as clients: the next attach is not busy.
+	c, err = net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if p, _, err = hand(c, hello{V: Version, Op: opAttach, Cols: 80, Rows: 24}); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = p.Close()
+}
+
+// Kept skips a socket nobody listens on, and lists a holder of another
+// version, which refuses the hello, by its state dir.
+func TestKeptStaleAndOtherVersion(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", root)
+
+	stale := filepath.Join(root, "cicoria", "aaaa", "keep.sock")
+	other := filepath.Join(root, "cicoria", "bbbb", "keep.sock")
+
+	for _, sock := range []string{stale, other} {
+		if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ln, err := net.Listen("unix", stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	_ = ln.Close()
+
+	if kept := Kept(); len(kept) != 0 {
+		t.Fatalf("a stale socket was listed: %+v", kept)
+	}
+
+	ln, err = net.Listen("unix", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = ln.Close() }()
+
+	go func() {
+		c, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			return
+		}
+
+		_, _ = bufio.NewReader(c).ReadSlice('\n')
+		_, _ = c.Write([]byte(`{"v":2,"ok":false,"why":"version"}` + "\n"))
+		_ = c.Close()
+	}()
+
+	if kept := Kept(); len(kept) != 1 || kept[0].OK || kept[0].Dir != filepath.Dir(other) {
+		t.Fatalf("another version: %+v", kept)
 	}
 }

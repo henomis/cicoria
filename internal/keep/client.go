@@ -24,11 +24,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/charmbracelet/x/term"
+
+	"github.com/henomis/cicoria/internal/session"
 )
 
 // reset puts the terminal back however the client ends: end synchronized
@@ -252,6 +255,66 @@ func Running(dir string) bool {
 
 	return err == nil
 }
+
+// Kept asks every holder on this machine what it holds, sorted by dir.
+// A holder that does not answer within a second is left out. One that
+// refuses, of another version, comes with OK false and its state dir.
+func Kept() []Info {
+	state := session.StatePath(".")
+	if state == "" {
+		return nil
+	}
+
+	// One directory per workspace under the state root, as SocketPath has it.
+	socks, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(state)), "*", "keep.sock"))
+
+	var kept []Info
+
+	for _, sock := range socks {
+		if in, err := askInfo(sock); err == nil {
+			kept = append(kept, in)
+		}
+	}
+
+	slices.SortFunc(kept, func(a, b Info) int { return strings.Compare(a.Dir, b.Dir) })
+
+	return kept
+}
+
+// askInfo sends an info hello to the holder on sock and reads its answer.
+func askInfo(sock string) (Info, error) {
+	var in Info
+
+	conn, err := net.DialTimeout("unix", sock, infoTimeout)
+	if err != nil {
+		return in, err
+	}
+	defer func() { _ = conn.Close() }()
+
+	_ = conn.SetDeadline(time.Now().Add(infoTimeout))
+
+	data, err := json.Marshal(hello{V: Version, Op: opInfo})
+	if err != nil {
+		return in, err
+	}
+
+	if _, err = conn.Write(append(data, '\n')); err != nil {
+		return in, err
+	}
+
+	line, err := bufio.NewReader(conn).ReadSlice('\n')
+	if err == nil {
+		err = json.Unmarshal(line, &in)
+	}
+
+	if err == nil && !in.OK && in.Dir == "" {
+		in.Dir = filepath.Dir(sock)
+	}
+
+	return in, err
+}
+
+const infoTimeout = time.Second
 
 // busy is the holder's answer when another terminal has the screen.
 type busy struct{ by string }
