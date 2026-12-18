@@ -53,6 +53,7 @@ var Settings = []Setting{
 	{"ignored_files", GroupScreen, "Open with the files git ignores in the files panel", allowedBool},
 	{"changes", GroupScreen, "What the changes panel counts when cicoria opens", "\"uncommitted\" or \"session\""},
 	{"animations", GroupScreen, "ASCII art when cicoria opens and quits, and a session starts or ends", allowedBool},
+	{"update_check", GroupScreen, "Say on the status line when a newer cicoria is out; asks GitHub at start", allowedBool},
 	{"health.meter", GroupScreen, "Show the load meter under the files panel", allowedBool},
 	{"default_agent", GroupSessions, "The agent of the first session of a new workspace", "claude, copilot, codex, shell or an agent of yours"},
 	{"close_on_exit", GroupSessions, "Close a session when its agent's process ends", allowedBool},

@@ -258,6 +258,8 @@ type Model struct {
 	newGroup  string
 	message   string
 	messageAt time.Time
+	// pendingNotice waits for the status line to be free of a question.
+	pendingNotice string
 }
 
 // prompt is a line of text being asked for in the status bar.
@@ -639,6 +641,10 @@ func (m *Model) watching(i int) bool {
 	return (i == m.active || m.sessions[i] == m.other()) && !m.blurred && m.mode == modeWorkspace
 }
 
+// Notice is a message to show in the status bar, sent from outside the
+// program.
+type Notice string
+
 // say shows a message in the status bar for a while.
 func (m *Model) say(msg string) {
 	m.message, m.messageAt = msg, time.Now()
@@ -976,6 +982,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case tickMsg:
 		return tea.Batch(m.handleTick(time.Time(msg)), tick())
+
+	case Notice:
+		m.pendingNotice = string(msg)
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
@@ -1427,6 +1436,12 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 		before := s.Status
 		s.Tick(m.watching(i), now)
 		ready = append(ready, whenReady(s, before))
+	}
+
+	// A question takes the whole status line: the notice waits for it to end.
+	if _, asking := m.statusAsk(); m.pendingNotice != "" && !asking {
+		m.Say(ui.Good.Reverse(true).Render(" " + m.pendingNotice + " "))
+		m.pendingNotice = ""
 	}
 
 	if m.message != "" && now.Sub(m.messageAt) > messageFor {

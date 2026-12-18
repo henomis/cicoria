@@ -76,6 +76,9 @@ type Config struct {
 	// how much of its usage limits is used. It makes cicoria Claude Code's
 	// status line in place of the user's own, which is not shown.
 	Usage bool `toml:"usage"`
+	// UpdateCheck asks GitHub, when a released cicoria starts, whether a
+	// newer release is out, and says so on the status line.
+	UpdateCheck bool `toml:"update_check"`
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
 	WebAddress string `toml:"web_address"`
@@ -194,6 +197,7 @@ func Default() Config {
 		Animations:      true,
 		AgentMessages:   true,
 		Usage:           true,
+		UpdateCheck:     true,
 		WebAddress:      "0.0.0.0:0",
 		PortBase:        defaultPortBase,
 		PortsPerSession: defaultPortsPerSession,

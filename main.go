@@ -180,7 +180,14 @@ func run(args []string) error {
 			m.Say("the settings were not read again: " + loadErr.Error())
 		}
 
-		_, err = tea.NewProgram(m).Run()
+		p := tea.NewProgram(m)
+
+		// Once per start, and only a released binary has a version to compare.
+		if !agreed && released != "" && cfg.UpdateCheck {
+			go announceRelease(p)
+		}
+
+		_, err = p.Run()
 		if err = errors.Join(err, m.Close()); err != nil {
 			return err
 		}

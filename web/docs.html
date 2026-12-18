@@ -94,6 +94,7 @@
       <h2>Install</h2>
       <pre>curl -fsSL https://henomis.github.io/cicoria/install.sh | sh</pre>
       <p>The <a href="install.sh">script</a> downloads the latest <a href="https://github.com/henomis/cicoria/releases">release</a> for your system (Linux and macOS, x86_64 and arm64), checks it against the checksums of the release and puts <code>cicoria</code> in <code>~/.local/bin</code>. Running it again updates cicoria.</p>
+      <p>When it starts, a released cicoria asks GitHub for the latest release, and the status line says when a newer one is out. It does not update itself. <code>update_check = false</code> in the settings stops it asking.</p>
       <div class="table"><table>
         <thead><tr><th>Variable</th><th>What it changes</th></tr></thead>
         <tbody>
@@ -625,6 +626,7 @@ and add a test for it.</pre>
           <tr><td>close_on_exit</td><td><code>true</code></td><td><code>false</code> keeps a session whose agent exited, to restart or close by hand</td></tr>
           <tr><td>agent_messages</td><td><code>true</code></td><td><code>false</code> gives agents no tools to message other sessions</td></tr>
           <tr><td>usage</td><td><code>true</code></td><td><code>false</code> hides the <a href="#usage">usage</a> box and keeps your own Claude Code status line</td></tr>
+          <tr><td>update_check</td><td><code>true</code></td><td><code>false</code> stops cicoria asking GitHub, when it starts, whether a newer release is out</td></tr>
           <tr><td>animations</td><td><code>true</code></td><td>A second of ASCII art when cicoria opens and quits and a session is created or closed</td></tr>
           <tr><td>web_address</td><td><code>"0.0.0.0:0"</code></td><td>Where the <a href="#web">web cockpit</a> listens, host and port: every address by default, and port 0 picks a free one. <code>"127.0.0.1:0"</code> keeps it to this machine</td></tr>
           <tr><td>web_cert</td><td><code>""</code></td><td>A certificate for the <a href="#web">web cockpit</a>, in a PEM file. With <code>web_key</code>, the cockpit uses HTTPS</td></tr>
@@ -668,7 +670,7 @@ teardown = ["docker", "compose", "down"]</pre>
       <p><code>notify_command</code> sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, for each notice that <code>notify_on</code> asks for, whether <code>notify</code> is on or off. A hold stops it too. What happened is in its environment, never in its command line: <code>CICORIA_EVENT</code> (<code>needs-input</code>, <code>failed</code> or <code>done</code>), <code>CICORIA_NAME</code>, <code>CICORIA_AGENT</code>, <code>CICORIA_DIR</code>, <code>CICORIA_TEXT</code> (such as <code>api needs input</code> or <code>api is done</code>) and <code>CICORIA_QUESTION</code>, the agent's own question when it reports one, else empty. To use them, run a shell:</p>
       <pre>notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']</pre>
       <p>It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.</p>
-      <p><kbd>ctrl+a</kbd> <kbd>N</kbd> turns notifications off, both kinds, and on again. The status bar shows <code>notify ◉</code> while they are on and <code>notify ○</code> while they are off. Each start of cicoria goes back to the settings.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>N</kbd> turns notifications off, both kinds, and on again. The status bar shows <code>◉ notify</code> while they are on and <code>○ notify</code> while they are off. Each start of cicoria goes back to the settings.</p>
     </section>
 
     <section id="disk">
