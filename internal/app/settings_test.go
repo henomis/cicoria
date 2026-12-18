@@ -51,12 +51,13 @@ func TestRenderSettings(t *testing.T) {
 	got := screen()
 	for _, want := range []string{
 		"settings  " + path + " · 4 set in the file",
-		"prefix", `"ctrl+b"`, "file ",
-		"notify", "file, same as default", "off in this run: ctrl+b N turns notifications on again",
+		"setting", "type", "default", "meaning", "boolean", "list needs-input|failed|done",
+		"prefix", `"ctrl+b"`, `"ctrl+a"`,
+		"notify", "true", "off in this run: ctrl+b N turns notifications on again",
 		"timeline.keep_days", "30", "default",
 		"aider", "yours", "no-such-aider", "not found on PATH", "guessed from the screen",
 		"claude", "built in", "/bin/claude", "reported, answers questions",
-		"Allowed: a key", "In config.toml:  prefix = \"ctrl+b\"",
+		"In this run: \"ctrl+b\". Default: \"ctrl+a\".", "Allowed: a key", "In config.toml:  prefix = \"ctrl+b\"",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page lacks %q:\n%s", want, got)
