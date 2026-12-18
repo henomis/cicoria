@@ -155,23 +155,31 @@ func TestClaudeStatusLine(t *testing.T) {
 // line input.
 func TestClaudeUsage(t *testing.T) {
 	c := NewClaude(nil)
-	payload := `{"context_window":{"context_window_size":200000,"used_percentage":62},
+	payload := `{"effort":{"level":"medium"},"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},
+		"context_window":{"context_window_size":200000,"used_percentage":62},
 		"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":1796640000},"seven_day":{"used_percentage":12.5,"resets_at":"2026-12-12T09:00:00Z"}}}`
 	got, ok := c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(payload)})
 
 	want := &Usage{Context: 62, Window: 200000, Limits: []Limit{
 		{Label: "5h", Percent: 31, Resets: time.Unix(1796640000, 0)},
 		{Label: "week", Percent: 12.5, Resets: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)},
-	}}
+	}, Model: "Opus 5.5", Effort: "medium"}
 	if !ok || !reflect.DeepEqual(got.Usage, want) || got.HasStatus {
 		t.Errorf("MapEvent = %+v %+v, %v", got, got.Usage, ok)
 	}
 
 	// Before the first answer the percent is null, and there are no limits
-	// without a subscription.
-	got, ok = c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(`{"context_window":{"context_window_size":1000000,"used_percentage":null},"rate_limits":null}`)})
-	if !ok || !reflect.DeepEqual(got.Usage, &Usage{Window: 1000000}) {
+	// without a subscription. A model may have no effort.
+	got, ok = c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(`{"model":{"display_name":"Haiku 5.5"},"context_window":{"context_window_size":1000000,"used_percentage":null},"rate_limits":null}`)})
+	if !ok || !reflect.DeepEqual(got.Usage, &Usage{Window: 1000000, Model: "Haiku 5.5"}) {
 		t.Errorf("MapEvent before an answer = %+v, %v", got.Usage, ok)
+	}
+
+	// A name that would act on the terminal or break the box's row is
+	// shown plain.
+	got, _ = c.MapEvent(ipc.Event{Name: StatusLineEvent, Payload: json.RawMessage(`{"model":{"display_name":"\u001b[31mOpus\n5.5\u0007"},"effort":{"level":"hi\u001b]0;x\u0007gh"},"context_window":{"context_window_size":1000}}`)})
+	if got.Usage == nil || got.Usage.Model != "Opus5.5" || got.Usage.Effort != "high" {
+		t.Errorf("MapEvent with control characters = %+v", got.Usage)
 	}
 
 	for _, p := range []string{`{}`, `garbage`} {

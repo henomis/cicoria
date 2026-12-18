@@ -20,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -150,6 +153,12 @@ type claudeStatus struct {
 		// Resets is Unix seconds or an RFC 3339 time: both are read.
 		Resets json.RawMessage `json:"resets_at"`
 	} `json:"rate_limits"`
+	Model struct {
+		Name string `json:"display_name"`
+	} `json:"model"`
+	Effort struct {
+		Level string `json:"level"`
+	} `json:"effort"`
 }
 
 // claudeLimits are the usage limits Claude Code reports, in the order shown.
@@ -163,7 +172,7 @@ func statusUsage(payload []byte) (Update, bool) {
 		return Update{}, false
 	}
 
-	u := &Usage{Window: st.Context.Size}
+	u := &Usage{Window: st.Context.Size, Model: plain(st.Model.Name), Effort: plain(st.Effort.Level)}
 	if st.Context.Percent != nil {
 		u.Context = *st.Context.Percent
 	}
@@ -176,6 +185,18 @@ func statusUsage(payload []byte) (Update, bool) {
 	}
 
 	return Update{Usage: u}, true
+}
+
+// plain drops escape sequences and control characters from a name the
+// agent reports, which would act on the terminal or break the box's row.
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+
+		return r
+	}, ansi.Strip(s))
 }
 
 // resetsAt reads when a limit resets, given as Unix seconds or as an

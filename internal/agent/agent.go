@@ -182,6 +182,9 @@ type Usage struct {
 	Window  int
 	// Limits are the usage limits the agent reports, if any.
 	Limits []Limit
+	// Model and Effort are the model the agent uses and its effort level,
+	// empty when not reported.
+	Model, Effort string
 }
 
 // Limit is one usage limit: the percent used and when it resets.

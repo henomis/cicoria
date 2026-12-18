@@ -70,13 +70,26 @@ func mergeLimits(known, reported []agent.Limit) []agent.Limit {
 	return known
 }
 
-// usageH is the height of the usage box: the context, the limits, room for
-// the two there usually are, so that the box keeps its height when they
-// come, and the border.
-func usageH(u *agent.Usage) int { return max(len(u.Limits), 2) + 3 }
+// usageH is the height of the usage box: the model when reported, the
+// context, the limits, room for the two there usually are, so that the box
+// keeps its height when they come, and the border.
+func usageH(u *agent.Usage) int {
+	h := max(len(u.Limits), 2) + 3
+	if usageModel(u) != "" {
+		h++
+	}
+
+	return h
+}
+
+// usageModel is the model and its effort, each when reported.
+func usageModel(u *agent.Usage) string {
+	return strings.Join(slices.DeleteFunc([]string{u.Model, u.Effort}, func(s string) bool { return s == "" }), " · ")
+}
 
 // renderUsage draws how full the context is and how much of each usage
-// limit is used, the bars all as wide as there is room for.
+// limit is used, the bars all as wide as there is room for, under the
+// model and effort.
 func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	n := 1 + len(u.Limits)
 	labels := append(make([]string, 0, n), "ctx")
@@ -107,6 +120,11 @@ func renderUsage(u *agent.Usage, r rect, now time.Time) []string {
 	rows := make([]string, len(texts))
 	for i := range texts {
 		rows[i] = usageRow(labels[i], percents[i], texts[i], barW)
+	}
+
+	// A name too wide is cut at the end, so the effort, last, is cut first.
+	if m := usageModel(u); m != "" {
+		rows = append([]string{ui.Fit(m, r.w-2)}, rows...)
 	}
 
 	return ui.Box("Usage", rows, r.w, r.h, false)
