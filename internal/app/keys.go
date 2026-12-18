@@ -134,6 +134,8 @@ func (m *Model) modeKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.statsKey(k), true
 	case modeHealth:
 		return m.healthKey(k), true
+	case modeSettings:
+		return m.settingsKey(k), true
 	case modePalette:
 		if key == keyEsc {
 			m.mode, m.palette = m.paletteFrom, nil
@@ -182,9 +184,22 @@ func (c *confirm) answer(key string) tea.Cmd {
 // promptKey types into the text field that is open.
 func (m *Model) promptKey(k tea.KeyPressMsg) tea.Cmd {
 	p := m.prompt
-	p.matches = nil
 
-	switch key := k.String(); key {
+	key := k.String()
+	if key == keyTab && len(p.matches) > 0 {
+		// The text is as complete as it gets: show the next matches, and the
+		// first again after the last.
+		_, n := matchLine(p.matches, p.from, m.width)
+		if p.from += n; p.from >= len(p.matches) {
+			p.from = 0
+		}
+
+		return nil
+	}
+
+	p.matches, p.from = nil, 0
+
+	switch key {
 	case keyEnter:
 		m.prompt = nil
 		return p.done(strings.TrimSpace(p.input.Value()))
@@ -513,7 +528,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	case modeBoard:
 		return m.boardMouse(msg)
-	case modePalette, modeWeb, modeTimeline, modeStats, modeHealth:
+	case modePalette, modeWeb, modeTimeline, modeStats, modeHealth, modeSettings:
 		return nil
 	default:
 	}

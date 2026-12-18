@@ -37,6 +37,8 @@ curl -fsSL https://henomis.github.io/cicoria/install.sh | sh
 
 The [script](web/install.sh) downloads the latest [release](https://github.com/henomis/cicoria/releases) for your system (Linux and macOS, x86_64 and arm64), checks it against the checksums of the release and puts `cicoria` in `~/.local/bin`. `CICORIA_INSTALL_DIR` names another directory and `CICORIA_VERSION` another release, such as `v0.0.4`. Running it again updates cicoria.
 
+When it starts, a released cicoria asks GitHub for the latest release, and the status line says when a newer one is out. It does not update itself. `update_check = false` in the settings stops it asking.
+
 You can also download the archive from the releases yourself and put the `cicoria` in it on your `PATH`, or build it with Go:
 
 ```sh
@@ -78,6 +80,8 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 | `i` | Stats: how your work went, over days |
 | `y` | Health: what is behind the load meter |
 | `z` | Hold: pause queues, notifications and the web cockpit for a break |
+| `N` | Turn notifications off or on |
+| `S` | Settings: what is set, and what can be |
 | `v` | Web cockpit: share sessions with a phone or a browser |
 | `s` `f` `g` | Focus the sessions, files, changes panel |
 | `l` | Focus the commits panel |
@@ -114,7 +118,7 @@ The files panel also lists what git ignores, in grey; an ignored folder is read 
 
 ## Sessions
 
-A session is one agent working in one directory, so one cicoria can hold sessions from several projects. `ctrl+a c` asks for the agent, then the directory (`tab` completes, `ctrl+w` deletes a path component, `ctrl+u` clears, and `~` and relative paths work), then a name, offering one that is free. When several directories match, `tab` lists them above the prompt.
+A session is one agent working in one directory, so one cicoria can hold sessions from several projects. `ctrl+a c` asks for the agent, then the directory (`tab` completes, `ctrl+w` deletes a path component, `ctrl+u` clears, and `~` and relative paths work), then a name, offering one that is free. When several directories match, `tab` lists them above the prompt; when they do not all fit, `tab` again shows the next ones, and the first again after the last.
 
 `ctrl+a C` forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code and Codex CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.
 
@@ -186,11 +190,11 @@ ctx  ██████········· 62% · 124k/200k
 week ██············· 12% · 4d7h
 ```
 
-A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and once its time to reset comes, a limit shows 0% until an agent reports it again. Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. `usage = false` in the settings hides the box and keeps your own status line. Other agents show no box.
+Its first row shows the model and its effort, such as `Opus 5.5 · medium`, and changes after you switch them. A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and once its time to reset comes, a limit shows 0% until an agent reports it again. Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. `usage = false` in the settings hides the box and keeps your own status line. Other agents show no box.
 
 ### Run a command
 
-`ctrl+a !` runs a command such as `make build` or `go test ./...` without opening a shell for it. It asks `run in api: ` on the status line and runs what you type with your `$SHELL`, in the directory of the session on screen (its worktree, if it has one) and with its `CICORIA_PORT`. `tab` completes the path you are typing and, when several match, lists them above the prompt. `up` and `down` go through the commands run before, the last first, so running one again is `ctrl+a !`, `up`, `enter`. The workspace remembers the last 50.
+`ctrl+a !` runs a command such as `make build` or `go test ./...` without opening a shell for it. It asks `run in api: ` on the status line and runs what you type with your `$SHELL`, in the directory of the session on screen (its worktree, if it has one) and with its `CICORIA_PORT`. `tab` completes the path you are typing and, when several match, lists them above the prompt; `tab` again shows the next ones when they do not all fit. `up` and `down` go through the commands run before, the last first, so running one again is `ctrl+a !`, `up`, `enter`. The workspace remembers the last 50.
 
 The command runs in the background, and the status bar shows `▸ make build` while it does, then `✓ make build done (4s)` or `✕ make build: exit 2 (4s)`. `ctrl+a .` shows what it wrote, both streams, full screen, at its end, where a failure is told: `/` searches it and `q` goes back. While it runs, the view follows what it writes. Of a command that writes a lot, the last megabyte is kept.
 
@@ -335,7 +339,7 @@ A click on it, or `ctrl+a y`, opens the **health view**. First, live, the rules 
 
 `ctrl+a z`, or `z` in the health view, **holds** everything for a break of at least 15 minutes. Short breaks lower fatigue a little ([Albulescu et al., PLOS ONE, 2022](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0272460)); 15 minutes is a guess, longer than the breaks of that study. While the hold lasts, the agents do not work:
 
-- Every queue is paused, no desktop notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.
+- Every queue is paused, no notification is sent, and the web cockpit stops, so the phone does not call you back. An agent in the middle of a turn finishes it, then waits; nothing is sent to any agent.
 - The agents go out of sight: the screen shows the hold, how long it has lasted against the 15 minutes, and what is paused.
 - It asks what is in your head, to write it down and leave it there: the hold screen shows it while the hold lasts. It is never sent to an agent, and goes with the hold. `esc` skips it.
 - `enter` ends the hold, or a click; other keys do nothing, so that one pressed to wake the screen does not end the break.
@@ -350,7 +354,7 @@ Load comes from how much you supervise, not from the time of day, so no rule kno
 
 ## Web cockpit
 
-`ctrl+a v` starts a small web server inside cicoria and shows its link as a QR code: point your phone at it and the page opens. It shows the sessions you share, and nothing else. The session on screen is shared when the cockpit starts; in its box, `space` shares or stops sharing the session under the cursor, `w` turns a shared session to watch only and back, `x` stops the cockpit and `esc` closes the box. A session shared to watch is marked `[w]`: the page can read it and queue messages for it, but not answer it, send it a message at once or interrupt it. Shared sessions are marked `↗` in the sessions panel, and the status bar says `web` while the cockpit runs.
+`ctrl+a v` starts a small web server inside cicoria and shows its link as a QR code: point your phone at it and the page opens. It shows the sessions you share, and nothing else. The session on screen is shared when the cockpit starts; in its box, `space` shares or stops sharing the session under the cursor, `w` turns a shared session to watch only and back, `x` stops the cockpit and `esc` closes the box. A session shared to watch is marked `[w]`: the page can read it and queue messages for it, but not answer it, send it a message at once or interrupt it. Its changes leave out the files git does not track yet, which may hold a secret such as a new `.env`. Shared sessions are marked `↗` in the sessions panel, and the status bar says `web` while the cockpit runs.
 
 The page lists the sessions in the columns of the board: those that need you, the one that has waited longest first, each with what it asks in one line; those at work, with what they are doing; those to review, with why, such as changes, commits or a turn that ended while you were away; and the settled ones. Each row names its agent, project, worktree and branch. Board shows the columns as a board, a card for each session: side by side on a wide screen, and on a phone one column at a time, picked from four segments at the top, each with the count of its column, Needs you in yellow while a session waits; it opens on the first column with something in it. Pressed again, it goes back to where you were. A session's page shows:
 
@@ -362,16 +366,21 @@ The page lists the sessions in the columns of the board: those that need you, th
 
 You can send a message now or queue it, and interrupt an agent's turn after confirming it. While the agent shows a menu, a message is not sent at once, since it could pick one of the choices: answer first, or queue it. Each thing you do gets a receipt in words on the page, such as "Answered api: Yes" or why it was not done, and the status bar of cicoria says when something came from the web. A screen reader hears when a session changes status, and what it asks when it starts to need you; its screen is not redrawn while the reader is in it. The tab title names the session open and counts the sessions that need you. Sessions cannot be created, closed or restarted from there.
 
-It listens on every address, on a free port, so a phone on the same network opens it; `web_address` changes that (`127.0.0.1:0` for this machine only, a Tailscale address for your devices, `0.0.0.0:7777` for a fixed port). The link holds a token that is new at each start and stops working with the cockpit. It is plain HTTP: on a network you do not trust, use a VPN or `tailscale serve`.
+It listens on every address, on a free port, so a phone on the same network opens it; `web_address` changes that (`127.0.0.1:0` for this machine only, a Tailscale address for your devices, `0.0.0.0:7777` for a fixed port). The link holds a token that is new at each start and stops working with the cockpit. The token sits after `#`, so the browser never sends it to the server. The page takes the token out of the address bar, keeps it for its tab and sends it in a header. At most 8 pages stay connected at once. It is plain HTTP unless you set `web_cert` and `web_key` to a certificate and its key: then it is HTTPS, and the link uses the name in the certificate. Without them, on a network you do not trust, use a VPN or `tailscale serve`.
 
 ## Configure
+
+`ctrl+a S` shows every setting: its type, with its format or the values it takes, its default, and what it means, under a row that names the columns. The settings the file does not set are dimmed, and `a` hides them. The agents are listed too, with their command, whether it is found on PATH, and whether the agent reports its status or it is guessed from the screen. The box at the bottom gives the value in this run, the allowed values and the line to write for the row under the cursor. `e` opens the file in `$VISUAL` or `$EDITOR`. When the editor closes, the page reads the file again: a mistake is shown in red and changes nothing, and a change is used at the next start of cicoria, or when you open another workspace with `ctrl+a w`. cicoria never writes the file.
 
 `~/.config/cicoria/config.toml`, or under `$XDG_CONFIG_HOME` when that is set (all optional):
 
 ```toml
 prefix = "ctrl+a"
 default_agent = "claude"
-notify = true            # desktop notification when a session not on screen needs input
+notify = true            # a notice when a session not on screen needs input; see below
+notify_via = "desktop"   # how the notice comes: "desktop", "terminal" or "bell"
+notify_on = ["needs-input"]  # what notify and notify_command are for; also "failed" and "done"
+notify_command = []      # a command run then too, such as ["ntfy", "publish", "mytopic"]; see below
 left_panel = true        # false opens with sessions and files hidden; ctrl+a [ shows them
 right_panel = true       # false opens with changes and the queue hidden; ctrl+a ] shows them
 changes = "uncommitted"  # "session" opens on everything a session changed since it started
@@ -380,7 +389,10 @@ close_on_exit = true     # false keeps a session whose agent has exited, to rest
 animations = true        # ASCII art when cicoria opens and quits, and a session is created or closed
 agent_messages = true    # false gives agents no tools to message other sessions
 usage = true             # false hides the usage box and keeps your own Claude Code status line
+update_check = true      # false stops cicoria asking GitHub, when it starts, whether a newer release is out
 web_address = "0.0.0.0:0"  # where the web cockpit listens: every address, a free port; "127.0.0.1:0" keeps it to this machine
+web_cert = ""             # a certificate (PEM) for the web cockpit; with web_key it serves HTTPS
+web_key = ""              # the key of web_cert
 port_base = 20000        # the first port given to sessions, in CICORIA_PORT; 0 gives none
 ports_per_session = 10   # how many ports each session has to itself
 worktree_dir = ""        # where worktrees go, as ~/worktrees/<repository>/<session>; "" puts them next to the repository
@@ -425,6 +437,20 @@ teardown = ["docker", "compose", "down"]
 ```
 
 A plain `shell` is always available as a session type.
+
+A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. `notify_on` says what it is for: `needs-input` (the default), `failed` (a turn ended on an error) and `done` (a turn ended). Claude Code, Codex CLI and Copilot CLI report when a turn ends; Claude Code and Copilot CLI report when it fails. A shell or another command of yours reports neither, so it gives no notice.
+
+`notify_via` says how the notice of `notify` comes. `desktop` raises a desktop notification. `terminal` asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs `set -g allow-passthrough on`. `bell` rings the terminal's bell. With `notify = false` no notice comes, whatever `notify_via` says.
+
+`notify_command` sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, for each notice that `notify_on` asks for, whether `notify` is on or off. A hold stops it too. What happened is in its environment, never in its command line: `CICORIA_EVENT` (`needs-input`, `failed` or `done`), `CICORIA_NAME`, `CICORIA_AGENT`, `CICORIA_DIR`, `CICORIA_TEXT` (such as `api needs input` or `api is done`) and `CICORIA_QUESTION`, the agent's own question when it reports one, else empty. To use them, run a shell:
+
+```toml
+notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']
+```
+
+It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.
+
+`ctrl+a N` turns notifications off, both kinds, and on again. The status bar shows `◉ notify` while they are on and `○ notify` while they are off. Each start of cicoria goes back to the settings.
 
 With `animations` on, a second of ASCII art plays in the agent pane when cicoria opens and quits and when a session is created or closed. Any key ends it.
 

@@ -160,12 +160,34 @@ func run(args []string) error {
 	defer fmt.Print(popTitle)
 
 	for agreed := false; dir != ""; agreed = true {
+		// Another workspace is a new start: it reads the settings again,
+		// or keeps those it had when the file is wrong.
+		var loadErr error
+
+		if agreed {
+			var again config.Config
+			if again, loadErr = config.Load(*configPath); loadErr == nil {
+				cfg = again
+			}
+		}
+
 		m, newErr := app.New(cfg, dir, dark, agreed)
 		if newErr != nil {
 			return newErr
 		}
 
-		_, err = tea.NewProgram(m).Run()
+		if loadErr != nil {
+			m.Say("the settings were not read again: " + loadErr.Error())
+		}
+
+		p := tea.NewProgram(m)
+
+		// Once per start, and only a released binary has a version to compare.
+		if !agreed && released != "" && cfg.UpdateCheck {
+			go announceRelease(p)
+		}
+
+		_, err = p.Run()
 		if err = errors.Join(err, m.Close()); err != nil {
 			return err
 		}

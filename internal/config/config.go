@@ -16,6 +16,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -37,8 +38,19 @@ type Config struct {
 	Prefix string `toml:"prefix"`
 	// DefaultAgent is the agent started when cicoria opens with no sessions.
 	DefaultAgent string `toml:"default_agent"`
-	// Notify enables desktop notifications when a session needs input.
+	// Notify enables the notice, delivered as NotifyVia says, of the events
+	// of NotifyOn.
 	Notify bool `toml:"notify"`
+	// NotifyCommand, when set, is run on the events of NotifyOn, whether
+	// Notify is on or off, with what happened in CICORIA_ environment
+	// variables.
+	NotifyCommand []string `toml:"notify_command"`
+	// NotifyVia is how the notice of Notify is delivered: "desktop",
+	// "terminal" (an escape sequence to cicoria's terminal) or "bell".
+	NotifyVia string `toml:"notify_via"`
+	// NotifyOn lists the events that Notify and NotifyCommand are for:
+	// "needs-input", "failed" and "done".
+	NotifyOn []string `toml:"notify_on"`
 	// LeftPanel and RightPanel say whether cicoria opens with the panels on
 	// that side shown: sessions and files on the left, changes and the queue
 	// on the right.
@@ -64,9 +76,17 @@ type Config struct {
 	// how much of its usage limits is used. It makes cicoria Claude Code's
 	// status line in place of the user's own, which is not shown.
 	Usage bool `toml:"usage"`
+	// UpdateCheck asks GitHub, when a released cicoria starts, whether a
+	// newer release is out, and says so on the status line.
+	UpdateCheck bool `toml:"update_check"`
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
 	WebAddress string `toml:"web_address"`
+	// WebCert and WebKey are the files of a certificate and its key. When
+	// both are set, the web cockpit is served over HTTPS. Load expands a
+	// leading ~.
+	WebCert string `toml:"web_cert"`
+	WebKey  string `toml:"web_key"`
 	// PortBase is the first of the ports given to sessions, PortsPerSession
 	// to each: a session has its own range, whose first port it is told in
 	// CICORIA_PORT. A PortBase of 0 gives sessions no ports.
@@ -87,6 +107,11 @@ type Config struct {
 	Timeline TimelineConfig `toml:"timeline"`
 	// Health is what the load meter looks at.
 	Health HealthConfig `toml:"health"`
+
+	// Path is the file the settings were read from, and Set the keys it
+	// sets, as "timeline.text" or "agents.aider".
+	Path string          `toml:"-"`
+	Set  map[string]bool `toml:"-"`
 }
 
 // HealthConfig is what the load meter and the health view look at.
@@ -129,6 +154,20 @@ const (
 	ChangesSession = "session"
 )
 
+// How the notice of notify comes, as notify_via says.
+const (
+	NotifyDesktop  = "desktop"
+	NotifyTerminal = "terminal"
+	NotifyBell     = "bell"
+)
+
+// The events notify_on can list, as CICORIA_EVENT names them.
+const (
+	EventNeedsInput = "needs-input"
+	EventFailed     = "failed"
+	EventDone       = "done"
+)
+
 // AgentConfig describes one agent.
 type AgentConfig struct {
 	Command []string `toml:"command"`
@@ -148,6 +187,8 @@ func Default() Config {
 		Prefix:          "ctrl+a",
 		DefaultAgent:    agent.NameClaude,
 		Notify:          true,
+		NotifyVia:       NotifyDesktop,
+		NotifyOn:        []string{EventNeedsInput},
 		LeftPanel:       true,
 		RightPanel:      true,
 		Changes:         ChangesUncommitted,
@@ -156,6 +197,7 @@ func Default() Config {
 		Animations:      true,
 		AgentMessages:   true,
 		Usage:           true,
+		UpdateCheck:     true,
 		WebAddress:      "0.0.0.0:0",
 		PortBase:        defaultPortBase,
 		PortsPerSession: defaultPortsPerSession,
@@ -196,6 +238,8 @@ func Path() string {
 // Load reads the config file at path. A missing file gives the defaults.
 func Load(path string) (Config, error) {
 	cfg := Default()
+	cfg.Path, cfg.Set = path, map[string]bool{}
+
 	if path == "" {
 		return cfg, nil
 	}
@@ -213,18 +257,25 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: unknown setting %q", path, u[0].String())
 	}
 
+	for _, k := range md.Keys() {
+		cfg.Set[k.String()] = true
+	}
+
+	if !slices.ContainsFunc(cfg.Adapters(), func(a agent.Adapter) bool { return a.Name() == cfg.DefaultAgent }) {
+		return cfg, fmt.Errorf("%s: default_agent is %q: it is claude, copilot, codex, shell or an agent under [agents]",
+			path, cfg.DefaultAgent)
+	}
+
 	if cfg.Changes != ChangesUncommitted && cfg.Changes != ChangesSession {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
 	}
 
-	_, port, err := net.SplitHostPort(cfg.WebAddress)
-	if err != nil {
-		return cfg, fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q",
-			path, cfg.WebAddress, "0.0.0.0:7777")
+	if err = checkNotify(path, &cfg); err != nil {
+		return cfg, err
 	}
 
-	if n, nErr := strconv.Atoi(port); nErr != nil || n < 0 || n > 65535 {
-		return cfg, fmt.Errorf("%s: web_address is %q: the port is a number up to 65535", path, cfg.WebAddress)
+	if err = checkWeb(path, &cfg); err != nil {
+		return cfg, err
 	}
 
 	if t := cfg.Timeline.Text; t != "none" && t != "preview" && t != "full" {
@@ -287,6 +338,49 @@ func (c Config) Worktree(main string) WorktreeConfig {
 	}
 
 	return WorktreeConfig{}
+}
+
+// checkNotify checks notify_via and notify_on.
+func checkNotify(path string, cfg *Config) error {
+	if v := cfg.NotifyVia; v != NotifyDesktop && v != NotifyTerminal && v != NotifyBell {
+		return fmt.Errorf("%s: notify_via is %q: it can be %q, %q or %q", path, v, NotifyDesktop, NotifyTerminal, NotifyBell)
+	}
+
+	for _, e := range cfg.NotifyOn {
+		if e != EventNeedsInput && e != EventFailed && e != EventDone {
+			return fmt.Errorf("%s: notify_on holds %q: it can hold %q, %q and %q",
+				path, e, EventNeedsInput, EventFailed, EventDone)
+		}
+	}
+
+	return nil
+}
+
+// checkWeb checks the settings of the web cockpit, and expands a leading ~
+// in the paths of its certificate and key.
+func checkWeb(path string, cfg *Config) error {
+	_, port, err := net.SplitHostPort(cfg.WebAddress)
+	if err != nil {
+		return fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q",
+			path, cfg.WebAddress, "0.0.0.0:7777")
+	}
+
+	if n, nErr := strconv.Atoi(port); nErr != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("%s: web_address is %q: the port is a number up to 65535", path, cfg.WebAddress)
+	}
+
+	cfg.WebCert, cfg.WebKey = expandHome(cfg.WebCert), expandHome(cfg.WebKey)
+	if (cfg.WebCert == "") != (cfg.WebKey == "") {
+		return fmt.Errorf("%s: web_cert and web_key go together: set both, or neither", path)
+	}
+
+	if cfg.WebCert != "" {
+		if _, tlsErr := tls.LoadX509KeyPair(cfg.WebCert, cfg.WebKey); tlsErr != nil {
+			return fmt.Errorf("%s: web_cert and web_key: %w", path, tlsErr)
+		}
+	}
+
+	return nil
 }
 
 // expandHome replaces a leading ~ with the home directory.

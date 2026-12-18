@@ -52,6 +52,8 @@ while read -r cmd arg; do
           printf 'answer %s\n' "$ans" | cat -v
           hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
+    delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
+    after) (sleep 2; hook "$arg") & ;;
     turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
     args) prev=; resume=none; how=resume
           for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; [ "$a" = --fork-session ] && how=fork; prev=$a; done
@@ -65,8 +67,12 @@ while read -r cmd arg; do
     branch) git switch -q -c "$arg" ;;
     size) echo "size $(stty size)" ;;
     pwd)  echo "in $PWD" ;;
+    id)   echo "session=$CICORIA_SESSION" ;;
+    forge) printf '%s' '{"hook_event_name":"UserPromptSubmit"}' | CICORIA_SESSION="$arg" "$CICORIA_BIN" hook
+          printf '%s' '{"hook_event_name":"UserPromptSubmit"}' | CICORIA_SESSION="$arg" CICORIA_KEY= "$CICORIA_BIN" hook
+          echo "forged $?" ;;
     many) seq 1 100 ;;
-    usage) printf '{"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' |
+    usage) printf '{"model":{"display_name":"Opus 5.5"},"effort":{"level":"medium"},"context_window":{"context_window_size":200000,"used_percentage":62},"rate_limits":{"five_hour":{"used_percentage":95,"resets_at":4102444800}}}' |
           "$CICORIA_BIN" hook statusline
           echo "status line exit $?" ;;
     *)    echo "got $cmd $arg" ;;
@@ -549,6 +555,151 @@ func (w *workspace) newShell() {
 }
 
 // A file is handed to the system's opener from the files panel.
+// TestNotifyCommand checks that a session not on screen that starts to need
+// input runs notify_command, told about it in its environment, and that a
+// hold stops it.
+func TestNotifyCommand(t *testing.T) {
+	w := newWorkspace(t)
+	out := filepath.Join(filepath.Dir(w.dir), "notified")
+	w.set(fmt.Sprintf(`notify_command = ["sh", "-c", "env >> \"$0\"", %q]`, out))
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+
+	runs := func() string {
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+
+	// claude-2 asks a second later, once claude-1 is on screen.
+	w.line("delay")
+	w.prefix('1')
+	w.see("▲ claude-2 needs input")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for strings.Count(runs(), "CICORIA_EVENT=") < 1 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	env := runs()
+	for _, want := range []string{"CICORIA_EVENT=needs-input", "CICORIA_NAME=claude-2", "CICORIA_AGENT=claude", "CICORIA_TEXT=claude-2 needs input", "CICORIA_QUESTION=May I push?"} {
+		if !strings.Contains(env, want+"\n") {
+			t.Errorf("notify_command was not given %q:\n%s", want, env)
+		}
+	}
+
+	if strings.Contains(env, "CICORIA_SESSION=") {
+		t.Errorf("notify_command was given CICORIA_SESSION:\n%s", env)
+	}
+
+	// Under a hold, a session that starts to need input runs nothing.
+	w.prefix('2')
+	w.see("claude-2 · claude · needs input")
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+	w.line("delay")
+	w.prefix('1')
+	w.prefix('z')
+	w.see("on hold since")
+	time.Sleep(2 * time.Second)
+	// The first enter leaves the note empty, the second ends the hold.
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.gone("what's in your head?")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("▲ claude-2 needs input")
+
+	if n := strings.Count(runs(), "CICORIA_EVENT="); n != 1 {
+		t.Errorf("notify_command ran %d times, want 1 (none under the hold)", n)
+	}
+
+	// Turned off, notifications run nothing either, until turned on again.
+	w.see("◉ notify")
+	w.prefix('2')
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+	w.line("delay")
+	w.prefix('1')
+	w.prefix('N')
+	w.see("○ notify", "notifications off")
+	w.see("▲ claude-2 needs input")
+	time.Sleep(time.Second)
+
+	if n := strings.Count(runs(), "CICORIA_EVENT="); n != 1 {
+		t.Errorf("notify_command ran %d times, want 1 (none while off)", n)
+	}
+
+	w.prefix('N')
+	w.see("◉ notify", "notifications on")
+}
+
+// TestNotifyOn checks that a turn of a session not on screen that ends on
+// an error runs notify_command when notify_on lists "failed", and that a
+// turn that ends well runs nothing when it does not list "done".
+func TestNotifyOn(t *testing.T) {
+	w := newWorkspace(t)
+	out := filepath.Join(filepath.Dir(w.dir), "notified")
+	w.set(fmt.Sprintf(`notify_command = ["sh", "-c", "env >> \"$0\"", %q]`, out))
+	w.set(`notify_on = ["failed"]`)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+
+	runs := func() string {
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+
+	// The turn of claude-2 ends two seconds later, once claude-1 is on screen.
+	w.line("work")
+	w.see("claude-2 · claude · working")
+	w.line(`after {"hook_event_name":"Stop"}`)
+	w.prefix('1')
+	w.see("claude-1 · claude · idle")
+	time.Sleep(4 * time.Second)
+
+	if r := runs(); r != "" {
+		t.Fatalf("notify_command ran for a turn that ended well:\n%s", r)
+	}
+
+	w.prefix('2')
+	w.see("claude-2 · claude · idle")
+	w.line("work")
+	w.see("claude-2 · claude · working")
+	w.line(`after {"hook_event_name":"StopFailure"}`)
+	w.prefix('1')
+	w.see("claude-2: the turn ended on an error")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(runs(), "CICORIA_EVENT=") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	env := runs()
+	for _, want := range []string{"CICORIA_EVENT=failed", "CICORIA_NAME=claude-2", "CICORIA_TEXT=claude-2: the turn ended on an error"} {
+		if !strings.Contains(env, want+"\n") {
+			t.Errorf("notify_command was not given %q:\n%s", want, env)
+		}
+	}
+}
+
 func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
@@ -664,7 +815,7 @@ func TestQuitWhileSessionCloses(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 
 	w.prefix('x')
-	w.see("close shell-1 and stop its agent?")
+	w.see("close shell-1 and stop its shell?")
 	w.typeText("y")
 	w.gone("shell-1")
 	w.quit()
@@ -1005,7 +1156,7 @@ func TestUsage(t *testing.T) {
 	w.gone("─ Usage ─")
 
 	w.line("usage")
-	w.see("status line exit 0", "─ Usage ─", "ctx", "62% · 124k/200k", "5h", "95% · ")
+	w.see("status line exit 0", "─ Usage ─", "Opus 5.5 · medium", "ctx", "62% · 124k/200k", "5h", "95% · ")
 	w.gone("my-own-status")
 	w.quit()
 }
@@ -1665,6 +1816,43 @@ func TestAskSession(t *testing.T) {
 		t.Fatal("an answer nobody asked for was sent back")
 	}
 
+	w.quit()
+}
+
+// An agent that reports events as another session, with its own key or
+// none, changes nothing there.
+func TestForgedSession(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.line("id")
+	w.see("session=")
+
+	id := regexp.MustCompile(`session=([0-9a-f-]{36})`).FindStringSubmatch(w.tm.String())
+	if id == nil {
+		t.Fatalf("no session id on screen:\n%s", w.tm.String())
+	}
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: claude-2")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-2 · claude · idle")
+	w.line("forge " + id[1])
+	w.see("forged 0")
+	// Its own events still count, and come after the forged ones.
+	w.line("work")
+	w.see("claude-2 · claude · working")
+
+	w.line("stop")
+	w.see("claude-2 · claude · idle")
+
+	w.prefix('1')
+	w.see("claude-1 · claude · idle")
 	w.quit()
 }
 
@@ -2887,7 +3075,7 @@ func TestWebCockpit(t *testing.T) {
 	w.prefix('v')
 	w.see("Web cockpit", "[x]", "only this machine can open it", "http://127.0.0.1:")
 
-	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?t=[0-9a-f]{32}`).FindString(w.tm.String())
+	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/#t=[0-9a-f]{32}`).FindString(w.tm.String())
 	if link == "" {
 		t.Fatalf("no link on the screen:\n%s", w.tm.String())
 	}
@@ -2897,9 +3085,12 @@ func TestWebCockpit(t *testing.T) {
 	w.see("↗", "web")
 
 	u, _ := url.Parse(link)
-	base, token := "http://"+u.Host, u.Query().Get("t")
+	base, token := "http://"+u.Host, strings.TrimPrefix(u.Fragment, "t=")
 
-	events, err := http.Get(base + "/events?t=" + token)
+	get, _ := http.NewRequest(http.MethodGet, base+"/events", nil)
+	get.Header.Set("Authorization", "Bearer "+token)
+
+	events, err := http.DefaultClient.Do(get)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3360,5 +3551,104 @@ func TestRunBox(t *testing.T) {
 	w.see("run in claude-1: echo hello-run")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
 	w.gone("run in claude-1:")
+	w.quit()
+}
+
+// A saved session of an agent taken out of the settings is not opened, but
+// kept: it comes back once the agent is set up again.
+func TestSessionOfMissingAgentKept(t *testing.T) {
+	w := newWorkspace(t)
+	path := filepath.Join(filepath.Dir(w.dir), "config.toml")
+
+	setAider := func(on bool) {
+		t.Helper()
+
+		config, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		const aider = "\n[agents.aider]\ncommand = [\"sh\"]\n"
+
+		text := strings.Replace(string(config), aider, "", 1)
+		if on {
+			text += aider
+		}
+
+		if err = os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText("aider")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("aider in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("give this session a worktree of its own?")
+	w.typeText("n")
+	w.see("session name: aider-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("aider-1 · aider")
+	w.quit()
+
+	setAider(false)
+	w.launch(140, 40)
+	w.see("1 saved session(s) not opened, and kept: no agent aider in the settings")
+	w.gone("aider-1")
+	w.quit()
+
+	setAider(true)
+	w.launch(140, 40)
+	w.see("claude-1", "aider-1")
+	w.quit()
+}
+
+// The settings page shows what the file sets, and reads the file again when
+// the editor is closed: a wrong file is said, a right one waits for the next
+// start.
+func TestSettingsPage(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+	path := filepath.Join(home, "config.toml")
+	next := filepath.Join(home, "next.toml")
+	editor := filepath.Join(home, "edit.sh")
+
+	if err := os.WriteFile(editor, []byte("#!/bin/sh\ncp \""+next+"\" \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	config, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.env = append(w.env, "VISUAL=", "EDITOR="+editor)
+	w.launch(140, 52)
+	w.see("claude-1 · claude · idle")
+	w.prefix('S')
+	w.see("settings  "+path, "animations", "aider", "yours", "e edit config.toml")
+
+	// A wrong value is shown as Load says it, and changes nothing.
+	if err = os.WriteFile(next, append(config, "\n[timeline]\ntext = \"all\"\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w.typeText("e")
+	w.see("· not read", `timeline text is "all"`, "The file was not read")
+
+	// A right one is used at the next start.
+	if err = os.WriteFile(next, []byte(strings.Replace(string(config), "animations = false", "animations = true", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w.typeText("e")
+	w.see("1 change(s) at the next start", "the file now says true: cicoria uses it at the next start")
+	w.gone("The file was not read")
+	w.typeText("q")
+	w.see("claude-1 · claude · idle")
 	w.quit()
 }

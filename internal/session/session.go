@@ -70,6 +70,9 @@ type Session struct {
 	// Uncommitted narrows the changes shown to what is not committed. It
 	// starts as the settings say.
 	Uncommitted bool
+	// Key is the secret the agent's process was started with, which its
+	// events must carry. Each start makes a new one; it is not kept.
+	Key string
 	// Term is the agent's terminal. It is nil until Start succeeds.
 	Term *term.Terminal
 	// Err is why the agent could not be started, if it could not.
@@ -310,7 +313,9 @@ func (s *Session) Start(o agent.LaunchOpts, width, height int) error {
 		s.Term = nil
 	}
 
-	o.SessionID, o.Dir, o.Resume, o.Port = s.ID, s.Dir, s.Conversation, s.Port
+	// A hook still running from the process before is not taken for this one.
+	s.Key = rand.Text()
+	o.SessionID, o.Key, o.Dir, o.Resume, o.Port = s.ID, s.Key, s.Dir, s.Conversation, s.Port
 	// shortcut: until the fork reports its own conversation, a relaunch forks
 	// ForkFrom again and copies its later turns too; fix if the agent can name the fork.
 	if o.Resume == "" && s.ForkFrom != "" {

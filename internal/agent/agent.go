@@ -60,6 +60,8 @@ func (s Status) String() string {
 type LaunchOpts struct {
 	// SessionID identifies the session. It is a UUID, stable across restarts.
 	SessionID string
+	// Key is the secret of this launch, which the agent's events carry.
+	Key string
 	// Dir is the directory the agent works in.
 	Dir string
 	// Resume is the agent's own name for the conversation to continue, if
@@ -85,14 +87,14 @@ type LaunchOpts struct {
 
 // mcpServer returns the command and arguments that start cicoria's MCP
 // server for the session, or false when the agent is not to have it. The
-// session and the socket are arguments, not the environment, as Codex CLI
-// does not hand the environment to the servers it starts.
+// session, its key and the socket are arguments, not the environment, as
+// Codex CLI does not hand the environment to the servers it starts.
 func mcpServer(o LaunchOpts) (string, []string, bool) {
 	if !o.Messages || o.Self == "" || o.Socket == "" || o.SessionID == "" {
 		return "", nil, false
 	}
 
-	return o.Self, []string{"mcp", "-session", o.SessionID, "-socket", o.Socket}, true
+	return o.Self, []string{"mcp", "-session", o.SessionID, "-key", o.Key, "-socket", o.Socket}, true
 }
 
 // mcpJSON returns the configuration of cicoria's MCP server as Claude Code
@@ -180,6 +182,9 @@ type Usage struct {
 	Window  int
 	// Limits are the usage limits the agent reports, if any.
 	Limits []Limit
+	// Model and Effort are the model the agent uses and its effort level,
+	// empty when not reported.
+	Model, Effort string
 }
 
 // Limit is one usage limit: the percent used and when it resets.
@@ -285,6 +290,7 @@ func baseCommand(o LaunchOpts, argv []string) *exec.Cmd {
 	cmd.Env = append(cmd.Environ(),
 		ipc.EnvSocket+"="+o.Socket,
 		ipc.EnvSession+"="+o.SessionID,
+		ipc.EnvKey+"="+o.Key,
 		ipc.EnvSelf+"="+o.Self,
 	)
 	if o.Port != 0 {

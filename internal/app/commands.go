@@ -74,6 +74,8 @@ func init() {
 		{"y", "Health: what is behind the load meter", (*Model).openHealth, false},
 		{">", "Quote: select text on the agent's screen and send it back with a message", (*Model).startQuote, false},
 		{"z", "Hold: pause queues, notifications and the web cockpit", (*Model).startHold, false},
+		{"N", "Turn notifications off or on", (*Model).toggleNotify, true},
+		{"S", "Settings: what is set, and what can be", (*Model).openSettings, false},
 		{"v", "Web cockpit: share sessions with a phone or a browser…", (*Model).askWeb, false},
 		{"s", "Focus sessions", func(m *Model) tea.Cmd { return m.setFocus(focusSessions) }, false},
 		{"f", "Focus files", func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }, false},
@@ -146,6 +148,10 @@ func (m *Model) runCommand(keepsView bool, run func(m *Model) tea.Cmd) tea.Cmd {
 
 	if m.mode == modeHealth {
 		m.closeHealth()
+	}
+
+	if m.mode == modeSettings {
+		m.mode = m.settings.back
 	}
 
 	if m.mode == modeBoard {
@@ -353,6 +359,25 @@ func (m *Model) setFocus(f focus) tea.Cmd {
 	if f == focusSessions {
 		m.sessionCursor = m.rowOf(m.active)
 	}
+
+	return nil
+}
+
+// notifies reports whether the settings ask for any notification.
+func (m *Model) notifies() bool {
+	return (m.cfg.Notify || len(m.cfg.NotifyCommand) > 0) && len(m.cfg.NotifyOn) > 0
+}
+
+func (m *Model) toggleNotify() tea.Cmd {
+	if !m.notifies() {
+		m.say("no notifications are set up: see notify, notify_on and notify_command in the settings (" +
+			m.cfg.Prefix + " S)")
+
+		return nil
+	}
+
+	m.muted = !m.muted
+	m.say(map[bool]string{true: "notifications off", false: "notifications on"}[m.muted])
 
 	return nil
 }
@@ -1145,8 +1170,12 @@ func (m *Model) askClose() tea.Cmd {
 	// What keeps its worktree, if anything, is asked about once its agent
 	// has ended.
 	stop := "its agent"
+	if isShell(s.Adapter) {
+		stop = "its shell"
+	}
+
 	if len(m.setupsOf(s)) > 0 {
-		stop = "its agent and the setup of its worktree"
+		stop += " and the setup of its worktree"
 	}
 
 	question := fmt.Sprintf("close %s and stop %s?", s.Name, stop)

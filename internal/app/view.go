@@ -224,7 +224,8 @@ func (m *Model) View() tea.View {
 	rows = rows[:min(len(rows), m.height-1)]
 	if m.prompt != nil && len(m.prompt.matches) > 0 && len(rows) > 0 {
 		// Drawn over the last row, so no pane changes size on each tab.
-		rows[len(rows)-1] = ui.Dim.Render(matchLine(m.prompt.matches, m.width))
+		line, _ := matchLine(m.prompt.matches, m.prompt.from, m.width)
+		rows[len(rows)-1] = ui.Dim.Render(line)
 	}
 
 	rows = append(rows, m.renderStatus())
@@ -249,6 +250,8 @@ func (m *Model) renderScreen(mode mode) ([]string, bool) {
 		return m.renderStats(), true
 	case modeHealth:
 		return m.renderHealth(), true
+	case modeSettings:
+		return m.renderSettings(), true
 	default:
 		return nil, false
 	}
@@ -895,21 +898,25 @@ func (m *Model) renderStatus() string {
 }
 
 // matchLine lists as many of the matches of a completion as fit in width,
-// and counts the others.
-func matchLine(matches []string, width int) string {
-	// Each name takes at least three columns, so more never fit.
-	for n := min(len(matches), width/3); n > 0; n-- {
-		line := " " + strings.Join(matches[:n], "  ")
-		if n < len(matches) {
-			line += fmt.Sprintf("  … %d more", len(matches)-n)
+// starting at from, and returns how many it lists. When some are left out,
+// it says which ones are shown.
+func matchLine(matches []string, from, width int) (string, int) {
+	total, rest := len(matches), matches[from:]
+	// Each name takes at least three columns, the space before the first
+	// being one and not two, so more never fit.
+	for n := min(len(rest), (width+1)/3); n > 0; n-- {
+		line := " " + strings.Join(rest[:n], "  ")
+		if n < total {
+			line += fmt.Sprintf("  %d-%d of %d", from+1, from+n, total)
 		}
 
 		if ansi.StringWidth(line) <= width {
-			return ui.Fit(line, width)
+			return ui.Fit(line, width), n
 		}
 	}
 
-	return ui.Fit(fmt.Sprintf(" … %d more", len(matches)), width)
+	// Not even one name fits: cut it, with its place first.
+	return ui.Fit(fmt.Sprintf(" %d of %d  %s", from+1, total, rest[0]), width), 1
 }
 
 // statusAsk returns the status line when it is taken by a question, a text
@@ -947,6 +954,14 @@ func (m *Model) statusLeft(under mode) []string {
 	var left []string
 	if m.web != nil {
 		left = append(left, ui.Info.Render("web"))
+	}
+
+	if m.notifies() {
+		if m.muted {
+			left = append(left, ui.Dim.Render("○ notify"))
+		} else {
+			left = append(left, ui.Info.Render("◉ notify"))
+		}
 	}
 
 	if m.prefix {
@@ -1008,6 +1023,8 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		right = m.statsHint()
 	case modeHealth:
 		right = m.healthHint()
+	case modeSettings:
+		right = m.settingsHint()
 	case modeBoard:
 		right = m.boardHint()
 		if m.board.peek {
@@ -1047,8 +1064,8 @@ func helpSessions(p string) []string {
 		ui.Bold.Render("  New session"),
 		"    pick the agent, the directory it works in and a name: tab completes the",
 		"    directory, ctrl+w deletes a path component, ctrl+u clears. When several",
-		"    directories match, tab lists them above the prompt. The side panels",
-		"    follow the session on screen.",
+		"    directories match, tab lists them above the prompt, and tab again shows",
+		"    the next ones. The side panels follow the session on screen.",
 		"    Where another session already works, the new one is offered a git worktree",
 		"    of its own, <repository>.worktrees/<name>, on no branch until one is made:",
 		"    y takes it, n or enter does not. A shell does not count: it is not offered",
@@ -1061,7 +1078,8 @@ func helpSessions(p string) []string {
 		ui.Bold.Render("  Run a command"),
 		"    " + p + " ! runs a command in the directory of the session on screen.",
 		"    tab completes a path and, when several match, lists them above the",
-		"    prompt. up/down go through the last 50 commands run, the last first.",
+		"    prompt; tab again shows the next ones. up/down go through the last 50",
+		"    commands run, the last first.",
 		"",
 		ui.Bold.Render("  Fork"),
 		"    " + p + " C starts a new session that goes on from a copy of the",
@@ -1114,14 +1132,19 @@ func helpSessions(p string) []string {
 		ui.Bold.Render("  Usage"),
 		"    for a Claude Code session, the usage box over the load meter shows how",
 		"    full the context is and how much of each usage limit is used, with how",
-		"    long until it resets. cicoria is the agent's status line, to get the",
-		"    numbers, so your own is not shown. usage = false hides the box and",
-		"    keeps yours.",
+		"    long until it resets, under the model and effort. cicoria is",
+		"    the agent's status line, to get the numbers, so your own is not shown.",
+		"    usage = false hides the box and keeps yours.",
 		"",
 		ui.Bold.Render("  Workspaces"),
 		"    sessions are saved for the directory cicoria was opened on, wherever they",
 		"    work, and only come back when it is opened on that directory again.",
 		"    " + p + " w opens another saved workspace in place of this one.",
+		"",
+		ui.Bold.Render("  Updates"),
+		"    when it starts, a released cicoria asks GitHub for the latest release",
+		"    and says on the status line when a newer one is out.",
+		"    update_check = false stops it asking.",
 		"",
 		ui.Bold.Render("  Scrolling back"),
 		"    the mouse wheel and pgup/pgdn scroll through what has left the agent's",
@@ -1169,7 +1192,10 @@ func helpPanels(p string) []string {
 		"    phone. The page shows the shared sessions: their status, last answer,",
 		"    screen, changes and queue, and sends or queues messages and answer keys.",
 		"    In its box: space share ⇄ stop sharing · x stop the cockpit · esc close.",
-		"    Shared sessions are marked ↗. web_address says where it listens.",
+		"    Shared sessions are marked ↗. web_address says where it listens;",
+		"    web_cert and web_key make it HTTPS. A session shared to watch shows",
+		"    no untracked file.",
+		"    The link's token sits after #, so the browser never sends it.",
 		"",
 		ui.Bold.Render("  In a side panel"),
 		"    j/k move · enter open · tab next panel · esc back to the agent",

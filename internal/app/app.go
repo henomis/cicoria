@@ -16,14 +16,19 @@
 package app
 
 import (
+	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -82,11 +87,21 @@ const (
 	modeTimeline
 	modeStats
 	modeHealth
+	modeSettings
 )
 
 // Model is the root Bubble Tea model.
 type Model struct {
 	cfg config.Config
+	// notifyFailed is set once notify_command has failed and been reported.
+	notifyFailed bool
+	// muted turns notifications off until cicoria closes; each run starts
+	// from the settings.
+	muted bool
+	// unknown are the saved sessions of agents no longer configured. They
+	// are saved back as they were, so that setting the agent up again
+	// brings them back.
+	unknown []session.Saved
 	// dir is the directory cicoria was opened on: where new sessions start
 	// by default, and what the saved workspace is filed under.
 	dir      string
@@ -193,6 +208,8 @@ type Model struct {
 	health health
 	meter  level
 	hold   *hold
+	// settings is the state of the settings page.
+	settings settingsPage
 
 	// runs are the commands of the run box still running, lastRun the
 	// one whose output ctrl+a . shows, and runHistory the command lines
@@ -241,6 +258,8 @@ type Model struct {
 	newGroup  string
 	message   string
 	messageAt time.Time
+	// pendingNotice waits for the status line to be free of a question.
+	pendingNotice string
 }
 
 // prompt is a line of text being asked for in the status bar.
@@ -250,8 +269,9 @@ type prompt struct {
 	// that match when there are several.
 	complete func(string) (string, []string)
 	// matches are the entries the last tab found, shown above the prompt
-	// until the next key.
+	// until a key other than tab; from is the first one shown.
 	matches []string
+	from    int
 	// done receives the text when the user confirms it.
 	done func(string) tea.Cmd
 	// history, when set, is what up and down go through, the last first;
@@ -365,6 +385,8 @@ type (
 	}
 	// openedMsg reports that a file could not be opened outside cicoria.
 	openedMsg struct{ err error }
+	// notifyFailedMsg reports that notify_command failed.
+	notifyFailedMsg struct{ err error }
 	// removedMsg reports that the worktree of a closed session was removed,
 	// or why it could not be.
 	removedMsg struct {
@@ -449,8 +471,12 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			// must not send messages by itself.
 			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
 			m.sessions = append(m.sessions, s)
+		} else {
+			m.unknown = append(m.unknown, saved)
 		}
 	}
+
+	m.sayUnknown()
 
 	if len(m.sessions) == 0 {
 		a := m.adapter(cfg.DefaultAgent)
@@ -615,9 +641,41 @@ func (m *Model) watching(i int) bool {
 	return (i == m.active || m.sessions[i] == m.other()) && !m.blurred && m.mode == modeWorkspace
 }
 
+// Notice is a message to show in the status bar, sent from outside the
+// program.
+type Notice string
+
 // say shows a message in the status bar for a while.
 func (m *Model) say(msg string) {
 	m.message, m.messageAt = msg, time.Now()
+}
+
+// sayUnknown tells which saved sessions were not opened, if any.
+func (m *Model) sayUnknown() {
+	if len(m.unknown) == 0 {
+		return
+	}
+
+	var names []string
+
+	for _, saved := range m.unknown {
+		if !slices.Contains(names, saved.Agent) {
+			names = append(names, saved.Agent)
+		}
+	}
+
+	m.say(fmt.Sprintf("%d saved session(s) not opened, and kept: no agent %s in the settings",
+		len(m.unknown), strings.Join(names, ", ")))
+}
+
+// Say shows msg in the status line, after what New has said there, if
+// anything.
+func (m *Model) Say(msg string) {
+	if m.message != "" {
+		msg = m.message + " · " + msg
+	}
+
+	m.say(msg)
 }
 
 // save remembers the sessions for the next run.
@@ -641,6 +699,8 @@ func (m *Model) save() {
 			Paused: s.Paused && (m.hold == nil || !slices.Contains(m.hold.paused, s.ID)),
 		})
 	}
+
+	st.Sessions = append(st.Sessions, m.unknown...)
 
 	// A group with no session left is gone.
 	for f := range m.closed {
@@ -913,10 +973,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 
+		if msg.err != nil {
+			m.say("web cockpit: " + msg.err.Error())
+			return waitWeb(m.web)
+		}
+
 		return tea.Batch(m.handleWeb(msg.Action), waitWeb(m.web))
 
 	case tickMsg:
 		return tea.Batch(m.handleTick(time.Time(msg)), tick())
+
+	case Notice:
+		m.pendingNotice = string(msg)
 
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
@@ -976,6 +1044,13 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		m.say(msg.err.Error())
 
+	case notifyFailedMsg:
+		// Said once: a command that keeps failing does not fill the status line.
+		if !m.notifyFailed {
+			m.notifyFailed = true
+			m.say("notify_command failed: " + msg.err.Error())
+		}
+
 	case removedMsg:
 		if msg.err != nil {
 			m.say(msg.err.Error())
@@ -983,6 +1058,12 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 			m.history.Record(session.Event{K: session.KindWorktreeGone, V: msg.path, Src: session.FromTUI})
 			m.say("removed the worktree " + tilde(msg.path))
 		}
+
+	case settingsEditedMsg:
+		m.settingsEdited(msg)
+
+	case settingsFoundMsg:
+		m.settings.found = msg
 
 	case editorMsg:
 		if msg.err != nil {
@@ -1024,6 +1105,9 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 		)
 
 		return m.askRemoveWorktree(msg.s.Worktree)
+
+	case noticeMsg:
+		return m.notice(msg)
 
 	case readyMsg:
 		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term {
@@ -1137,6 +1221,8 @@ func (m *Model) pasted(msg tea.PasteMsg) tea.Cmd {
 	// A prompt of cicoria's own takes the paste before the agent.
 	if m.prompt != nil {
 		m.prompt.input.Insert(msg.Content)
+		m.prompt.matches = nil
+
 		return nil
 	}
 	// Nothing reaches an agent during a hold, past a question, or behind
@@ -1160,6 +1246,17 @@ func (m *Model) seen() {
 }
 
 func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
+	// Only the process cicoria started for the session knows its key: an
+	// event from any other is not the session's.
+	// shortcut: the agent can still make a call for its own session through
+	// the socket, skipping its MCP prompt; give the MCP server a second key
+	// once each agent is known not to hand it to its shell.
+	s, i := m.byID(ev.Session)
+	if s == nil || s.Key == "" || subtle.ConstantTimeCompare([]byte(ev.Key), []byte(s.Key)) != 1 {
+		ev.Answer(refuse("this call is not from the agent of a session in cicoria"))
+		return nil
+	}
+
 	if ev.Call != nil {
 		// The agent was told the call failed: doing it now would surprise it.
 		if ev.Expired(time.Now()) {
@@ -1171,11 +1268,6 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		ev.Answer(r)
 
 		return cmd
-	}
-
-	s, i := m.byID(ev.Session)
-	if s == nil {
-		return nil
 	}
 
 	u, ok := s.Adapter.MapEvent(ev)
@@ -1192,6 +1284,9 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	turnStart, inTurn := m.turnFrom[s.ID]
 	s.Apply(u, m.watching(i), now)
 	m.recordTurn(s, u, now)
+	// Taken before a queued message is sent below, which starts a new turn:
+	// the notice is then dropped, as its status no longer holds.
+	e, since := noticeEvent(s.Status, before, u), s.Since
 
 	if s.Conversation != conversation {
 		m.save()
@@ -1216,11 +1311,107 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		cmds = append(cmds, m.refresh())
 	}
 
-	if s.Status == agent.NeedsInput && before != agent.NeedsInput && !m.watching(i) && m.cfg.Notify && m.hold == nil {
-		cmds = append(cmds, notify(s.Name+" needs input"))
+	if e != "" && slices.Contains(m.cfg.NotifyOn, e) && m.mayNotify(i) {
+		n := noticeMsg{s.ID, e, since}
+
+		cmds = append(cmds, tea.Tick(noticeAfter, func(time.Time) tea.Msg { return n }))
 	}
 
 	return tea.Batch(cmds...)
+}
+
+// noticeAfter is how long a status must hold before it is notified: one
+// that changes sooner, such as a turn ended and the next message sent at
+// once, is not news.
+const noticeAfter = time.Second
+
+// noticeMsg is an event of a session to notify, once its status, which
+// began at since, has held for noticeAfter.
+type noticeMsg struct {
+	id, event string
+	since     time.Time
+}
+
+// noticeEvent is the event, as notify_on names it, of a status that moved
+// from before to now by u; "" when there is none.
+func noticeEvent(now, before agent.Status, u agent.Update) string {
+	switch {
+	case now == before:
+		return ""
+	case now == agent.NeedsInput:
+		return config.EventNeedsInput
+	case u.Failed:
+		return config.EventFailed
+	case u.TurnEnded:
+		return config.EventDone
+	}
+
+	return ""
+}
+
+// mayNotify reports whether the session at i may be notified now: it is
+// not on screen, and the user did not silence notifications.
+func (m *Model) mayNotify(i int) bool { return !m.watching(i) && m.hold == nil && !m.muted }
+
+// notice delivers n if its status still holds.
+func (m *Model) notice(n noticeMsg) tea.Cmd {
+	s, i := m.byID(n.id)
+	if s == nil || !s.Since.Equal(n.since) || !m.mayNotify(i) {
+		return nil
+	}
+
+	text := s.Name + " needs input"
+
+	switch n.event {
+	case config.EventFailed:
+		text = s.Name + ": the turn ended on an error"
+	case config.EventDone:
+		text = s.Name + " is done"
+	}
+
+	var cmds []tea.Cmd
+
+	if m.cfg.Notify {
+		switch m.cfg.NotifyVia {
+		case config.NotifyTerminal:
+			cmds = append(cmds, tea.Raw(terminalNotice(os.Getenv("TMUX") != "", text)))
+		case config.NotifyBell:
+			cmds = append(cmds, tea.Raw("\a"))
+		default:
+			cmds = append(cmds, notify(text))
+		}
+	}
+
+	if len(m.cfg.NotifyCommand) > 0 {
+		cmds = append(cmds, runNotify(m.cfg.NotifyCommand, notifyEnv(os.Environ(), s, n.event, text)))
+	}
+
+	return tea.Batch(cmds...)
+}
+
+// terminalNotice is the escape sequence, OSC 9, that asks the terminal to
+// show text as a notification, passed through tmux when inside it.
+func terminalNotice(tmux bool, text string) string {
+	text = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r):
+			return -1
+		case r == ';':
+			// So that a name such as "4;1" is not read as another OSC 9 command.
+			return ','
+		}
+
+		return r
+	}, text)
+
+	seq := "\x1b]9;" + text + "\x1b\\"
+	// tmux passes on what is wrapped so, with each ESC doubled, when its
+	// allow-passthrough option is on.
+	if tmux {
+		seq = "\x1bPtmux;" + strings.ReplaceAll(seq, "\x1b", "\x1b\x1b") + "\x1b\\"
+	}
+
+	return seq
 }
 
 // whenReady sends an agent that has just started, and is ready now, the
@@ -1245,6 +1436,12 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 		before := s.Status
 		s.Tick(m.watching(i), now)
 		ready = append(ready, whenReady(s, before))
+	}
+
+	// A question takes the whole status line: the notice waits for it to end.
+	if _, asking := m.statusAsk(); m.pendingNotice != "" && !asking {
+		m.Say(ui.Good.Reverse(true).Render(" " + m.pendingNotice + " "))
+		m.pendingNotice = ""
 	}
 
 	if m.message != "" && now.Sub(m.messageAt) > messageFor {
@@ -1401,6 +1598,55 @@ func notify(text string) tea.Cmd {
 
 		return nil
 	}
+}
+
+// notifyTimeout is how long notify_command may run before it is stopped.
+const notifyTimeout = 10 * time.Second
+
+// runNotify runs the user's notify_command with env, its output thrown away.
+func runNotify(argv, env []string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), notifyTimeout)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Env = env
+		// It runs in a process group of its own, stopped as a whole: with
+		// sh -c, a hung program under the shell would outlive the timeout.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = time.Second
+
+		if err := cmd.Run(); err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+
+			return notifyFailedMsg{err}
+		}
+
+		return nil
+	}
+}
+
+// notifyEnv is base without any CICORIA_ variable, which would belong to an
+// outer cicoria, plus what notify_command is told about s.
+func notifyEnv(base []string, s *session.Session, event, text string) []string {
+	env := make([]string, 0, len(base)+6)
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, "CICORIA_") {
+			env = append(env, kv)
+		}
+	}
+
+	return append(env,
+		"CICORIA_EVENT="+event,
+		"CICORIA_NAME="+s.Name,
+		"CICORIA_AGENT="+s.Adapter.Name(),
+		"CICORIA_DIR="+s.Dir,
+		"CICORIA_TEXT="+text,
+		"CICORIA_QUESTION="+s.Question,
+	)
 }
 
 // notifier returns the command line that raises a desktop notification on

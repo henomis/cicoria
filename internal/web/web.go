@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -151,6 +152,10 @@ const (
 // connection that is gone is noticed.
 const heartbeat = 15 * time.Second
 
+// writeTimeout is how long a stream write may take before the page is
+// taken for gone.
+const writeTimeout = 2 * heartbeat
+
 //go:embed page
 var page embed.FS
 
@@ -161,6 +166,7 @@ type Server struct {
 	token   string
 	local   bool
 	actions chan Action
+	errs    chan error
 	done    chan struct{}
 
 	mu sync.Mutex
@@ -169,8 +175,10 @@ type Server struct {
 	snap    Snapshot
 	data    []byte
 	changed chan struct{}
-	// watching counts the pages looking at the screen of each session.
+	// watching counts the pages looking at the screen of each session, and
+	// streams the event streams open.
 	watching map[string]int
+	streams  int
 }
 
 const (
@@ -180,13 +188,30 @@ const (
 	actionBuffer = 16
 	// headerTimeout is how long a page has to send the headers of a request.
 	headerTimeout = 10 * time.Second
+	// idleTimeout is how long a connection is kept open between requests.
+	idleTimeout = 2 * time.Minute
 	// maxBody is the largest request a page may send.
 	maxBody = 1 << 20
+	// maxStreams is how many event streams may be open at once.
+	maxStreams = 8
+	// csp lets the page load only its own files, and no other page frame it.
+	csp = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'"
 )
 
 // Start listens on addr and serves the cockpit until Close, behind a
-// token of its own.
-func Start(addr string) (*Server, error) {
+// token of its own. With a certificate and its key, it serves HTTPS.
+func Start(addr, certFile, keyFile string) (*Server, error) {
+	var tlsCfg *tls.Config
+
+	if certFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, err
+		}
+
+		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	}
+
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
@@ -197,6 +222,7 @@ func Start(addr string) (*Server, error) {
 	s := &Server{
 		token:    hex.EncodeToString(b),
 		actions:  make(chan Action, actionBuffer),
+		errs:     make(chan error, 1),
 		done:     make(chan struct{}),
 		changed:  make(chan struct{}),
 		data:     []byte(`{"workspace":"","sessions":[]}`),
@@ -210,7 +236,18 @@ func Start(addr string) (*Server, error) {
 		return nil, fmt.Errorf("listener address %v is not TCP", ln.Addr())
 	}
 
-	s.url = fmt.Sprintf("http://%s/?t=%s", reachable(tcp), s.token)
+	scheme, host := "http", reachable(tcp)
+	if tlsCfg != nil {
+		scheme = "https"
+		// A certificate made for a name and no address is reached by that name.
+		if leaf := tlsCfg.Certificates[0].Leaf; leaf != nil && len(leaf.IPAddresses) == 0 &&
+			len(leaf.DNSNames) > 0 && !strings.HasPrefix(leaf.DNSNames[0], "*") {
+			host = net.JoinHostPort(leaf.DNSNames[0], strconv.Itoa(tcp.Port))
+		}
+	}
+
+	// The token sits after #, so the browser never sends it to the server.
+	s.url = fmt.Sprintf("%s://%s/#t=%s", scheme, host, s.token)
 	s.local = tcp.IP.IsLoopback()
 
 	mux := http.NewServeMux()
@@ -222,8 +259,18 @@ func Start(addr string) (*Server, error) {
 	mux.Handle("GET /api/sessions/{id}/diff", s.guard(s.diff))
 	mux.Handle("POST /api/sessions/{id}/{kind}", s.guard(s.act))
 
-	s.srv = &http.Server{Handler: mux, ReadHeaderTimeout: headerTimeout}
-	go func() { _ = s.srv.Serve(ln) }()
+	s.srv = &http.Server{
+		Handler: secure(mux), TLSConfig: tlsCfg,
+		ReadHeaderTimeout: headerTimeout, IdleTimeout: idleTimeout,
+	}
+
+	go func() {
+		if tlsCfg != nil {
+			_ = s.srv.ServeTLS(ln, "", "")
+		} else {
+			_ = s.srv.Serve(ln)
+		}
+	}()
 
 	return s, nil
 }
@@ -264,6 +311,17 @@ func (s *Server) Local() bool { return s.local }
 
 // Actions returns what the page asks, in order.
 func (s *Server) Actions() <-chan Action { return s.actions }
+
+// Errors returns what went wrong serving a page, for the user to be told.
+// One waits at most: others that come meanwhile are dropped.
+func (s *Server) Errors() <-chan error { return s.errs }
+
+func (s *Server) report(err error) {
+	select {
+	case s.errs <- err:
+	default:
+	}
+}
 
 // Done is closed when the server is closed.
 func (s *Server) Done() <-chan struct{} { return s.done }
@@ -318,17 +376,13 @@ func (s *Server) Watching() []string {
 	return ids
 }
 
-// guard lets through the requests that carry the token: in a header, or
-// for the event stream, which cannot send one, in the address. A cookie
-// would be sent to every port of the host, and another site cannot read
-// the token to send it.
+// guard lets through the requests that carry the token in a header. A
+// token in the address is never taken: the page reads it from the link and
+// clears it. A cookie would be sent to every port of the host, and another
+// site cannot read the token to send it.
 func (s *Server) guard(next http.HandlerFunc) http.Handler {
 	return noStore(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := r.URL.Query().Get("t")
-		if h, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-			token = h
-		}
-
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
 			http.Error(w, "this link is not valid any more: open the one cicoria shows", http.StatusUnauthorized)
 			return
@@ -336,6 +390,19 @@ func (s *Server) guard(next http.HandlerFunc) http.Handler {
 
 		next(w, r)
 	}))
+}
+
+// secure keeps what is served from being framed, sniffed or sent on as a
+// referrer. Any host name is served: a site whose name was turned to this
+// machine's address cannot read the token, and every data route needs it.
+func secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func noStore(next http.Handler) http.Handler {
@@ -354,29 +421,49 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if id := r.URL.Query().Get("watch"); id != "" {
-		s.mu.Lock()
-		s.watching[id]++
-
+	s.mu.Lock()
+	if s.streams >= maxStreams {
 		s.mu.Unlock()
-		defer func() {
-			s.mu.Lock()
+		http.Error(w, "too many pages are open: close one", http.StatusServiceUnavailable)
+
+		return
+	}
+
+	s.streams++
+
+	id := r.URL.Query().Get("watch")
+	if id != "" {
+		s.watching[id]++
+	}
+
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+
+		s.streams--
+		if id != "" {
 			if s.watching[id]--; s.watching[id] <= 0 {
 				delete(s.watching, id)
 			}
-			s.mu.Unlock()
-		}()
-	}
+		}
+		s.mu.Unlock()
+	}()
 
 	w.Header().Set("Content-Type", "text/event-stream")
 
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
 
+	// A page that is gone stops taking writes: the deadline frees its slot.
+	rc := http.NewResponseController(w)
+	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(writeTimeout)) }
+
 	for {
 		s.mu.Lock()
 		data, changed := s.data, s.changed
 		s.mu.Unlock()
+
+		deadline()
 
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 			return
@@ -389,6 +476,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			case <-changed:
 				waiting = false
 			case <-beat.C:
+				deadline()
+
 				if _, err := fmt.Fprint(w, ": beat\n\n"); err != nil {
 					return
 				}
@@ -418,6 +507,18 @@ func (s *Server) shared(r *http.Request) (Session, bool) {
 	return s.snap.Sessions[i], true
 }
 
+// status returns the changes of a shared session that a page may see. A
+// session shared to watch shows no untracked file: one git does not ignore
+// may hold a secret, such as a new .env.
+func status(ss Session) ([]git.Change, error) {
+	list, err := git.Status(ss.Dir, ss.Base)
+	if !ss.Control {
+		list = slices.DeleteFunc(list, git.Change.Untracked)
+	}
+
+	return list, err
+}
+
 // change is one changed file as the page gets it.
 type change struct {
 	Path    string `json:"path"`
@@ -433,7 +534,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := git.Status(ss.Dir, ss.Base)
+	list, err := status(ss)
 	if err != nil {
 		http.Error(w, "not a git repository", http.StatusNotFound)
 		return
@@ -457,7 +558,7 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := git.Status(ss.Dir, ss.Base)
+	list, err := status(ss)
 	path := r.URL.Query().Get("path")
 
 	i := slices.IndexFunc(list, func(c git.Change) bool { return c.Path == path })
@@ -468,7 +569,9 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 
 	text, err := git.Diff(ss.Dir, list[i], ss.Base)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.report(fmt.Errorf("diff of %s: %w", path, err))
+		http.Error(w, "git could not show this diff", http.StatusInternalServerError)
+
 		return
 	}
 
