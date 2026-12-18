@@ -66,6 +66,7 @@
           <li><a href="#stats">Stats</a></li>
           <li><a href="#health">Health</a></li>
           <li><a href="#web">Web cockpit</a></li>
+          <li><a href="#keep">Keep alive</a></li>
         </ol>
       </div>
       <div>
@@ -120,7 +121,8 @@
       <pre>cicoria                              <span class="c"># a workspace on the current directory</span>
 cicoria ~/src/app                    <span class="c"># or on another one</span>
 cicoria -config ./my.toml ~/src/app  <span class="c"># with another settings file</span>
-cicoria -version                     <span class="c"># which version this is</span></pre>
+cicoria -version                     <span class="c"># which version this is</span>
+cicoria -keep                        <span class="c"># keep cicoria running when the terminal closes</span></pre>
       <p>The first time, one session starts with the default agent. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
       <p>The binary has a second command, <code>cicoria hook</code>, which the agents' hooks call. You never run it yourself; see <a href="#hooks">How status is known</a>.</p>
     </section>
@@ -138,7 +140,7 @@ cicoria -version                     <span class="c"># which version this is</sp
           <tr><td>Prefix</td><td>The key, <kbd>ctrl+a</kbd> by default, that makes the next key a cicoria command instead of input for the agent.</td></tr>
         </tbody>
       </table></div>
-      <div class="note"><p>cicoria is an interface for you, not an orchestrator. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes.</p></div>
+      <div class="note"><p>cicoria is an interface for you, not an orchestrator. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does.</p></div>
     </section>
 
 
@@ -182,6 +184,7 @@ cicoria -version                     <span class="c"># which version this is</sp
           <tr><td>space</td><td>Command palette: every command, by name</td></tr>
           <tr><td>?</td><td>Help. <kbd>j</kbd> <kbd>k</kbd>, <kbd>space</kbd> <kbd>b</kbd>, <kbd>g</kbd> <kbd>G</kbd> and the wheel scroll it; any other key closes it</td></tr>
           <tr><td>q</td><td>Quit</td></tr>
+          <tr><td>D</td><td>Detach: give the terminal back and leave cicoria running; only with <a href="#keep">keep-alive</a></td></tr>
           <tr><td>ctrl+a</td><td>Send <kbd>ctrl+a</kbd> itself to the agent</td></tr>
         </tbody>
       </table></div>
@@ -556,6 +559,26 @@ and add a test for it.</pre>
       <p>By default the cockpit listens on every address of the machine, on a free port, so a phone on the same network can open it. The link names the address of the interface traffic goes out from, not that of a bridge of containers. Set <code>web_address</code> to change it: <code>"127.0.0.1:0"</code> keeps it to this machine, the address of a VPN like Tailscale to your devices, and a fixed port like <code>"0.0.0.0:7777"</code> keeps the link's address the same between starts. The link carries a 128-bit token that is new each time the cockpit starts. The page keeps it for its tab and sends it as a header, never as a cookie, which the browser would also hand to the other ports of the host; every request for data needs it, and none takes it from the address. The token sits after <code>#</code>, so the browser never sends it to the server. The page reads it from the link once and clears it from the address bar. The page, its scripts, styles and fonts hold nothing and are served without it. Another site cannot frame the page. At most 8 pages stay connected at once. The server speaks plain HTTP unless <code>web_cert</code> and <code>web_key</code> name a certificate and its key: then it speaks HTTPS, and the link uses the name in the certificate when it has no address. Without them, across a network you do not trust, use a VPN or put HTTPS in front, like <code>tailscale serve</code>.</p>
     </section>
 
+    <section id="keep">
+      <h2>Keep alive</h2>
+      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>.</p>
+      <ul>
+        <li>Run <code>cicoria -keep</code> again in the same directory, or <code>cicoria</code> with the setting on, to see it again.</li>
+        <li>When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.</li>
+        <li><kbd>ctrl+a</kbd> <kbd>D</kbd> detaches: it gives the terminal back and leaves cicoria running.</li>
+        <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits as before, and stops the agents.</li>
+        <li><code>keep_alive_stop_after = "30m"</code> stops cicoria, and its agents, after 30 minutes with no terminal.</li>
+      </ul>
+      <p>What it does not do:</p>
+      <ul>
+        <li>Queues are not paused while no terminal is attached. Pause a queue before you detach if it should wait.</li>
+        <li>cicoria keeps the environment of the first terminal, such as <code>SSH_AUTH_SOCK</code> and <code>DISPLAY</code>.</li>
+        <li>After an upgrade, <code>cicoria</code> attaches to the old cicoria still running. Quit it and start again.</li>
+        <li>On Linux with systemd, your processes may be killed when you log out. <code>loginctl enable-linger</code> keeps them.</li>
+        <li>An agent runs as you, so it could attach and type into cicoria. cicoria refuses to attach from inside one of its own sessions, but that is advice, not a wall.</li>
+      </ul>
+    </section>
+
     <section id="hooks">
       <h2>How status is known</h2>
       <p>cicoria never scrapes an integrated agent's screen for its status. It gives the agent process hooks, and the hooks report back:</p>
@@ -594,7 +617,7 @@ and add a test for it.</pre>
 
     <section id="resume">
       <h2>Conversations</h2>
-      <p>Agent processes stop with cicoria: each is told its terminal is gone, as when a terminal window closes, and killed if it is still there two seconds later. The next time, each integrated agent continues its conversation:</p>
+      <p>Agent processes stop with cicoria, but with <a href="#keep">keep-alive</a> on, closing the terminal does not close cicoria. When cicoria closes, each is told its terminal is gone, as when a terminal window closes, and killed if it is still there two seconds later. The next time, each integrated agent continues its conversation:</p>
       <div class="table"><table>
         <thead><tr><th>Agent</th><th>How it resumes</th></tr></thead>
         <tbody>
@@ -638,6 +661,8 @@ and add a test for it.</pre>
           <tr><td>health.meter</td><td><code>true</code></td><td>Show the load meter under the files panel</td></tr>
           <tr><td>health.warn_agents</td><td><code>4</code></td><td>How many agents working at once a new session is warned of; <code>0</code> never warns</td></tr>
           <tr><td>worktree_dir</td><td><code>""</code></td><td>Where <a href="#worktrees">worktrees</a> go, as <code>&lt;worktree_dir&gt;/&lt;repository&gt;/&lt;session&gt;</code>: an absolute path, or one that starts with <code>~</code>. <code>""</code> puts them next to the repository</td></tr>
+          <tr><td>keep_alive</td><td><code>false</code></td><td><code>true</code> keeps cicoria and its agents running when its terminal goes away. See <a href="#keep">Keep alive</a></td></tr>
+          <tr><td>keep_alive_stop_after</td><td><code>""</code></td><td>With <code>keep_alive</code>, stop cicoria and its agents after that long with no terminal, such as <code>"30m"</code>; <code>""</code> never</td></tr>
         </tbody>
       </table></div>
       <pre>prefix = "ctrl+b"

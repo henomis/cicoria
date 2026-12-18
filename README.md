@@ -4,7 +4,7 @@
 
 Work with several coding agents at once, in your terminal: see which one needs you, review what each one changed, and send your notes back.
 
-cicoria is an interface for you, not an orchestrator. It does not run workflows between agents or keep them running without you: every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes.
+cicoria is an interface for you, not an orchestrator. It does not run workflows between agents or keep them running without you: every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With [keep-alive](#keep-alive) on, cicoria does not close when its terminal does.
 
 [![A recorded cicoria session: Claude Code writes a Go HTTP server while a README waits in the queue, a second session gets a git worktree of its own and writes a Makefile there, both are shown in a split pane, a note on the diff asks the first one for a new endpoint, and the second commits on a branch and its worktree is removed](assets/demo.gif)](https://henomis.github.io/cicoria/demo.mp4)
 
@@ -60,6 +60,7 @@ On Windows cicoria runs in [WSL2](https://learn.microsoft.com/windows/wsl/), wit
 cicoria            # workspace opened on the current directory
 cicoria ~/src/app  # or on another one
 cicoria -version   # which version this is
+cicoria -keep      # keep cicoria running when the terminal closes
 ```
 
 Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria command; `ctrl+a ?` lists them all, in a help screen that `j`/`k` or the arrows, `space`/`f`/`pgdn` and `b`/`pgup`, `g`/`G` or `home`/`end` and the mouse wheel scroll, and any other key closes.
@@ -100,6 +101,7 @@ Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria comma
 | `space` | Command palette |
 | `?` | Help |
 | `q` | Quit |
+| `D` | Detach: give the terminal back and leave cicoria running; only with [keep-alive](#keep-alive) |
 | `ctrl+a` | Send `ctrl+a` to the agent |
 
 These work in a full-screen file or diff too. `t`, `/`, `space` and `?` open over the file. `a`, `d`, `r`, `x`, `q`, `,` and `m` keep it on screen while they reply, ask, restart the session or, for `d`, show a diff in its place; going to another session, closing the one on screen or quitting leaves it. The other commands go back to the workspace.
@@ -396,6 +398,8 @@ web_key = ""              # the key of web_cert
 port_base = 20000        # the first port given to sessions, in CICORIA_PORT; 0 gives none
 ports_per_session = 10   # how many ports each session has to itself
 worktree_dir = ""        # where worktrees go, as ~/worktrees/<repository>/<session>; "" puts them next to the repository
+keep_alive = false       # true keeps cicoria and its agents running when its terminal goes away
+keep_alive_stop_after = ""  # with keep_alive, stop cicoria after that long with no terminal, such as "30m"; "" never
 
 # What the timeline's history keeps of the messages and prompts you send,
 # and of what agents answer: "none", "preview" (the first 120 characters)
@@ -456,9 +460,27 @@ With `animations` on, a second of ASCII art plays in the agent pane when cicoria
 
 ## What is remembered
 
-Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their descriptions, groups, directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes: each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI and Codex CLI sessions continue their conversation when reopened.
+Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their descriptions, groups, directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes, but with [keep-alive](#keep-alive) on, closing the terminal does not close cicoria. When cicoria closes, each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI and Codex CLI sessions continue their conversation when reopened.
 
 A session belongs to the workspace it was created in, wherever it works: one created from `~/src/app` to work in `~/src/lib` comes back when cicoria is opened on `~/src/app`, not on `~/src/lib`. `ctrl+a w` lists the other saved workspaces, with the sessions of theirs that work in this directory and whether another cicoria has them open, and opens the one you pick in place of this one. A workspace that another cicoria has open is asked about before it is opened a second time, from there or with `cicoria` itself: its agents would run twice, on the same conversations. When cicoria is opened on a directory with nothing saved, the status bar says where the other sessions are.
+
+## Keep alive
+
+With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with `cicoria -keep [dir]`, or for every run with `keep_alive = true` in the settings.
+
+- Run `cicoria -keep` again in the same directory, or `cicoria` with the setting on, to see it again.
+- When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.
+- `ctrl+a D` detaches: it gives the terminal back and leaves cicoria running.
+- `ctrl+a q` quits as before, and stops the agents.
+- `keep_alive_stop_after = "30m"` stops cicoria, and its agents, after 30 minutes with no terminal.
+
+What it does not do:
+
+- Queues are not paused while no terminal is attached. Pause a queue before you detach if it should wait.
+- cicoria keeps the environment of the first terminal, such as `SSH_AUTH_SOCK` and `DISPLAY`.
+- After an upgrade, `cicoria` attaches to the old cicoria still running. Quit it and start again.
+- On Linux with systemd, your processes may be killed when you log out. `loginctl enable-linger` keeps them.
+- An agent runs as you, so it could attach and type into cicoria. cicoria refuses to attach from inside one of its own sessions, but that is advice, not a wall.
 
 ## Develop
 

@@ -5,7 +5,7 @@ Rules for any coding agent that works on cicoria. Read them before you change ci
 ## What cicoria is
 
 - cicoria is an interface for the user, not an orchestrator. An agent gets only what the user writes or queues, or what the user tells another agent to send.
-- cicoria is a cockpit, not a toolbox. Do not rebuild work an agent can be asked to do, such as commits, checkpoints, undo, merges or reviews. A feature helps the user direct the agents, oversee them, and know where to look. cicoria is not a terminal multiplexer: do not present it as one.
+- cicoria is a cockpit, not a toolbox. Do not rebuild work an agent can be asked to do, such as commits, checkpoints, undo, merges or reviews. A feature helps the user direct the agents, oversee them, and know where to look. cicoria is not a terminal multiplexer: do not present it as one. Keep-alive keeps one cicoria alive when its terminal goes away; nothing a multiplexer does, such as panes, windows, scrollback or copy mode, may be added to it.
 
 ## Learn about an agent only through what it offers
 
