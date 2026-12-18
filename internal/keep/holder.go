@@ -65,7 +65,15 @@ func Hold(dir string, args []string, stopAfter time.Duration) (int, error) {
 	}
 	defer func() { _ = lock.Close() }()
 
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { //nolint:gosec // fds fit in int
+	// A holder that is stopping still has the lock for a moment: wait for it.
+	for deadline := time.Now().Add(startWait); ; time.Sleep(startPoll) {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // fds fit in int
+		if err == nil || time.Now().After(deadline) {
+			break
+		}
+	}
+
+	if err != nil {
 		err = fmt.Errorf("a holder already runs for %s", dir)
 		logger.Print(err)
 
@@ -197,8 +205,8 @@ func (h *holder) attach(p *peer) {
 	h.focusMu.Lock()
 
 	ok, focus := h.take(p, hi, by)
-	if ok && focus {
-		_, _ = h.ptmx.Write([]byte(focusIn))
+	if focus != "" {
+		_, _ = h.ptmx.Write([]byte(focus))
 	}
 
 	h.focusMu.Unlock()
@@ -235,8 +243,6 @@ func (h *holder) attach(p *peer) {
 				}
 				h.mu.Unlock()
 			}
-		case frameDetach:
-			return
 		}
 	}
 }
@@ -357,28 +363,46 @@ func (h *holder) unwatched() {
 // is says whether p is the client. Called with h.mu held.
 func (h *holder) is(p *peer) bool { return h.client != nil && h.client.p == p }
 
-// take makes p the client, or tells it why not, and says whether the child
-// wants to hear that focus came back. The reply and the modes on are
+// take makes p the client, or tells it why not, and returns the focus
+// report the child is to hear, if any. The reply and the modes on are
 // written under the lock, so they go out before any output frame.
-func (h *holder) take(p *peer, hi hello, by string) (bool, bool) {
+func (h *holder) take(p *peer, hi hello, by string) (bool, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
+	kicked := false
 
 	if old := h.client; old != nil {
 		if !hi.Takeover {
 			_ = writeJSON(p, reply{V: Version, Why: "busy", By: h.clientBy})
-			return false, false
+			return false, ""
 		}
 
 		old.queue(frameDetach, []byte{detachTakeover})
 		old.finish()
 
-		h.client = nil
+		h.client, kicked = nil, true
 		h.logger.Printf("taken over from %s", h.clientBy)
 	}
 
+	// With the old client gone and no new one, nobody watches.
+	failed := func() string {
+		if !kicked {
+			return ""
+		}
+
+		h.unwatched()
+
+		if h.modes.on[focusMode] {
+			return focusOut
+		}
+
+		return ""
+	}
+
 	if h.stopped {
-		return false, false
+		_ = writeJSON(p, reply{V: Version, Why: whyStopping})
+		return false, failed()
 	}
 
 	if h.ptmx == nil {
@@ -389,14 +413,14 @@ func (h *holder) take(p *peer, hi hello, by string) (bool, bool) {
 			h.stopped = true
 			h.exited <- 1
 
-			return false, false
+			return false, ""
 		}
 	} else {
 		h.resize(hi.Cols, hi.Rows)
 	}
 
 	if writeJSON(p, reply{V: Version, OK: true}) != nil {
-		return false, false
+		return false, failed()
 	}
 
 	h.client, h.clientBy = newSink(p), by
@@ -410,7 +434,11 @@ func (h *holder) take(p *peer, hi hello, by string) (bool, bool) {
 		h.client.queue(frameOutput, replay)
 	}
 
-	return true, h.modes.on[focusMode]
+	if h.modes.on[focusMode] {
+		return true, focusIn
+	}
+
+	return true, ""
 }
 
 // start runs the child on a new PTY with the first client's size and
@@ -480,13 +508,25 @@ func (h *holder) relay(cmd *exec.Cmd) {
 	h.logger.Printf("cicoria exited with status %d", status)
 
 	h.mu.Lock()
-	if c := h.client; c != nil {
+
+	c := h.client
+	if c != nil {
 		c.queue(frameExit, []byte{byte(status)}) //nolint:gosec // exit statuses fit
 		c.finish()
 
 		h.client = nil
 	}
+
+	h.stopped = true // a client that comes now is told to start another holder
 	h.mu.Unlock()
+
+	// Hold exits as soon as it hears the status: let the client read it first.
+	if c != nil {
+		select {
+		case <-c.gone:
+		case <-time.After(writeTimeout + time.Second):
+		}
+	}
 
 	h.exited <- status
 }
@@ -546,25 +586,25 @@ type sink struct {
 	why  string // why it was dropped
 	done bool   // to be closed once buf is written
 	wake chan struct{}
+	gone chan struct{} // closed once the connection is
 }
 
 func newSink(p *peer) *sink {
 	_ = p.SetWriteDeadline(time.Time{}) // left by the reply
-	s := &sink{p: p, wake: make(chan struct{}, 1)}
+	s := &sink{p: p, wake: make(chan struct{}, 1), gone: make(chan struct{})}
 
 	go s.run()
 
 	return s
 }
 
-// queue adds a frame. A client more than maxQueued behind is closed, and
-// queue then says false.
-func (s *sink) queue(t byte, payload []byte) bool {
+// queue adds a frame. A client more than maxQueued behind is closed.
+func (s *sink) queue(t byte, payload []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.dead {
-		return false
+		return
 	}
 
 	if len(s.buf)+headLen+len(payload) > maxQueued {
@@ -572,13 +612,11 @@ func (s *sink) queue(t byte, payload []byte) bool {
 		_ = s.p.Close()
 		s.poke()
 
-		return false
+		return
 	}
 
 	s.buf = appendFrame(s.buf, t, payload)
 	s.poke()
-
-	return true
 }
 
 // finish closes the connection once the frames queued are written, or
@@ -604,6 +642,7 @@ func (s *sink) run() {
 
 	defer func() {
 		_ = s.p.Close()
+		defer close(s.gone)
 
 		s.mu.Lock()
 		if err != nil && s.why == "" {

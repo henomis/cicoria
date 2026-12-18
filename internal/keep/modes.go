@@ -102,6 +102,8 @@ func (m *modes) csi(params string, final byte) {
 		m.otherKeys = params
 	case final == 'u' && strings.HasPrefix(params, ">"):
 		m.kitty = append(m.kitty, params[1:])
+	case final == 'u' && strings.HasPrefix(params, "="):
+		m.setKitty(params[1:])
 	case final == 'u' && strings.HasPrefix(params, "<"):
 		n, err := strconv.Atoi(params[1:])
 		if err != nil || n < 1 {
@@ -110,6 +112,32 @@ func (m *modes) csi(params string, final byte) {
 
 		m.kitty = m.kitty[:max(0, len(m.kitty)-n)]
 	}
+}
+
+// setKitty follows CSI = flags ; mode u, which changes the flags on top of
+// the stack: mode 1 (the default) sets them, 2 adds them, 3 takes them away.
+func (m *modes) setKitty(params string) {
+	f, mode, _ := strings.Cut(params, ";")
+
+	flags, err := strconv.Atoi(f)
+	if err != nil {
+		return
+	}
+
+	if len(m.kitty) == 0 {
+		m.kitty = []string{"0"}
+	}
+
+	top, _ := strconv.Atoi(m.kitty[len(m.kitty)-1])
+
+	switch mode {
+	case "2":
+		flags |= top
+	case "3":
+		flags = top &^ flags
+	}
+
+	m.kitty[len(m.kitty)-1] = strconv.Itoa(flags)
 }
 
 // replay is what sets the modes in a new terminal: the synchronized

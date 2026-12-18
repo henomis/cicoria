@@ -64,13 +64,6 @@ func Attach(dir string, args []string) (int, error) {
 		return 1, fmt.Errorf("keep-alive needs a terminal: %w", err)
 	}
 
-	conn, err := net.Dial("unix", sock)
-	if err != nil {
-		if conn, err = startHolder(sock, args); err != nil {
-			return 1, err
-		}
-	}
-
 	hi := hello{V: Version, Op: opAttach, Cols: cols, Rows: rows, Env: map[string]string{}}
 	hi.TTY, _ = os.Readlink("/proc/self/fd/0") // shortcut: Linux only, empty elsewhere; use ttyname when macOS needs it
 	hi.TTY = strings.TrimPrefix(hi.TTY, "/dev/")
@@ -80,12 +73,23 @@ func Attach(dir string, args []string) (int, error) {
 		hi.Env[k] = os.Getenv(k)
 	}
 
-	p, r, err := hand(conn, hi)
+	// Raw before the hello: the child it starts asks the terminal questions,
+	// and the answers must not be echoed.
+	state, err := term.MakeRaw(in)
+	if err != nil {
+		return 1, err
+	}
+
+	defer func() { _ = term.Restore(in, state) }()
+
+	p, r, err := connect(sock, args, hi)
 
 	stdin := bufio.NewReader(os.Stdin)
 
 	var b busy
 	for errors.As(err, &b) {
+		_ = term.Restore(in, state)
+
 		fmt.Printf("cicoria is open in another terminal (%s). Take it over? [y/N] ", b.by)
 
 		answer, _ := stdin.ReadString('\n')
@@ -93,12 +97,12 @@ func Attach(dir string, args []string) (int, error) {
 			return 0, nil
 		}
 
-		if conn, err = net.Dial("unix", sock); err != nil {
+		if _, err = term.MakeRaw(in); err != nil {
 			return 1, err
 		}
 
 		hi.Takeover = true
-		p, r, err = hand(conn, hi)
+		p, r, err = connect(sock, args, hi)
 	}
 
 	if err != nil {
@@ -106,11 +110,6 @@ func Attach(dir string, args []string) (int, error) {
 	}
 
 	defer func() { _ = p.Close() }()
-
-	state, err := term.MakeRaw(in)
-	if err != nil {
-		return 1, err
-	}
 
 	fmt.Print(pushTitle)
 
@@ -129,9 +128,7 @@ func Attach(dir string, args []string) (int, error) {
 	case detachTakeover:
 		fmt.Println("cicoria was taken over by another terminal; it is still running.")
 	case detachAsked:
-		fmt.Printf("cicoria is still running. Run cicoria -keep %s to see it again.\n", dir)
-	case detachIdle:
-		fmt.Println("cicoria stopped: no terminal was attached for too long.")
+		fmt.Printf("cicoria is still running. Run cicoria in %s to see it again.\n", dir)
 	}
 
 	return status, err
@@ -196,6 +193,41 @@ func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, byte, error) {
 	}
 }
 
+// connect attaches to the holder on sock, starting one with args when none
+// answers. A holder whose cicoria just ended refuses: then it starts the next.
+func connect(sock string, args []string, hi hello) (*peer, *bufio.Reader, error) {
+	for deadline := time.Now().Add(startWait); ; time.Sleep(startPoll) {
+		conn, err := net.Dial("unix", sock)
+		if err != nil {
+			if conn, err = startHolder(sock, args); err != nil {
+				return nil, nil, err
+			}
+		}
+
+		p, r, err := hand(conn, hi)
+		if !errors.Is(err, errStopping) || time.Now().After(deadline) {
+			return p, r, err
+		}
+	}
+}
+
+var errStopping = errors.New("the keep-alive holder is stopping")
+
+// Running says whether a holder answers for the workspace on dir.
+func Running(dir string) bool {
+	sock, err := SocketPath(dir)
+	if err != nil {
+		return false
+	}
+
+	conn, err := net.Dial("unix", sock)
+	if err == nil {
+		_ = conn.Close()
+	}
+
+	return err == nil
+}
+
 // busy is the holder's answer when another terminal has the screen.
 type busy struct{ by string }
 
@@ -228,6 +260,8 @@ func hand(conn net.Conn, hi hello) (*peer, *bufio.Reader, error) {
 		return p, r, nil
 	case rep.Why == "busy":
 		err = busy{by: rep.By}
+	case rep.Why == whyStopping:
+		err = errStopping
 	case rep.Why == "version":
 		err = errors.New("the keep-alive holder runs another version of cicoria: quit it first")
 	default:

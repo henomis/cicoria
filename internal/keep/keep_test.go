@@ -22,6 +22,7 @@ import (
 	"log"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +176,13 @@ func TestModes(t *testing.T) {
 	if got := string(m.replay()); got != want {
 		t.Errorf("after reset, replay = %q, want %q", got, want)
 	}
+
+	// CSI = flags ; mode u changes the top of the stack, pushing nothing.
+	m.scan([]byte("\x1b[>1u\x1b[=8u\x1b[=3;2u\x1b[=1;3u"))
+
+	if want := []string{"10"}; !slices.Equal(m.kitty, want) {
+		t.Errorf("kitty stack = %v, want %v", m.kitty, want)
+	}
 }
 
 // A client that does not read is dropped once more than 4 MiB wait for it,
@@ -187,7 +195,7 @@ func TestSinkDropsSlowClient(t *testing.T) {
 	chunk := make([]byte, maxFrame)
 
 	for i := range 3 * maxQueued / maxFrame {
-		if !s.queue(frameOutput, chunk) {
+		if s.queue(frameOutput, chunk); s.reason() != "" {
 			if i < maxQueued/maxFrame-1 { // frame heads take a little room
 				t.Fatalf("dropped after %d MiB", i)
 			}
