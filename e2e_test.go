@@ -3652,3 +3652,130 @@ func TestSettingsPage(t *testing.T) {
 	w.see("claude-1 · claude · idle")
 	w.quit()
 }
+
+// launchKeep starts cicoria with keep-alive on, as "cicoria -keep" does.
+func (w *workspace) launchKeep() {
+	w.t.Helper()
+	cmd := exec.Command(w.bin, "-keep", "-config", filepath.Join(filepath.Dir(w.dir), "config.toml"), w.dir)
+	cmd.Env = w.env
+
+	tm, err := term.Start(cmd, 140, 40)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+
+	w.tm = tm
+	w.t.Cleanup(func() { _ = tm.Close() })
+}
+
+// keepSocket is the holder's socket, or "" when there is none.
+func (w *workspace) keepSocket() string {
+	socks, _ := filepath.Glob(filepath.Join(filepath.Dir(w.dir), "state", "cicoria", "*", "keep.sock"))
+	if len(socks) == 0 {
+		return ""
+	}
+
+	return socks[0]
+}
+
+// done waits for the cicoria on screen to end.
+func (w *workspace) done() {
+	w.t.Helper()
+
+	select {
+	case <-w.tm.Done():
+	case <-time.After(5 * time.Second):
+		w.t.Fatalf("did not end; screen:\n%s", w.tm.String())
+	}
+}
+
+// stopHeld stops what a test left of a held cicoria: the holder and the
+// cicoria it runs, found by the test's own binary, then anything left.
+func stopHeld(t *testing.T, bin string) {
+	t.Helper()
+
+	pids := func() []string {
+		out, _ := exec.Command("pgrep", "-f", bin).Output()
+		return strings.Fields(string(out))
+	}
+
+	for _, sig := range []string{"-TERM", "-KILL"} {
+		for _, pid := range pids() {
+			_ = exec.Command("kill", sig, pid).Run()
+		}
+
+		for deadline := time.Now().Add(3 * time.Second); len(pids()) > 0 && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}
+
+// With keep-alive on, closing the terminal leaves cicoria and its agents
+// running; another terminal shows them again, takes the screen over after
+// asking, detaches with ctrl+a D, and ctrl+a q stops everything.
+func TestKeepAlive(t *testing.T) {
+	w := newWorkspace(t)
+	t.Cleanup(func() { stopHeld(t, w.bin) })
+
+	// (e) Without -keep, no holder starts.
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+
+	if sock := w.keepSocket(); sock != "" {
+		t.Fatalf("a holder listens without -keep: %s", sock)
+	}
+
+	w.quit()
+
+	// (a) Closing the terminal leaves the holder and the agent running.
+	w.launchKeep()
+	w.see("claude-1 · claude · idle", "agent ready")
+	w.line("first")
+	w.see("got first")
+	_ = w.tm.Close()
+
+	if w.keepSocket() == "" {
+		t.Fatal("the holder went with its terminal")
+	}
+
+	w.launchKeep()
+	w.see("claude-1 · claude · idle", "got first")
+	w.line("again")
+	w.see("got again")
+
+	// (b) A second terminal asks, and on yes the first one ends.
+	first := w.tm
+	w.launchKeep()
+	w.see("Take it over?")
+	w.line("y")
+	w.see("claude-1 · claude · idle", "got again")
+
+	w.tm, first = first, w.tm
+	w.done()
+	w.see("taken over by another terminal")
+	w.tm = first
+
+	// (c) ctrl+a D gives the terminal back and leaves cicoria running.
+	w.prefix('D')
+	w.done()
+	w.see("cicoria is still running")
+
+	if w.keepSocket() == "" {
+		t.Fatal("the holder went with a detach")
+	}
+
+	// (d) ctrl+a q stops cicoria, and the holder and its socket go.
+	w.launchKeep()
+	w.see("claude-1 · claude · idle", "got again")
+	w.quit()
+
+	for deadline := time.Now().Add(5 * time.Second); w.keepSocket() != ""; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the holder's socket is still there after quit")
+		}
+	}
+
+	if out, _ := exec.Command("pgrep", "-f", w.bin+" keep").Output(); len(out) > 0 {
+		t.Fatalf("a holder runs after quit: %s", out)
+	}
+}

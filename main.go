@@ -40,7 +40,7 @@ const usage = `cicoria — a terminal workspace for supervising coding agents
 
 Usage:
   cicoria [flags] [directory]   open the workspace of a project (default: .)
-  cicoria keep [-config PATH] directory
+  cicoria keep [-config PATH] [-stop-after DURATION] directory
                                 hold cicoria for keep-alive (started by cicoria)
   cicoria hook [name]           report an agent hook event (used by agents)
   cicoria mcp -session ID -socket PATH
@@ -80,7 +80,8 @@ func main() {
 
 	if len(os.Args) > 1 && os.Args[1] == "keep" {
 		flags := flag.NewFlagSet("cicoria keep", flag.ExitOnError)
-		flags.String("config", config.Path(), "path of the config file, passed on to cicoria")
+		configPath := flags.String("config", config.Path(), "path of the config file, passed on to cicoria")
+		stopAfter := flags.Duration("stop-after", 0, "stop cicoria after that long with no terminal; 0 never")
 		_ = flags.Parse(os.Args[2:])
 
 		if flags.NArg() != 1 {
@@ -88,7 +89,7 @@ func main() {
 			os.Exit(1)
 		}
 
-		status, err := keep.Hold(flags.Arg(0), os.Args[2:])
+		status, err := keep.Hold(flags.Arg(0), []string{"-config", *configPath, flags.Arg(0)}, *stopAfter)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cicoria:", err)
 		}
@@ -133,12 +134,17 @@ func workspaceDir(args []string) (string, error) {
 
 // attachKeep is cicoria with keep-alive on: the terminal attaches to the
 // workspace's holder, and cicoria's exit status becomes this one's.
-func attachKeep(dir, configPath string) error {
+func attachKeep(dir, configPath, stopAfter string) error {
 	if os.Getenv("CICORIA_SESSION") != "" {
 		return errors.New("keep-alive does not attach from inside a cicoria session")
 	}
 
-	status, err := keep.Attach(dir, []string{"-config", configPath, dir})
+	args := []string{"-config", configPath, dir}
+	if stopAfter != "" {
+		args = append([]string{"-stop-after", stopAfter}, args...)
+	}
+
+	status, err := keep.Attach(dir, args)
 	if err != nil {
 		return err
 	}
@@ -201,8 +207,8 @@ func run(args []string) error {
 	}
 
 	// Inside a holder, CICORIA_KEEP is set and this is the interface itself.
-	if (*keepAlive || cfg.KeepAlive) && os.Getenv("CICORIA_KEEP") == "" {
-		return attachKeep(dir, *configPath)
+	if (*keepAlive || cfg.KeepAlive) && os.Getenv(keep.EnvSocket) == "" {
+		return attachKeep(dir, *configPath, cfg.KeepAliveStopAfter)
 	}
 
 	dark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)

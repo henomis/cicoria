@@ -210,3 +210,19 @@ func TestToolOf(t *testing.T) {
 		}
 	}
 }
+
+// The keep-alive socket is cicoria's: no agent gets it.
+func TestBaseCommandDropsKeepSocket(t *testing.T) {
+	t.Setenv("CICORIA_KEEP", "/tmp/keep.sock")
+
+	cmd := baseCommand(LaunchOpts{SessionID: "s"}, []string{"true"})
+	for _, kv := range cmd.Env {
+		if strings.HasPrefix(kv, "CICORIA_KEEP=") {
+			t.Fatalf("agent env has %s", kv)
+		}
+	}
+
+	if !slices.Contains(cmd.Env, ipc.EnvSession+"=s") {
+		t.Error("the session variable is gone too")
+	}
+}

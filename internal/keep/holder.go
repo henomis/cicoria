@@ -36,8 +36,9 @@ import (
 
 // Hold is "cicoria keep": it listens on the workspace's socket and, at the
 // first attach, starts cicoria with args on a terminal of its own. It
-// returns cicoria's exit status once cicoria ends.
-func Hold(dir string, args []string) (int, error) {
+// returns cicoria's exit status once cicoria ends. With stopAfter above
+// zero it stops cicoria after that long with no client.
+func Hold(dir string, args []string, stopAfter time.Duration) (int, error) {
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return 1, err
@@ -94,9 +95,10 @@ func Hold(dir string, args []string) (int, error) {
 	logger.Printf("listening on %s for %s", sock, dir)
 
 	h := &holder{
-		argv:   append([]string{exe}, args...),
-		env:    append(os.Environ(), "CICORIA_KEEP="+sock),
-		logger: logger,
+		argv:      append([]string{exe}, args...),
+		env:       append(os.Environ(), EnvSocket+"="+sock),
+		logger:    logger,
+		stopAfter: stopAfter,
 	}
 
 	return h.serve(ln), nil
@@ -108,6 +110,8 @@ type holder struct {
 	env     []string
 	logger  *log.Logger
 	timeout time.Duration // of its peers; writeTimeout when 0
+	// stopAfter, above zero, is how long the child runs with no client.
+	stopAfter time.Duration
 
 	focusMu    sync.Mutex // see attach
 	mu         sync.Mutex
@@ -115,6 +119,8 @@ type holder struct {
 	clientBy   string
 	modes      modes
 	ptmx       *os.File
+	child      *os.Process
+	idle       *time.Timer // runs while no client is attached, with stopAfter
 	cols, rows int
 	exited     chan int // gets the child's status once it ends
 	stopped    bool     // serve gave up waiting for a first client
@@ -173,8 +179,13 @@ func (h *holder) attach(p *peer) {
 	_ = p.SetReadDeadline(time.Time{})
 
 	var hi hello
-	if err = json.Unmarshal(line, &hi); err != nil || hi.V != Version || hi.Op != opAttach {
+	if err = json.Unmarshal(line, &hi); err != nil || hi.V != Version || hi.Op != opAttach && hi.Op != opDetach {
 		_ = writeJSON(p, reply{V: Version, Why: "version"})
+		return
+	}
+
+	pid, ok := h.admit(p, hi)
+	if !ok {
 		return
 	}
 
@@ -196,9 +207,9 @@ func (h *holder) attach(p *peer) {
 		return
 	}
 
-	h.logger.Printf("attached: %s", by)
+	h.logger.Printf("attached: %s, pid %d", by, pid)
 
-	defer h.leave(p, by)
+	defer h.leave(p, fmt.Sprintf("%s, pid %d", by, pid))
 
 	for {
 		t, payload, readErr := readFrame(r)
@@ -247,6 +258,7 @@ func (h *holder) leave(p *peer, by string) {
 
 		h.client.finish()
 		h.client = nil
+		h.unwatched()
 	}
 
 	lost := gone && h.modes.on[focusMode]
@@ -257,6 +269,89 @@ func (h *holder) leave(p *peer, by string) {
 	}
 
 	h.logger.Printf("detached: %s (%s)", by, why)
+}
+
+// admit asks the kernel who the caller is, and says whether it may attach.
+// A detach, which only the child may ask for, is done here.
+func (h *holder) admit(p *peer, hi hello) (int, bool) {
+	pid, known := peerPID(p.Conn)
+
+	h.mu.Lock()
+
+	child := 0
+	if h.child != nil {
+		child = h.child.Pid
+	}
+
+	h.mu.Unlock()
+
+	switch {
+	case hi.Op == opDetach && known && pid != child:
+		h.logger.Printf("refused a detach from pid %d: not cicoria", pid)
+	case hi.Op == opDetach:
+		h.detachAsked(pid)
+	case known && child != 0 && insideChild(pid, child):
+		h.logger.Printf("refused an attach from pid %d: it runs under cicoria", pid)
+
+		_ = writeJSON(p, reply{V: Version, Why: "cicoria does not attach from inside itself"})
+	default:
+		return pid, true
+	}
+
+	return pid, false
+}
+
+// detachAsked lets the client go, as cicoria asked, and tells the child
+// focus was lost.
+func (h *holder) detachAsked(pid int) {
+	h.focusMu.Lock()
+	defer h.focusMu.Unlock()
+
+	h.mu.Lock()
+
+	c := h.client
+	if c != nil {
+		c.queue(frameDetach, []byte{detachAsked})
+		c.finish()
+
+		h.client = nil
+		h.unwatched()
+	}
+
+	lost := c != nil && h.modes.on[focusMode]
+	h.mu.Unlock()
+
+	if lost {
+		_, _ = h.ptmx.Write([]byte(focusOut))
+	}
+
+	h.logger.Printf("detach asked by cicoria, pid %d", pid)
+}
+
+// unwatched starts the stop-after timer: with no client for stopAfter, the
+// child is stopped as SIGTERM stops it, and serve returns once it exits.
+// Called with h.mu held, once the client is gone.
+func (h *holder) unwatched() {
+	if h.stopAfter <= 0 || h.child == nil {
+		return
+	}
+
+	var t *time.Timer
+
+	t = time.AfterFunc(h.stopAfter, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		if h.idle != t || h.client != nil {
+			return // a client came back meanwhile
+		}
+
+		h.logger.Printf("no terminal for %s; stopping cicoria", h.stopAfter)
+		_ = h.child.Signal(syscall.SIGTERM)
+		// Bubble Tea ignores SIGTERM while $EDITOR runs: ask again each period.
+		t.Reset(h.stopAfter)
+	})
+	h.idle = t
 }
 
 // is says whether p is the client. Called with h.mu held.
@@ -305,6 +400,12 @@ func (h *holder) take(p *peer, hi hello, by string) (bool, bool) {
 	}
 
 	h.client, h.clientBy = newSink(p), by
+
+	if h.idle != nil {
+		h.idle.Stop()
+		h.idle = nil
+	}
+
 	if replay := h.modes.replay(); len(replay) > 0 {
 		h.client.queue(frameOutput, replay)
 	}
@@ -336,7 +437,7 @@ func (h *holder) start(hi hello) error {
 		return err
 	}
 
-	h.ptmx, h.cols, h.rows = ptmx, hi.Cols, hi.Rows
+	h.ptmx, h.child, h.cols, h.rows = ptmx, cmd.Process, hi.Cols, hi.Rows
 	h.logger.Printf("started cicoria, pid %d, %dx%d", cmd.Process.Pid, hi.Cols, hi.Rows)
 
 	go h.relay(cmd)

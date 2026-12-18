@@ -5,7 +5,7 @@ PKG := .
 
 # Tests start cicoria themselves; inside a cicoria session these two would
 # point them at the one that is running.
-GOTEST := env -u CICORIA_SOCK -u CICORIA_SESSION go test
+GOTEST := env -u CICORIA_SOCK -u CICORIA_SESSION -u CICORIA_KEEP go test
 
 .DEFAULT_GOAL := build
 .PHONY: help build install run test race test-real fmt vet lint check license site clean

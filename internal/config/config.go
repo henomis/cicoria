@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -82,6 +83,9 @@ type Config struct {
 	// KeepAlive keeps cicoria, and so its agents, running when its terminal
 	// goes away: "cicoria" in the same directory shows it again.
 	KeepAlive bool `toml:"keep_alive"`
+	// KeepAliveStopAfter stops cicoria, and so its agents, after that long
+	// with no terminal attached, as in "30m"; "" never does.
+	KeepAliveStopAfter string `toml:"keep_alive_stop_after"`
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
 	WebAddress string `toml:"web_address"`
@@ -273,6 +277,10 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
 	}
 
+	if err = checkKeep(path, &cfg); err != nil {
+		return cfg, err
+	}
+
 	if err = checkNotify(path, &cfg); err != nil {
 		return cfg, err
 	}
@@ -341,6 +349,17 @@ func (c Config) Worktree(main string) WorktreeConfig {
 	}
 
 	return WorktreeConfig{}
+}
+
+// checkKeep checks keep_alive_stop_after, a duration or "" for never.
+func checkKeep(path string, cfg *Config) error {
+	if d := cfg.KeepAliveStopAfter; d != "" {
+		if v, err := time.ParseDuration(d); err != nil || v <= 0 {
+			return fmt.Errorf("%s: keep_alive_stop_after is %q: it is a duration such as \"30m\", or \"\" for never", path, d)
+		}
+	}
+
+	return nil
 }
 
 // checkNotify checks notify_via and notify_on.
