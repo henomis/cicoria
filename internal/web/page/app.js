@@ -12,10 +12,12 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const main = $("#main");
 const home = $("#home");
 
-// The token comes in the link. It is kept for this tab, which is scoped to
-// this port as a cookie would not be, and leaves the address bar.
+// The token comes in the link, after # so that it never reaches the server
+// (?t= of older links still works). It is kept for this tab, which is scoped
+// to this port as a cookie would not be, and leaves the address bar.
+const fromHash = new URLSearchParams(location.hash.slice(1)).get("t");
 const token = (() => {
-  const t = new URLSearchParams(location.search).get("t");
+  const t = fromHash || new URLSearchParams(location.search).get("t");
   try {
     if (t) sessionStorage.setItem("token", t);
     return t || sessionStorage.getItem("token") || "";
@@ -23,11 +25,11 @@ const token = (() => {
     return t || "";
   }
 })();
-if (location.search) history.replaceState(null, "", "/" + location.hash);
+if (location.search || fromHash) history.replaceState(null, "", "/" + (fromHash ? "" : location.hash));
 
 let snap = { workspace: "", sessions: [] };
 let loaded = false;
-let source = null;
+let stream = null; // stops the event stream that is open
 let watched = null;
 let view = null;
 const seen = new Map(); // id → the status last seen, to tell what changed
@@ -198,32 +200,66 @@ function setOnline(on) {
 }
 
 // connect streams the snapshots, with the screen of the session watched.
+// The stream is a fetch, so that the token goes in a header and not in
+// the address; it is opened again when it drops, a little later each time.
 function connect(watch) {
-  if (source && watched === watch && source.readyState !== EventSource.CLOSED) return;
-  if (source) source.close();
+  if (stream && watched === watch) return;
+  stream?.abort();
   watched = watch;
-  source = new EventSource(`/events?t=${encodeURIComponent(token)}` + (watch ? `&watch=${encodeURIComponent(watch)}` : ""));
-  source.onopen = () => setOnline(true);
-  source.onerror = () => {
-    setOnline(false);
-    // A stream that is refused is not tried again: the token is not taken.
-    if (source.readyState === EventSource.CLOSED) {
-      view = null;
-      document.body.dataset.route = "gone";
-      $("#offline").hidden = true;
-      home.replaceChildren();
-      main.replaceChildren(el("div", { class: "notice" },
-        el("h1", { text: "This link no longer works" }),
-        el("p", { text: "cicoria makes a new link each time the web cockpit starts. Open the one it shows now." })));
+  const ctl = (stream = new AbortController());
+  listen(watch, ctl).catch(() => {});
+}
+
+async function listen(watch, ctl) {
+  for (let wait = 1000; !ctl.signal.aborted; wait = Math.min(wait * 2, 30000)) {
+    try {
+      const r = await api("/events" + (watch ? `?watch=${encodeURIComponent(watch)}` : ""), { signal: ctl.signal });
+      // A stream that is refused is not tried again: the token is not taken.
+      if (r.status === 401) return gone(ctl);
+      if (r.ok) {
+        setOnline(true);
+        wait = 500;
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          let end;
+          while ((end = buf.indexOf("\n\n")) >= 0) {
+            const data = buf.slice(0, end).split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+            buf = buf.slice(end + 2);
+            if (data) received(data);
+          }
+        }
+      }
+    } catch {
+      // The stream dropped, or was stopped for another one.
     }
-  };
-  source.onmessage = (e) => {
-    snap = JSON.parse(e.data);
-    loaded = true;
-    $("#offline").hidden = document.body.classList.contains("online");
-    notice();
-    update();
-  };
+    if (ctl.signal.aborted) return;
+    setOnline(false);
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
+
+function received(data) {
+  snap = JSON.parse(data);
+  loaded = true;
+  $("#offline").hidden = document.body.classList.contains("online");
+  notice();
+  update();
+}
+
+function gone(ctl) {
+  setOnline(false);
+  if (stream === ctl) stream = null;
+  view = null;
+  document.body.dataset.route = "gone";
+  $("#offline").hidden = true;
+  home.replaceChildren();
+  main.replaceChildren(el("div", { class: "notice" },
+    el("h1", { text: "This link no longer works" }),
+    el("p", { text: "cicoria makes a new link each time the web cockpit starts. Open the one it shows now." })));
 }
 
 // notice says which statuses changed, and what a session asks when it

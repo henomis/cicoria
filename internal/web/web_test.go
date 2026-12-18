@@ -17,8 +17,16 @@ package web
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,7 +66,7 @@ func (b *bearer) Post(url, contentType string, body io.Reader) (*http.Response, 
 func start(t *testing.T) (*Server, *bearer, string) {
 	t.Helper()
 
-	s, err := Start("127.0.0.1:0")
+	s, err := Start("127.0.0.1:0", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +74,11 @@ func start(t *testing.T) (*Server, *bearer, string) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	u, _ := url.Parse(s.URL())
+	if u.RawQuery != "" || !strings.HasPrefix(u.Fragment, "t=") {
+		t.Fatalf("link = %s: the token belongs after #", s.URL())
+	}
 
-	return s, &bearer{token: u.Query().Get("t"), Client: http.Client{Timeout: 5 * time.Second}}, "http://" + u.Host
+	return s, &bearer{token: strings.TrimPrefix(u.Fragment, "t="), Client: http.Client{Timeout: 5 * time.Second}}, "http://" + u.Host
 }
 
 func TestTokenIsNeeded(t *testing.T) {
@@ -75,13 +86,14 @@ func TestTokenIsNeeded(t *testing.T) {
 	if !s.Local() {
 		t.Error("127.0.0.1 is not local")
 	}
-	// The page is no secret: what it shows is.
+	// The page and its files hold nothing; a token in the address is never
+	// taken.
 	for path, want := range map[string]int{
-		"/":                       http.StatusOK,
-		"/app.js":                 http.StatusOK,
-		"/events":                 http.StatusUnauthorized,
-		"/events?t=wrong":         http.StatusUnauthorized,
-		"/api/sessions/a/changes": http.StatusUnauthorized,
+		"/":                                    http.StatusOK,
+		"/app.js":                              http.StatusOK,
+		"/events":                              http.StatusUnauthorized,
+		"/events?t=" + c.token:                 http.StatusUnauthorized,
+		"/api/sessions/a/changes?t=" + c.token: http.StatusUnauthorized,
 	} {
 		r, err := http.Get(base + path)
 		if err != nil {
@@ -90,16 +102,16 @@ func TestTokenIsNeeded(t *testing.T) {
 
 		_ = r.Body.Close()
 		if r.StatusCode != want {
-			t.Errorf("%s without the token: %s", path, r.Status)
+			t.Errorf("%s: %s, want %d", path, r.Status, want)
 		}
 	}
-	// The stream cannot send a header: it has the token in the address.
+	// The stream takes the token in a header.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/events?t="+c.token, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/events", nil)
 
-	r, err := http.DefaultClient.Do(req)
+	r, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +120,156 @@ func TestTokenIsNeeded(t *testing.T) {
 	if r.StatusCode != http.StatusOK {
 		t.Errorf("/events with the token: %s", r.Status)
 	}
+}
+
+// TestHeaders sends the security headers with every answer.
+func TestHeaders(t *testing.T) {
+	_, _, base := start(t)
+
+	r, err := http.Get(base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = r.Body.Close()
+	for k, v := range map[string]string{
+		"Content-Security-Policy": csp,
+		"X-Content-Type-Options":  "nosniff",
+		"Referrer-Policy":         "no-referrer",
+	} {
+		if got := r.Header.Get(k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+}
+
+// TestStreamCap refuses an event stream past the most that may be open.
+func TestStreamCap(t *testing.T) {
+	_, c, base := start(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	open := func() *http.Response {
+		t.Helper()
+
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/events", nil)
+
+		r, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return r
+	}
+
+	var first *http.Response
+
+	for i := range maxStreams {
+		r := open()
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("stream %d: %s", i+1, r.Status)
+		}
+		// The first event says the stream is counted.
+		_, _ = bufio.NewReader(r.Body).ReadString('\n')
+
+		if first == nil {
+			first = r
+		} else {
+			defer func() { _ = r.Body.Close() }()
+		}
+	}
+
+	r := open()
+	_ = r.Body.Close()
+
+	if r.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("one stream too many: %s", r.Status)
+	}
+	// A stream that is closed makes room for another.
+	_ = first.Body.Close()
+
+	for range 50 {
+		if r = open(); r.StatusCode == http.StatusOK {
+			break
+		}
+
+		_ = r.Body.Close()
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Errorf("after one closed: %s", r.Status)
+	}
+}
+
+// TestTLS serves HTTPS with a certificate, and gives a link by its name.
+func TestTLS(t *testing.T) {
+	cert, key := selfSigned(t, "box.example")
+
+	s, err := Start("127.0.0.1:0", cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+
+	u, _ := url.Parse(s.URL())
+	if u.Scheme != "https" || u.Hostname() != "box.example" {
+		t.Fatalf("link = %s", s.URL())
+	}
+
+	pool := x509.NewCertPool()
+	data, _ := os.ReadFile(cert)
+	pool.AppendCertsFromPEM(data)
+
+	// The name is turned to the address listened on, as DNS would.
+	c := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:"+u.Port())
+		},
+	}}
+
+	r, err := c.Get(s.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Errorf("page over https: %s", r.Status)
+	}
+}
+
+// selfSigned writes a certificate for name and its key, and returns their paths.
+func selfSigned(t *testing.T, name string) (string, string) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{name}, NotAfter: time.Now().Add(time.Hour)}
+
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	_ = os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+	_ = os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600)
+
+	return certPath, keyPath
 }
 
 // TestEvents streams a snapshot, then the next one.
@@ -255,7 +417,7 @@ func TestDiff(t *testing.T) {
 	}
 
 	s, c, base := start(t)
-	s.Publish(Snapshot{Sessions: []Session{{ID: "a", Dir: dir}}})
+	s.Publish(Snapshot{Sessions: []Session{{ID: "a", Dir: dir, Control: true}}})
 
 	get := func(path string) (int, string) {
 		t.Helper()
@@ -286,11 +448,21 @@ func TestDiff(t *testing.T) {
 	if code, _ := get("/api/sessions/b/changes"); code != http.StatusNotFound {
 		t.Errorf("a session that is not shared: %d", code)
 	}
+	// A session shared to watch shows no untracked file.
+	s.Publish(Snapshot{Sessions: []Session{{ID: "a", Dir: dir, Control: true}, {ID: "w", Dir: dir}}})
+
+	if code, body := get("/api/sessions/w/changes"); code != http.StatusOK || strings.Contains(body, "new.go") {
+		t.Errorf("changes shared to watch: %d %s", code, body)
+	}
+
+	if code, _ := get("/api/sessions/w/diff?path=new.go"); code != http.StatusNotFound {
+		t.Errorf("diff of an untracked file shared to watch: %d", code)
+	}
 }
 
 // TestEveryAddress gives a link a phone can follow, not the address listened on.
 func TestEveryAddress(t *testing.T) {
-	s, err := Start("0.0.0.0:0")
+	s, err := Start("0.0.0.0:0", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

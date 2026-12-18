@@ -15,10 +15,17 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/henomis/cicoria/internal/agent"
 )
@@ -160,6 +167,55 @@ func TestLoadWebAddress(t *testing.T) {
 	for _, bad := range []string{"7777", "localhost", "0.0.0.0:http", "0.0.0.0:70000"} {
 		if _, err = Load(write(t, `web_address = "`+bad+`"`)); err == nil {
 			t.Errorf("web_address %q was accepted", bad)
+		}
+	}
+}
+
+// selfSigned writes a certificate for name and its key, and returns their paths.
+func selfSigned(t *testing.T, name string) (string, string) {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{name}, NotAfter: time.Now().Add(time.Hour)}
+
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	cert, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	_ = os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+	_ = os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600)
+
+	return cert, keyPath
+}
+
+func TestLoadWebCert(t *testing.T) {
+	cert, key := selfSigned(t, "box.example")
+
+	cfg, err := Load(write(t, "web_cert = \""+cert+"\"\nweb_key = \""+key+"\"\n"))
+	if err != nil || cfg.WebCert != cert || cfg.WebKey != key {
+		t.Errorf("web_cert = %q, web_key = %q, %v", cfg.WebCert, cfg.WebKey, err)
+	}
+
+	for _, bad := range []string{
+		"web_cert = \"" + cert + "\"\n",                            // no key
+		"web_key = \"" + key + "\"\n",                              // no certificate
+		"web_cert = \"" + key + "\"\nweb_key = \"" + cert + "\"\n", // swapped
+		"web_cert = \"/nonexistent\"\nweb_key = \"" + key + "\"\n",
+	} {
+		if _, err = Load(write(t, bad)); err == nil {
+			t.Errorf("accepted: %s", bad)
 		}
 	}
 }

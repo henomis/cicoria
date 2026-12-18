@@ -3015,7 +3015,7 @@ func TestWebCockpit(t *testing.T) {
 	w.prefix('v')
 	w.see("Web cockpit", "[x]", "only this machine can open it", "http://127.0.0.1:")
 
-	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/\?t=[0-9a-f]{32}`).FindString(w.tm.String())
+	link := regexp.MustCompile(`http://127\.0\.0\.1:\d+/#t=[0-9a-f]{32}`).FindString(w.tm.String())
 	if link == "" {
 		t.Fatalf("no link on the screen:\n%s", w.tm.String())
 	}
@@ -3025,9 +3025,12 @@ func TestWebCockpit(t *testing.T) {
 	w.see("↗", "web")
 
 	u, _ := url.Parse(link)
-	base, token := "http://"+u.Host, u.Query().Get("t")
+	base, token := "http://"+u.Host, strings.TrimPrefix(u.Fragment, "t=")
 
-	events, err := http.Get(base + "/events?t=" + token)
+	get, _ := http.NewRequest(http.MethodGet, base+"/events", nil)
+	get.Header.Set("Authorization", "Bearer "+token)
+
+	events, err := http.DefaultClient.Do(get)
 	if err != nil {
 		t.Fatal(err)
 	}

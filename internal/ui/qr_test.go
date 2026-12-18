@@ -23,7 +23,7 @@ import (
 
 // TestQR reads the drawn code back module by module, black on white.
 func TestQR(t *testing.T) {
-	const url = "http://192.168.1.20:7777/?t=0123456789abcdef0123456789abcdef"
+	const url = "http://192.168.1.20:7777/#t=0123456789abcdef0123456789abcdef"
 
 	code, err := qr.Encode(url, qr.L)
 	if err != nil {
