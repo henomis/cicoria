@@ -37,6 +37,8 @@ curl -fsSL https://henomis.github.io/cicoria/install.sh | sh
 
 The [script](web/install.sh) downloads the latest [release](https://github.com/henomis/cicoria/releases) for your system (Linux and macOS, x86_64 and arm64), checks it against the checksums of the release and puts `cicoria` in `~/.local/bin`. `CICORIA_INSTALL_DIR` names another directory and `CICORIA_VERSION` another release, such as `v0.0.4`. Running it again updates cicoria.
 
+When it starts, a released cicoria asks GitHub for the latest release, and the status line says when a newer one is out. It does not update itself. `update_check = false` in the settings stops it asking.
+
 You can also download the archive from the releases yourself and put the `cicoria` in it on your `PATH`, or build it with Go:
 
 ```sh
@@ -387,6 +389,7 @@ close_on_exit = true     # false keeps a session whose agent has exited, to rest
 animations = true        # ASCII art when cicoria opens and quits, and a session is created or closed
 agent_messages = true    # false gives agents no tools to message other sessions
 usage = true             # false hides the usage box and keeps your own Claude Code status line
+update_check = true      # false stops cicoria asking GitHub, when it starts, whether a newer release is out
 web_address = "0.0.0.0:0"  # where the web cockpit listens: every address, a free port; "127.0.0.1:0" keeps it to this machine
 web_cert = ""             # a certificate (PEM) for the web cockpit; with web_key it serves HTTPS
 web_key = ""              # the key of web_cert
@@ -447,7 +450,7 @@ notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA
 
 It has 10 seconds to finish, and what it prints is thrown away. When it fails, the status bar says so once. The question can hold code and paths: what your command sends leaves this machine.
 
-`ctrl+a N` turns notifications off, both kinds, and on again. The status bar shows `notify ◉` while they are on and `notify ○` while they are off. Each start of cicoria goes back to the settings.
+`ctrl+a N` turns notifications off, both kinds, and on again. The status bar shows `◉ notify` while they are on and `○ notify` while they are off. Each start of cicoria goes back to the settings.
 
 With `animations` on, a second of ASCII art plays in the agent pane when cicoria opens and quits and when a session is created or closed. Any key ends it.
 

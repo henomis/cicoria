@@ -622,14 +622,14 @@ func TestNotifyCommand(t *testing.T) {
 	}
 
 	// Turned off, notifications run nothing either, until turned on again.
-	w.see("notify ◉")
+	w.see("◉ notify")
 	w.prefix('2')
 	w.line("stop")
 	w.see("claude-2 · claude · idle")
 	w.line("delay")
 	w.prefix('1')
 	w.prefix('N')
-	w.see("notify ○", "notifications off")
+	w.see("○ notify", "notifications off")
 	w.see("▲ claude-2 needs input")
 	time.Sleep(time.Second)
 
@@ -638,7 +638,7 @@ func TestNotifyCommand(t *testing.T) {
 	}
 
 	w.prefix('N')
-	w.see("notify ◉", "notifications on")
+	w.see("◉ notify", "notifications on")
 }
 
 // TestNotifyOn checks that a turn of a session not on screen that ends on

@@ -127,6 +127,7 @@ func TestUsageModel(t *testing.T) {
 		{"Opus 5.5", "medium", "│Opus 5.5 · med…│", 17},
 	} {
 		u := &agent.Usage{Window: 1000, Model: c.model, Effort: c.effort}
+
 		box := renderUsage(u, rect{0, 0, c.w, usageH(u)}, time.Now())
 		if got := ansi.Strip(box[1]); !strings.HasPrefix(got, c.want) {
 			t.Errorf("first row %q, want %q", got, c.want)

@@ -958,9 +958,9 @@ func (m *Model) statusLeft(under mode) []string {
 
 	if m.notifies() {
 		if m.muted {
-			left = append(left, ui.Dim.Render("notify ○"))
+			left = append(left, ui.Dim.Render("○ notify"))
 		} else {
-			left = append(left, ui.Info.Render("notify ◉"))
+			left = append(left, ui.Info.Render("◉ notify"))
 		}
 	}
 
@@ -1140,6 +1140,11 @@ func helpSessions(p string) []string {
 		"    sessions are saved for the directory cicoria was opened on, wherever they",
 		"    work, and only come back when it is opened on that directory again.",
 		"    " + p + " w opens another saved workspace in place of this one.",
+		"",
+		ui.Bold.Render("  Updates"),
+		"    when it starts, a released cicoria asks GitHub for the latest release",
+		"    and says on the status line when a newer one is out.",
+		"    update_check = false stops it asking.",
 		"",
 		ui.Bold.Render("  Scrolling back"),
 		"    the mouse wheel and pgup/pgdn scroll through what has left the agent's",
