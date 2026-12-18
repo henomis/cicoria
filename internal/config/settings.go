@@ -62,6 +62,8 @@ var Settings = []Setting{
 	{"notify", GroupNotifications, "Desktop notification when a session not on screen needs input", allowedBool},
 	{"notify_command", GroupNotifications, "A command run then too, to send the alert elsewhere", "a command line, such as [\"ntfy\", \"publish\", \"topic\"]"},
 	{"web_address", GroupWeb, "Where the web cockpit listens; port 0 picks a free one", "a host and a port, such as \"127.0.0.1:0\""},
+	{"web_cert", GroupWeb, "A certificate for the web cockpit, which then uses https", "\"\" for none, or the path of a PEM file"},
+	{"web_key", GroupWeb, "The key of web_cert", "\"\" for none, or the path of a PEM file"},
 	{"port_base", GroupWeb, "The first port given to sessions, in CICORIA_PORT", "0 for none, or a port from 1024"},
 	{"ports_per_session", GroupWeb, "How many ports each session has to itself", "1 or more"},
 	{"worktree_dir", GroupWorktrees, "Where worktrees go, as <worktree_dir>/<repository>/<session>", "\"\" for next to the repository, or a path"},

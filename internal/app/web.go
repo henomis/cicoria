@@ -34,20 +34,24 @@ import (
 	"github.com/henomis/cicoria/internal/web"
 )
 
-// webMsg carries what a page of the web cockpit asks, and the server it
-// came through.
+// webMsg carries what a page of the web cockpit asks, or what went wrong
+// serving it, and the server it came through.
 type webMsg struct {
 	web.Action
 
 	srv *web.Server
+	err error
 }
 
-// waitWeb blocks until a page of the web cockpit asks for something.
+// waitWeb blocks until a page of the web cockpit asks for something, or
+// serving one went wrong.
 func waitWeb(srv *web.Server) tea.Cmd {
 	return func() tea.Msg {
 		select {
 		case a := <-srv.Actions():
-			return webMsg{a, srv}
+			return webMsg{Action: a, srv: srv}
+		case err := <-srv.Errors():
+			return webMsg{srv: srv, err: err}
 		case <-srv.Done():
 			return nil
 		}
@@ -76,7 +80,7 @@ func (m *Model) askWeb() tea.Cmd {
 
 // startWeb starts the web cockpit, sharing nothing yet.
 func (m *Model) startWeb() tea.Cmd {
-	srv, err := web.Start(m.cfg.WebAddress)
+	srv, err := web.Start(m.cfg.WebAddress, m.cfg.WebCert, m.cfg.WebKey)
 	if err != nil {
 		m.say("web cockpit: " + err.Error())
 		return nil

@@ -16,6 +16,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -70,6 +71,11 @@ type Config struct {
 	// WebAddress is the address the web cockpit listens on, host and port.
 	// Port 0 picks a free one.
 	WebAddress string `toml:"web_address"`
+	// WebCert and WebKey are the files of a certificate and its key. When
+	// both are set, the web cockpit is served over HTTPS. Load expands a
+	// leading ~.
+	WebCert string `toml:"web_cert"`
+	WebKey  string `toml:"web_key"`
 	// PortBase is the first of the ports given to sessions, PortsPerSession
 	// to each: a session has its own range, whose first port it is told in
 	// CICORIA_PORT. A PortBase of 0 gives sessions no ports.
@@ -236,14 +242,8 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: changes is %q: it can be %q or %q", path, cfg.Changes, ChangesUncommitted, ChangesSession)
 	}
 
-	_, port, err := net.SplitHostPort(cfg.WebAddress)
-	if err != nil {
-		return cfg, fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q",
-			path, cfg.WebAddress, "0.0.0.0:7777")
-	}
-
-	if n, nErr := strconv.Atoi(port); nErr != nil || n < 0 || n > 65535 {
-		return cfg, fmt.Errorf("%s: web_address is %q: the port is a number up to 65535", path, cfg.WebAddress)
+	if err = checkWeb(path, &cfg); err != nil {
+		return cfg, err
 	}
 
 	if t := cfg.Timeline.Text; t != "none" && t != "preview" && t != "full" {
@@ -306,6 +306,33 @@ func (c Config) Worktree(main string) WorktreeConfig {
 	}
 
 	return WorktreeConfig{}
+}
+
+// checkWeb checks the settings of the web cockpit, and expands a leading ~
+// in the paths of its certificate and key.
+func checkWeb(path string, cfg *Config) error {
+	_, port, err := net.SplitHostPort(cfg.WebAddress)
+	if err != nil {
+		return fmt.Errorf("%s: web_address is %q: it is a host and a port, like %q",
+			path, cfg.WebAddress, "0.0.0.0:7777")
+	}
+
+	if n, nErr := strconv.Atoi(port); nErr != nil || n < 0 || n > 65535 {
+		return fmt.Errorf("%s: web_address is %q: the port is a number up to 65535", path, cfg.WebAddress)
+	}
+
+	cfg.WebCert, cfg.WebKey = expandHome(cfg.WebCert), expandHome(cfg.WebKey)
+	if (cfg.WebCert == "") != (cfg.WebKey == "") {
+		return fmt.Errorf("%s: web_cert and web_key go together: set both, or neither", path)
+	}
+
+	if cfg.WebCert != "" {
+		if _, tlsErr := tls.LoadX509KeyPair(cfg.WebCert, cfg.WebKey); tlsErr != nil {
+			return fmt.Errorf("%s: web_cert and web_key: %w", path, tlsErr)
+		}
+	}
+
+	return nil
 }
 
 // expandHome replaces a leading ~ with the home directory.

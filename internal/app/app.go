@@ -966,6 +966,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 
+		if msg.err != nil {
+			m.say("web cockpit: " + msg.err.Error())
+			return waitWeb(m.web)
+		}
+
 		return tea.Batch(m.handleWeb(msg.Action), waitWeb(m.web))
 
 	case tickMsg:

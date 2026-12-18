@@ -352,7 +352,7 @@ Load comes from how much you supervise, not from the time of day, so no rule kno
 
 ## Web cockpit
 
-`ctrl+a v` starts a small web server inside cicoria and shows its link as a QR code: point your phone at it and the page opens. It shows the sessions you share, and nothing else. The session on screen is shared when the cockpit starts; in its box, `space` shares or stops sharing the session under the cursor, `w` turns a shared session to watch only and back, `x` stops the cockpit and `esc` closes the box. A session shared to watch is marked `[w]`: the page can read it and queue messages for it, but not answer it, send it a message at once or interrupt it. Shared sessions are marked `↗` in the sessions panel, and the status bar says `web` while the cockpit runs.
+`ctrl+a v` starts a small web server inside cicoria and shows its link as a QR code: point your phone at it and the page opens. It shows the sessions you share, and nothing else. The session on screen is shared when the cockpit starts; in its box, `space` shares or stops sharing the session under the cursor, `w` turns a shared session to watch only and back, `x` stops the cockpit and `esc` closes the box. A session shared to watch is marked `[w]`: the page can read it and queue messages for it, but not answer it, send it a message at once or interrupt it. Its changes leave out the files git does not track yet, which may hold a secret such as a new `.env`. Shared sessions are marked `↗` in the sessions panel, and the status bar says `web` while the cockpit runs.
 
 The page lists the sessions in the columns of the board: those that need you, the one that has waited longest first, each with what it asks in one line; those at work, with what they are doing; those to review, with why, such as changes, commits or a turn that ended while you were away; and the settled ones. Each row names its agent, project, worktree and branch. Board shows the columns as a board, a card for each session: side by side on a wide screen, and on a phone one column at a time, picked from four segments at the top, each with the count of its column, Needs you in yellow while a session waits; it opens on the first column with something in it. Pressed again, it goes back to where you were. A session's page shows:
 
@@ -364,7 +364,7 @@ The page lists the sessions in the columns of the board: those that need you, th
 
 You can send a message now or queue it, and interrupt an agent's turn after confirming it. While the agent shows a menu, a message is not sent at once, since it could pick one of the choices: answer first, or queue it. Each thing you do gets a receipt in words on the page, such as "Answered api: Yes" or why it was not done, and the status bar of cicoria says when something came from the web. A screen reader hears when a session changes status, and what it asks when it starts to need you; its screen is not redrawn while the reader is in it. The tab title names the session open and counts the sessions that need you. Sessions cannot be created, closed or restarted from there.
 
-It listens on every address, on a free port, so a phone on the same network opens it; `web_address` changes that (`127.0.0.1:0` for this machine only, a Tailscale address for your devices, `0.0.0.0:7777` for a fixed port). The link holds a token that is new at each start and stops working with the cockpit. It is plain HTTP: on a network you do not trust, use a VPN or `tailscale serve`.
+It listens on every address, on a free port, so a phone on the same network opens it; `web_address` changes that (`127.0.0.1:0` for this machine only, a Tailscale address for your devices, `0.0.0.0:7777` for a fixed port). The link holds a token that is new at each start and stops working with the cockpit. The token sits after `#`, so the browser never sends it to the server. The page takes the token out of the address bar, keeps it for its tab and sends it in a header. At most 8 pages stay connected at once. It is plain HTTP unless you set `web_cert` and `web_key` to a certificate and its key: then it is HTTPS, and the link uses the name in the certificate. Without them, on a network you do not trust, use a VPN or `tailscale serve`.
 
 ## Configure
 
@@ -386,6 +386,8 @@ animations = true        # ASCII art when cicoria opens and quits, and a session
 agent_messages = true    # false gives agents no tools to message other sessions
 usage = true             # false hides the usage box and keeps your own Claude Code status line
 web_address = "0.0.0.0:0"  # where the web cockpit listens: every address, a free port; "127.0.0.1:0" keeps it to this machine
+web_cert = ""             # a certificate (PEM) for the web cockpit; with web_key it serves HTTPS
+web_key = ""              # the key of web_cert
 port_base = 20000        # the first port given to sessions, in CICORIA_PORT; 0 gives none
 ports_per_session = 10   # how many ports each session has to itself
 worktree_dir = ""        # where worktrees go, as ~/worktrees/<repository>/<session>; "" puts them next to the repository
