@@ -561,9 +561,9 @@ and add a test for it.</pre>
 
     <section id="keep">
       <h2>Keep alive</h2>
-      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>.</p>
+      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>. With keep-alive off, cicoria works as before. If a cicoria is kept alive in the same directory, it asks whether to open a second one.</p>
       <ul>
-        <li>Run <code>cicoria</code> again in the same directory to see it again. Over SSH, <code>ssh -t user@host cicoria /dir</code> does it in one step.</li>
+        <li>Run <code>cicoria -keep</code> again in the same directory to see it again. Over SSH, <code>ssh -t user@host cicoria -keep /dir</code> does it in one step. With <code>keep_alive = true</code>, plain <code>cicoria</code> does too.</li>
         <li>When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.</li>
         <li><kbd>ctrl+a</kbd> <kbd>D</kbd> detaches: it gives the terminal back and leaves cicoria running.</li>
         <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits as before, and stops the agents.</li>
