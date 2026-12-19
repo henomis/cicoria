@@ -22,6 +22,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/henomis/cicoria/internal/keep"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -122,6 +123,15 @@ func (m *Model) askWorkspace() tea.Cmd {
 	return nil
 }
 
+// twiceQuestion asks whether to open dir, which another cicoria has open.
+func twiceQuestion(dir string) string {
+	if keep.Held(dir) {
+		return "cicoria is kept alive here. Run cicoria -keep to see it. Open a second one anyway?"
+	}
+
+	return tilde(dir) + " is open in another cicoria, and its agents would run twice. open it here too?"
+}
+
 // askOpen closes this workspace to open another in its place.
 func (m *Model) askOpen(w workspace) tea.Cmd {
 	open := func() tea.Cmd {
@@ -132,7 +142,7 @@ func (m *Model) askOpen(w workspace) tea.Cmd {
 	}
 	// Two of them would run the same agents on the same conversations.
 	m.confirm = &confirm{
-		question: tilde(w.dir) + " is open in another cicoria, and its agents would run twice. open it here too?",
+		question: twiceQuestion(w.dir),
 		yes:      open,
 	}
 

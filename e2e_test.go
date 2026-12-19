@@ -3818,9 +3818,20 @@ func TestKeepAlive(t *testing.T) {
 		t.Fatalf("ls after a detach:\n%s", out)
 	}
 
-	// (d) Plain cicoria shows the held one; ctrl+a q stops it, the client
-	// ends well, and the holder and its socket go.
+	// With keep-alive off, plain cicoria runs in place: it asks before
+	// opening a second one, and n leaves the held one alone.
 	w.launch(140, 40)
+	w.see("cicoria is kept alive here. Run cicoria -keep to see it. Open a second one anyway?")
+	w.typeText("n")
+	w.done()
+
+	if w.keepSocket() == "" {
+		t.Fatal("the holder went when a second cicoria was declined")
+	}
+
+	// (d) cicoria -keep shows the held one; ctrl+a q stops it, the client
+	// ends well, and the holder and its socket go.
+	w.launchKeep()
 	w.see("claude-1 · claude · idle", "got again")
 	w.quit()
 

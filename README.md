@@ -466,9 +466,9 @@ A session belongs to the workspace it was created in, wherever it works: one cre
 
 ## Keep alive
 
-With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with `cicoria -keep [dir]`, or for every run with `keep_alive = true` in the settings.
+With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with `cicoria -keep [dir]`, or for every run with `keep_alive = true` in the settings. With keep-alive off, cicoria works as before. If a cicoria is kept alive in the same directory, it asks whether to open a second one.
 
-- Run `cicoria` again in the same directory to see it again. Over SSH, `ssh -t user@host cicoria /dir` does it in one step.
+- Run `cicoria -keep` again in the same directory to see it again. Over SSH, `ssh -t user@host cicoria -keep /dir` does it in one step. With `keep_alive = true`, plain `cicoria` does too.
 - When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.
 - `ctrl+a D` detaches: it gives the terminal back and leaves cicoria running.
 - `ctrl+a q` quits as before, and stops the agents.

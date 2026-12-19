@@ -52,10 +52,9 @@ const (
 )
 
 // Attach is "cicoria" with keep-alive on: it attaches the terminal to the
-// workspace's holder, starting one with args when there is none and start
-// is true, and returns cicoria's exit status. With start false and no
-// holder to attach to, it returns ErrNoHolder.
-func Attach(dir string, args []string, start bool) (int, error) {
+// workspace's holder, starting one with args when there is none, and
+// returns cicoria's exit status.
+func Attach(dir string, args []string) (int, error) {
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return 1, err
@@ -86,7 +85,7 @@ func Attach(dir string, args []string, start bool) (int, error) {
 
 	defer func() { _ = term.Restore(in, state) }()
 
-	p, r, err := connect(sock, args, hi, start)
+	p, r, err := connect(sock, args, hi)
 
 	stdin := bufio.NewReader(os.Stdin)
 
@@ -106,7 +105,7 @@ func Attach(dir string, args []string, start bool) (int, error) {
 		}
 
 		hi.Takeover = true
-		p, r, err = connect(sock, args, hi, start)
+		p, r, err = connect(sock, args, hi)
 	}
 
 	if err != nil {
@@ -132,7 +131,7 @@ func Attach(dir string, args []string, start bool) (int, error) {
 	case detachTakeover:
 		fmt.Println("cicoria was taken over by another terminal; it is still running.")
 	case detachAsked:
-		fmt.Printf("cicoria is still running. Run cicoria in %s to see it again.\n", dir)
+		fmt.Printf("cicoria is still running. Run cicoria -keep in %s to see it again.\n", dir)
 	}
 
 	return status, err
@@ -198,9 +197,9 @@ func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, byte, error) {
 }
 
 // connect attaches to the holder on sock, starting one with args, at most
-// once, when none answers and start is true. A holder whose cicoria just
-// ended refuses: then the next one is started.
-func connect(sock string, args []string, hi hello, start bool) (*peer, *bufio.Reader, error) {
+// once, when none answers. A holder whose cicoria just ended refuses: then
+// the next one is started.
+func connect(sock string, args []string, hi hello) (*peer, *bufio.Reader, error) {
 	started := false
 
 	for deadline := time.Now().Add(startWait); ; time.Sleep(startPoll) {
@@ -208,8 +207,6 @@ func connect(sock string, args []string, hi hello, start bool) (*peer, *bufio.Re
 
 		switch {
 		case err == nil:
-		case !start:
-			return nil, nil, ErrNoHolder
 		case !started:
 			started = true
 
@@ -227,8 +224,6 @@ func connect(sock string, args []string, hi hello, start bool) (*peer, *bufio.Re
 		switch {
 		case !errors.Is(err, errStopping):
 			return p, r, err
-		case !start:
-			return nil, nil, ErrNoHolder
 		case time.Now().After(deadline):
 			return nil, nil, err
 		}
@@ -237,21 +232,15 @@ func connect(sock string, args []string, hi hello, start bool) (*peer, *bufio.Re
 
 var errStopping = errors.New("the keep-alive holder is stopping")
 
-// ErrNoHolder is Attach's answer, with start false, when no holder takes
-// the terminal.
-var ErrNoHolder = errors.New("no keep-alive holder for the workspace")
-
-// Running says whether a holder answers for the workspace on dir.
-func Running(dir string) bool {
+// Held says whether a holder answers for the workspace on dir, other than
+// the one that runs this cicoria.
+func Held(dir string) bool {
 	sock, err := SocketPath(dir)
-	if err != nil {
+	if err != nil || sock == os.Getenv(EnvSocket) {
 		return false
 	}
 
-	conn, err := net.Dial("unix", sock)
-	if err == nil {
-		_ = conn.Close()
-	}
+	_, err = askInfo(sock)
 
 	return err == nil
 }

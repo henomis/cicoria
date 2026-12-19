@@ -144,7 +144,7 @@ func workspaceDir(args []string) (string, error) {
 
 // attachKeep is cicoria with keep-alive on: the terminal attaches to the
 // workspace's holder, and cicoria's exit status becomes this one's.
-func attachKeep(dir, configPath, stopAfter string, start bool) error {
+func attachKeep(dir, configPath, stopAfter string) error {
 	if os.Getenv("CICORIA_SESSION") != "" {
 		return errors.New("keep-alive does not attach from inside a cicoria session")
 	}
@@ -154,7 +154,7 @@ func attachKeep(dir, configPath, stopAfter string, start bool) error {
 		args = append([]string{"-stop-after", stopAfter}, args...)
 	}
 
-	status, err := keep.Attach(dir, args, start)
+	status, err := keep.Attach(dir, args)
 	if err == nil {
 		os.Exit(status)
 	}
@@ -254,15 +254,9 @@ func run(args []string) error {
 	}
 
 	// Inside a holder, CICORIA_KEEP is set and this is the interface itself.
-	// A held cicoria on this workspace is shown, keep-alive on or not.
-	if os.Getenv(keep.EnvSocket) == "" {
-		start := *keepAlive || cfg.KeepAlive
-		if start || keep.Running(dir) {
-			// Keep-alive off and the holder gone meanwhile: run here, as without it.
-			if err = attachKeep(dir, *configPath, cfg.KeepAliveStopAfter, start); !errors.Is(err, keep.ErrNoHolder) {
-				return err
-			}
-		}
+	// With keep-alive off, cicoria runs here as it always did.
+	if os.Getenv(keep.EnvSocket) == "" && (*keepAlive || cfg.KeepAlive) {
+		return attachKeep(dir, *configPath, cfg.KeepAliveStopAfter)
 	}
 
 	dark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
