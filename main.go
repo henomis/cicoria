@@ -231,7 +231,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("cicoria", flag.ExitOnError)
 	configPath := flags.String("config", config.Path(), "path of the config file")
 	showVersion := flags.Bool("version", false, "print the version and exit")
-	keepAlive := flags.Bool("keep", false, "keep cicoria running when its terminal goes away")
+	keepAlive := flags.Bool("keep", false, "keep cicoria running when its terminal goes away; wins over keep_alive")
 	flags.Usage = func() {
 		_, _ = fmt.Fprint(flags.Output(), usage)
 		flags.PrintDefaults()
@@ -255,7 +255,16 @@ func run(args []string) error {
 
 	// Inside a holder, CICORIA_KEEP is set and this is the interface itself.
 	// With keep-alive off, cicoria runs here as it always did.
-	if os.Getenv(keep.EnvSocket) == "" && (*keepAlive || cfg.KeepAlive) {
+	// -keep given, true or false, wins over keep_alive.
+	keepOn := cfg.KeepAlive
+
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "keep" {
+			keepOn = *keepAlive
+		}
+	})
+
+	if os.Getenv(keep.EnvSocket) == "" && keepOn {
 		return attachKeep(dir, *configPath, cfg.KeepAliveStopAfter)
 	}
 
