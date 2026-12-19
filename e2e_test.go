@@ -3856,4 +3856,26 @@ func TestKeepAlive(t *testing.T) {
 	w.prefix('D')
 	w.done()
 	w.noSocket()
+
+	// -keep=false wins over keep_alive = true: cicoria runs in place.
+	w.set(`keep_alive = true`)
+
+	cmd := exec.Command(w.bin, "-keep=false", "-config", filepath.Join(filepath.Dir(w.dir), "config.toml"), w.dir)
+	cmd.Env = w.env
+
+	tm, err := term.Start(cmd, 140, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.tm = tm
+
+	t.Cleanup(func() { _ = tm.Close() })
+	w.see("claude-1 · claude · idle")
+
+	if sock := w.keepSocket(); sock != "" {
+		t.Fatalf("a holder listens with -keep=false: %s", sock)
+	}
+
+	w.quit()
 }
