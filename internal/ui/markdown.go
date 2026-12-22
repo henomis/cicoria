@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
@@ -373,7 +374,8 @@ func (r *markdown) inline(n ast.Node, style lipgloss.Style) string {
 				v = util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(v)))
 			}
 
-			write(style, string(v))
+			// A character reference can name one that acts on the terminal.
+			write(style, strings.Map(printable, expandTabs(string(v))))
 
 			switch {
 			case c.HardLineBreak():
@@ -421,6 +423,16 @@ func (r *markdown) inline(n ast.Node, style lipgloss.Style) string {
 	}
 
 	return b.String()
+}
+
+// printable drops control characters, and those that turn the direction of
+// the text, but for the two marks that right-to-left text is written with.
+func printable(r rune) rune {
+	if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) && r != '\u200e' && r != '\u200f' {
+		return -1
+	}
+
+	return r
 }
 
 // text returns the text inside n without any styling.

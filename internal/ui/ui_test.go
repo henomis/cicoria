@@ -781,3 +781,37 @@ func TestInputPaste(t *testing.T) {
 		t.Errorf("after a paste with escapes: %q", in.Value())
 	}
 }
+
+func TestWrapLine(t *testing.T) {
+	const line = "  --force     a-    - and more words- - that  go on"
+
+	for width := 5; width < 40; width++ {
+		for _, hang := range []string{"", "  "} {
+			rows := wrapLine(Good.Render(line), hang, width)
+
+			for _, r := range rows {
+				if ansi.StringWidth(r) > width {
+					t.Errorf("at %d the row %q is too wide", width, r)
+				}
+			}
+
+			if got := strings.Join(strings.Fields(ansi.Strip(strings.Join(rows, ""))), ""); got != strings.ReplaceAll(line, " ", "") {
+				t.Errorf("at %d: %q", width, got)
+			}
+		}
+	}
+}
+
+func TestMarkdownCharacters(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\tb":                          "a    b",
+		"a&Tab;b":                       "a    b",
+		"| a\tb |\n|--|\n":              "a    b",
+		"a\u200fb\u200e":                "a\u200fb\u200e",
+		"a\u202eb\u2066c&#x202e;\u061c": "abc",
+	} {
+		if got := ansi.Strip(Markdown(in, true).Lines[0]); strings.TrimRight(got, " ") != want {
+			t.Errorf("%q shows %q, want %q", in, got, want)
+		}
+	}
+}
