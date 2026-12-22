@@ -22,10 +22,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Input is a one-line text field.
+// Input is a text field, of one line unless Multiline is set.
 type Input struct {
 	Prompt string
-	value  []rune
+	// Multiline keeps the line breaks and tabs of what is pasted.
+	Multiline bool
+
+	value []rune
 	// pos is where the cursor is: before the character of that index.
 	pos int
 }
@@ -127,14 +130,19 @@ func (in *Input) Key(k tea.KeyPressMsg) bool {
 	return false
 }
 
-// Insert puts text at the cursor, as pasted. The field is one line: line
+// Insert puts text at the cursor, as pasted. In a field of one line, line
 // breaks and tabs become spaces. Escape sequences and other control
 // characters, which would act on the terminal, are dropped.
 func (in *Input) Insert(s string) {
 	in.pos = max(min(in.pos, len(in.value)), 0)
-	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(ansi.Strip(s))
+	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(ansi.Strip(s))
+
+	if !in.Multiline {
+		s = strings.NewReplacer("\n", " ", "\t", " ").Replace(s)
+	}
+
 	text := []rune(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1
 		}
 
@@ -151,6 +159,10 @@ func (in *Input) View() string {
 	under, after := " ", ""
 	if pos < len(in.value) {
 		under, after = string(in.value[pos]), string(in.value[pos+1:])
+		// The cursor shows on a line break or a tab, which stays after it.
+		if under == "\n" || under == "\t" {
+			under, after = " ", under+after
+		}
 	}
 
 	return Accent.Render(in.Prompt) + string(in.value[:pos]) + Reverse.Render(under) + after

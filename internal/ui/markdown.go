@@ -76,7 +76,23 @@ const ruleWidth = 40
 // Markdown renders a Markdown file. dark picks the colour scheme of the
 // code it quotes.
 func Markdown(content string, dark bool) Document {
-	r := &markdown{src: []byte(content), dark: dark, starts: []int{0}}
+	return render(&markdown{src: []byte(content), dark: dark, starts: []int{0}})
+}
+
+// MarkdownRows renders a message in Markdown on rows of width cells. Its line
+// breaks stay, as its writer sees them.
+func MarkdownRows(content string, dark bool, width int) []string {
+	doc := render(&markdown{src: []byte(content), dark: dark, starts: []int{0}, breaks: true})
+
+	rows := make([]string, 0, len(doc.Lines))
+	for i, l := range doc.Lines {
+		rows = append(rows, wrapLine(l, doc.Hang[i], width)...)
+	}
+
+	return rows
+}
+
+func render(r *markdown) Document {
 	for i, c := range r.src {
 		if c == '\n' {
 			r.starts = append(r.starts, i+1)
@@ -95,6 +111,8 @@ type markdown struct {
 	// starts is where each line of the file starts.
 	starts []int
 	dark   bool
+	// breaks keeps the line breaks inside a paragraph.
+	breaks bool
 	doc    Document
 	// keep says the lines emitted now are not to be wrapped.
 	keep bool
@@ -378,7 +396,7 @@ func (r *markdown) inline(n ast.Node, style lipgloss.Style) string {
 			write(style, strings.Map(printable, expandTabs(string(v))))
 
 			switch {
-			case c.HardLineBreak():
+			case c.HardLineBreak(), c.SoftLineBreak() && r.breaks:
 				b.WriteString("\n")
 			case c.SoftLineBreak():
 				write(style, " ")

@@ -255,10 +255,7 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 
 	switch a.Kind {
 	case web.ActSend:
-		m.say("from the web: a message for " + s.Name)
-		a.Reply(nil)
-
-		return m.deliver(s, a.Text, "", session.FromWeb)
+		return m.sendFromWeb(s, a)
 	case web.ActQueue:
 		m.say("from the web: a message queued for " + s.Name)
 		a.Reply(nil)
@@ -293,6 +290,21 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 	}
 
 	return nil
+}
+
+// sendFromWeb gives the agent the message of a page now, or tells the page why
+// it cannot.
+func (m *Model) sendFromWeb(s *session.Session, a web.Action) tea.Cmd {
+	cmd, err := m.deliver(s, a.Text, "", session.FromWeb)
+	if err != nil {
+		a.Reply(fmt.Errorf("%w: queue the message instead", err))
+		return nil
+	}
+
+	m.say("from the web: a message for " + s.Name)
+	a.Reply(nil)
+
+	return cmd
 }
 
 // chooseFromWeb answers the menu on the agent's screen with choice i, as the page

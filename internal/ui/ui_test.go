@@ -782,6 +782,35 @@ func TestInputPaste(t *testing.T) {
 	}
 }
 
+func TestInputMultiline(t *testing.T) {
+	in := Input{Multiline: true}
+	in.Insert("a\r\n\tb\x1b[31m\x00")
+
+	if in.Value() != "a\n\tb" {
+		t.Errorf("value = %q", in.Value())
+	}
+
+	in.pos = 1 // on the line break
+	if got := ansi.Strip(in.View()); got != "a \n\tb" {
+		t.Errorf("view = %q", got)
+	}
+}
+
+func TestMarkdownRows(t *testing.T) {
+	rows := MarkdownRows("a\nb &#27;]0;x&#7;&#8238;\n\n[l](http://a&#27;/)\n\n```\n0123456789abc\n```\n", true, 10)
+
+	all := strings.Join(rows, "\n")
+	if plain := ansi.Strip(all); !strings.HasPrefix(plain, "a\nb ]0;x\n") || strings.ContainsAny(plain, "\x1b\a\u202e") {
+		t.Errorf("rows = %q", rows)
+	}
+
+	for _, r := range rows {
+		if ansi.StringWidth(r) > 10 {
+			t.Errorf("row %q is too wide", r)
+		}
+	}
+}
+
 func TestWrapLine(t *testing.T) {
 	const line = "  --force     a-    - and more words- - that  go on"
 

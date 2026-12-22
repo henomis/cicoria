@@ -1,0 +1,137 @@
+// Copyright 2026 Simone Vellei
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package app
+
+import (
+	"encoding/json"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/ipc"
+	"github.com/henomis/cicoria/internal/session"
+	"github.com/henomis/cicoria/internal/term"
+	"github.com/henomis/cicoria/internal/web"
+)
+
+// acpModel returns a workspace with a running session of an ACP agent.
+func acpModel(t *testing.T) (*Model, *session.Session) {
+	t.Helper()
+	m, s := historyModel(t)
+	s.Adapter = agent.NewACP("acme", []string{"acme-acp"})
+
+	tm, err := term.Start(exec.Command("cat"), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = tm.Close() })
+
+	s.Term = tm
+
+	return m, s
+}
+
+// An ACP agent takes one message at a time: what is sent while it is not
+// idle stays with cicoria, whoever sends it.
+func TestACPSendsOnlyWhenIdle(t *testing.T) {
+	m, s := acpModel(t)
+	s.Web = true
+
+	for status, why := range map[agent.Status]string{
+		agent.Starting: "still starting", agent.Working: "at work", agent.NeedsInput: "needs your input",
+	} {
+		s.Status = status
+		s.Queue = []session.Message{{Text: "a question", ReplyTo: "other"}}
+
+		if cmd := m.queueKey(keyEnter); cmd != nil || len(s.Queue) != 1 || s.Answering != nil || !strings.Contains(m.message, why) {
+			t.Errorf("%s: queue = %+v, message %q", status, s.Queue, m.message)
+		}
+
+		a := web.Action{Session: s.ID, Kind: web.ActSend, Text: "from the web", Done: make(chan error, 1)}
+		if cmd := m.handleWeb(a); cmd != nil {
+			t.Errorf("%s: sent from the web", status)
+		}
+
+		if err := <-a.Done; err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "queue the message instead") {
+			t.Errorf("%s: the page is told %v", status, err)
+		}
+
+		s.Notes = []session.Note{{Path: "a.go", From: 1, To: 1, Text: "why?"}}
+
+		m.sendReview(false)
+
+		if len(s.Notes) != 0 || len(s.Queue) != 2 || !strings.Contains(s.Queue[1].Text, "why?") ||
+			!strings.Contains(m.message, "the notes are in the queue") {
+			t.Errorf("%s: notes %+v, queue %+v, message %q", status, s.Notes, s.Queue, m.message)
+		}
+
+		if s.Status != status || len(eventsOf(m, session.KindSend)) != 0 {
+			t.Errorf("%s: a message was recorded as sent", status)
+		}
+	}
+
+	s.Status = agent.Idle
+	s.Queue = []session.Message{{Text: "a question", ReplyTo: "other"}}
+
+	if cmd := m.queueKey(keyEnter); cmd == nil || len(s.Queue) != 0 || s.Answering == nil || s.Status != agent.Working {
+		t.Errorf("idle: queue = %+v, status %s", s.Queue, s.Status)
+	}
+}
+
+// The chat tells itself that a conversation cannot be continued: closing it
+// soon after it started says nothing of that.
+func TestACPConversationLost(t *testing.T) {
+	m, s := acpModel(t)
+	m.cfg.CloseOnExit = false
+	s.Key, s.Conversation, s.Started = "k", "conv", time.Now()
+
+	report := func(e agent.ACPEvent) {
+		payload, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		m.handleHook(ipc.Event{Session: s.ID, Key: "k", Payload: payload})
+	}
+
+	report(agent.ACPEvent{Event: agent.ACPGone, Text: "no key is set"})
+	m.exited(exitMsg{id: s.ID, term: s.Term})
+
+	if s.Conversation != "conv" {
+		t.Errorf("conversation = %q after the agent did not start", s.Conversation)
+	}
+
+	report(agent.ACPEvent{Event: agent.ACPGone, Text: "ended", Lost: true})
+
+	st, err := session.LoadState(session.StatePath(m.dir))
+	if err != nil || len(st.Sessions) != 1 || st.Sessions[0].Conversation != "" {
+		t.Errorf("saved = %+v, %v", st.Sessions, err)
+	}
+}
+
+// The box of an ACP agent has its context, not the limits of the Claude
+// account.
+func TestACPUsage(t *testing.T) {
+	m, s := acpModel(t)
+	s.Usage = &agent.Usage{Context: 5, Window: 1000}
+	m.limits = []agent.Limit{{Label: "5h", Percent: 40}}
+
+	if u := m.usage(); u == nil || u.Context != 5 || len(u.Limits) != 0 {
+		t.Errorf("usage = %+v", u)
+	}
+}

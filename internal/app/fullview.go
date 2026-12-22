@@ -536,6 +536,17 @@ func (m *Model) sendReview(queue bool) tea.Cmd {
 		return nil
 	}
 
+	var cmd tea.Cmd
+
+	if !queue {
+		var err error
+		if cmd, err = m.deliver(s, text, fromNotes, session.FromTUI); err != nil {
+			queue = true
+
+			m.say(err.Error() + ": the notes are in the queue")
+		}
+	}
+
 	s.Notes = nil
 
 	m.markNotes()
@@ -547,7 +558,7 @@ func (m *Model) sendReview(queue bool) tea.Cmd {
 
 	m.save()
 
-	return m.deliver(s, text, fromNotes, session.FromTUI)
+	return cmd
 }
 
 // reloadView reads again what the full-screen view shows, keeping its place.

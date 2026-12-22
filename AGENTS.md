@@ -9,7 +9,7 @@ Rules for any coding agent that works on cicoria. Read them before you change ci
 
 ## Learn about an agent only through what it offers
 
-cicoria learns what an agent does only through the means the agent offers for that: hooks, command-line flags, environment variables, and the MCP server it is launched with.
+cicoria learns what an agent does only through the means the agent offers for that: hooks, command-line flags, environment variables, the MCP server it is launched with, and the Agent Client Protocol (ACP) when it speaks it.
 
 - Do not read or write the files an agent keeps for itself: settings, sessions, transcripts, logs, caches, credentials or status files. This holds in the home directory (for example `~/.claude`, `~/.codex`, `~/.copilot`) and in the project (for example `.claude/`, `.grok/`, `.qwen/`).
 - Do not write hook or settings files into the user's project, or into its `.git` (`.git/info/exclude` included), to make an agent load them.

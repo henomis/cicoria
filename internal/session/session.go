@@ -397,6 +397,10 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 		s.Conversation, s.ForkFrom = u.Conversation, ""
 	}
 
+	if u.Lost {
+		s.Conversation, s.ForkFrom = "", ""
+	}
+
 	if u.Usage != nil {
 		s.Usage = u.Usage
 	}

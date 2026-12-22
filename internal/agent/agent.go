@@ -84,6 +84,9 @@ type LaunchOpts struct {
 	// Usage asks the agent to report how full its context is and how much
 	// of its usage limits is used, where it can.
 	Usage bool
+	// Light says the terminal has a light background, for the chat cicoria
+	// draws itself.
+	Light bool
 }
 
 // mcpServer returns the command and arguments that start cicoria's MCP
@@ -162,6 +165,9 @@ type Update struct {
 	// Conversation is the agent's own name for the conversation it is in,
 	// when it tells. An agent can start a new one in the same process.
 	Conversation string
+	// Lost says the conversation that was to continue cannot be: the next
+	// start begins a new one.
+	Lost bool
 	// File is a file the agent just changed, if any.
 	File string
 	// Tool is what the agent is about to do, when it is about to use a

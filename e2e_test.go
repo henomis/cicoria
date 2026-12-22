@@ -137,6 +137,43 @@ while read -r cmd arg; do
 done
 `
 
+// fakeACP is an agent that speaks the Agent Client Protocol: one line of JSON
+// for each message, and nothing on a screen.
+const fakeACP = `
+send() { printf '{"jsonrpc":"2.0",%s}\n' "$1"; }
+update() { send "\"method\":\"session/update\",\"params\":{\"sessionId\":\"conv\",\"update\":{\"sessionUpdate\":$1}}"; }
+say() { update "\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}"; }
+end() { send "\"id\":$turn,\"result\":{\"stopReason\":\"$1\"}"; }
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*) send "\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true},\"authMethods\":[]}" ;;
+    *'"method":"session/new"'*) send "\"id\":$id,\"result\":{\"sessionId\":\"conv\"}" ;;
+    *'"method":"session/load"'*)
+      update '"user_message_chunk","content":{"type":"text","text":"old question"}'
+      update "\"tool_call\",\"toolCallId\":\"o\",\"title\":\"Write main.go\",\"kind\":\"edit\",\"status\":\"completed\",\"locations\":[{\"path\":\"$PWD/main.go\"}]"
+      say "old answer"
+      send "\"id\":$id,\"result\":{}" ;;
+    *'"method":"session/cancel"'*) end cancelled ;;
+    *'"method":"session/prompt"'*)
+      turn=$id
+      text=$(printf '%s' "$line" | sed -n 's/.*"text":"\([^"]*\)".*/\1/p')
+      case "$text" in
+        work) say "on it" ;;
+        edit) update '"tool_call","toolCallId":"t","title":"Write notes.txt","kind":"edit","status":"pending"'
+              send '"id":99,"method":"session/request_permission","params":{"sessionId":"conv","toolCall":{"toolCallId":"t"},"options":[{"optionId":"yes","name":"Allow once","kind":"allow_once"},{"optionId":"no","name":"Reject","kind":"reject_once"}]}' ;;
+        usage) update '"usage_update","used":42000,"size":1000000'; end end_turn ;;
+        fail) send "\"id\":$turn,\"error\":{\"code\":-32603,\"message\":\"the model is away\"}" ;;
+        *)    say "got $text"; end end_turn ;;
+      esac ;;
+    *'"optionId":"yes"'*)
+      echo "hello from acp" > notes.txt
+      update "\"tool_call_update\",\"toolCallId\":\"t\",\"status\":\"completed\",\"locations\":[{\"path\":\"$PWD/notes.txt\"}]"
+      say "Written."; sleep 1; end end_turn ;;
+  esac
+done
+`
+
 // workspace is a cicoria instance running in a PTY against a scratch project.
 type workspace struct {
 	t   *testing.T
@@ -197,6 +234,7 @@ func newWorkspace(t *testing.T) *workspace {
 	config += "\n[agents.aider]\ncommand = [\"sh\"]\n"
 	config += fmt.Sprintf("\n[agents.codex]\ncommand = [\"sh\", \"-c\", %q, \"fake-codex\"]\n", fakeCodex)
 	config += fmt.Sprintf("\n[agents.grok]\ncommand = [\"sh\", \"-c\", %q, \"fake-grok\"]\n", fakeGrok)
+	config += fmt.Sprintf("\n[agents.acme]\ncommand = [\"sh\", \"-c\", %q, \"fake-acp\"]\nacp = true\n", fakeACP)
 	must(os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o644))
 	must(os.MkdirAll(filepath.Join(home, "run"), 0o700))
 
@@ -1728,6 +1766,160 @@ func TestGrok(t *testing.T) {
 	w.quit()
 }
 
+// TestACP runs an agent that speaks the Agent Client Protocol: cicoria draws
+// the chat, and its status comes from the protocol.
+func TestACP(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.newACP()
+
+	// esc stops a turn, and what waits in the queue stays.
+	w.line("work")
+	w.see("› work", "on it", "acme-1 · acme · working")
+	w.queue("next")
+	w.see("Queue (1)")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("Stopped.", "acme-1 · acme · idle", "Queue (1)")
+
+	// The end of a turn sends it. Before that, the agent asks and edits.
+	w.line("edit")
+	w.see("Allow? Write notes.txt", "❯ 1. Allow once", "acme-1 · acme · needs input")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("✓ Write notes.txt", "acme-1 · acme · working", "? notes.txt")
+	w.see("Written.", "› next", "got next", "acme-1 · acme · idle")
+	w.gone("Queue (1)")
+
+	w.line("fail")
+	w.see("the model is away", "acme-1 · acme · idle", "acme-1: the turn ended on an error")
+
+	w.gone("─ Usage ─")
+	w.line("usage")
+	w.see("─ Usage ─", "4% · 42k/1M", "acme-1 · acme · idle")
+	w.quit()
+
+	turns := w.turns()
+
+	// The conversation goes on when cicoria opens again. What the agent did
+	// before is on the screen, and is not taken for a turn.
+	w.launch(140, 40)
+	w.see("› old question", "✓ Write main.go", "old answer", "enter sends", "acme-1 · acme · idle")
+
+	w.quit()
+
+	if now := w.turns(); turns == 0 || now != turns {
+		t.Errorf("events of turns in the ledger: %d before, %d after", turns, now)
+	}
+}
+
+// turns counts the events of turns in the ledger, once cicoria has ended.
+func (w *workspace) turns() int {
+	w.t.Helper()
+
+	n := 0
+
+	err := filepath.WalkDir(filepath.Join(filepath.Dir(w.dir), "state"), func(path string, _ os.DirEntry, err error) error {
+		if err != nil || filepath.Base(path) != "events.jsonl" {
+			return err
+		}
+
+		b, err := os.ReadFile(path)
+		n += strings.Count(string(b), `"k":"turn_`)
+
+		return err
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+
+	return n
+}
+
+// newACP adds a session of the ACP agent, and waits until it is ready.
+func (w *workspace) newACP() {
+	w.t.Helper()
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText("acme")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("acme in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: acme-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("enter sends", "acme-1 · acme · idle")
+}
+
+// TestACPAnswersSession sends a question to an ACP agent from another
+// session, which gets what it says.
+func TestACPAnswersSession(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.newACP()
+
+	w.prefix('1')
+	w.see("agent ready")
+	w.prefix('k')
+	w.see("message for ›", "acme-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("Ask, and get the answer here")
+	w.tm.SendKey(uv.Key{Code: uv.KeyDown})
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("ask acme-1:")
+	w.line("ping")
+	w.see("then tell claude-1 (optional):")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("acme-1 answered claude-1", `got I asked the session "acme-1":`, "got > got ping")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+}
+
+// TestACPFromTheWeb answers a permission from the page, which can send
+// nothing while the agent is in a turn.
+func TestACPFromTheWeb(t *testing.T) {
+	w := newWorkspace(t)
+	w.set(`web_address = "127.0.0.1:0"`)
+	w.launch(160, 50)
+	w.newACP()
+
+	_, snapshot, ask := w.openWeb()
+
+	w.line("edit")
+	snapshot(`"status":"needs input"`, `"question":"Write notes.txt"`, `"prompt":"Allow? Write notes.txt"`,
+		`"choices":["Allow once","Reject","Cancel"]`)
+
+	if code := ask("send", `{"text":"hello"}`); code != http.StatusConflict {
+		t.Errorf("send while it asks: %d", code)
+	}
+
+	if code := ask("choose", `{"text":"Allow once","index":0}`); code != http.StatusNoContent {
+		t.Errorf("choose: %d", code)
+	}
+
+	w.see("✓ Write notes.txt", "Written.")
+	snapshot(`"status":"idle"`, `"answer":"Written."`)
+
+	w.line("edit")
+	snapshot(`"status":"needs input"`, `"choices":["Allow once","Reject","Cancel"]`)
+
+	// Cancel is reached with the arrows.
+	if code := ask("choose", `{"text":"Cancel","index":2}`); code != http.StatusNoContent {
+		t.Errorf("choose: %d", code)
+	}
+
+	snapshot(`"status":"working"`)
+
+	if code := ask("send", `{"text":"hello"}`); code != http.StatusConflict {
+		t.Errorf("send while it works: %d", code)
+	}
+
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("acme-1 · acme · idle")
+	w.quit()
+}
+
 // TestRealAgent embeds the real Claude Code and checks that its hooks reach
 // cicoria. It is a manual check, since it needs a logged-in Claude Code and a
 // folder it already trusts: set CICORIA_E2E_REAL to that folder. No prompt is
@@ -3124,13 +3316,12 @@ func TestShellIsNotAtWork(t *testing.T) {
 	w.quit()
 }
 
-// TestWebCockpit opens the web cockpit, follows a session from a client
-// that opened its link, and directs the agent from there.
-func TestWebCockpit(t *testing.T) {
-	w := newWorkspace(t)
-	w.set(`web_address = "127.0.0.1:0"`)
-	w.launch(160, 50)
-	w.see("claude-1 · claude · idle")
+// openWeb opens the web cockpit, which shares the session on screen, and
+// returns its address, a wait for a snapshot of that session, and a way to
+// ask something of it.
+func (w *workspace) openWeb() (base string, snapshot func(wants ...string) string, ask func(kind, body string) int) {
+	t := w.t
+	t.Helper()
 
 	w.prefix('v')
 	w.see("Web cockpit", "[x]", "only this machine can open it", "http://127.0.0.1:")
@@ -3145,7 +3336,8 @@ func TestWebCockpit(t *testing.T) {
 	w.see("↗", "web")
 
 	u, _ := url.Parse(link)
-	base, token := "http://"+u.Host, strings.TrimPrefix(u.Fragment, "t=")
+	token := strings.TrimPrefix(u.Fragment, "t=")
+	base = "http://" + u.Host
 
 	get, _ := http.NewRequest(http.MethodGet, base+"/events", nil)
 	get.Header.Set("Authorization", "Bearer "+token)
@@ -3154,14 +3346,15 @@ func TestWebCockpit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = events.Body.Close() }()
+
+	t.Cleanup(func() { _ = events.Body.Close() })
 
 	stream := bufio.NewScanner(events.Body)
 	stream.Buffer(nil, 1<<20)
 
 	var id string
 	// snapshot waits for an event that has every one of the texts.
-	snapshot := func(wants ...string) string {
+	snapshot = func(wants ...string) string {
 		t.Helper()
 
 		deadline := time.Now().Add(10 * time.Second)
@@ -3189,7 +3382,7 @@ func TestWebCockpit(t *testing.T) {
 
 		return ""
 	}
-	ask := func(kind, body string) int {
+	ask = func(kind, body string) int {
 		t.Helper()
 
 		req, _ := http.NewRequest(http.MethodPost, base+"/api/sessions/"+id+"/"+kind, strings.NewReader(body))
@@ -3204,6 +3397,19 @@ func TestWebCockpit(t *testing.T) {
 
 		return r.StatusCode
 	}
+
+	return base, snapshot, ask
+}
+
+// TestWebCockpit opens the web cockpit, follows a session from a client
+// that opened its link, and directs the agent from there.
+func TestWebCockpit(t *testing.T) {
+	w := newWorkspace(t)
+	w.set(`web_address = "127.0.0.1:0"`)
+	w.launch(160, 50)
+	w.see("claude-1 · claude · idle")
+
+	base, snapshot, ask := w.openWeb()
 	post := func(kind, body string) {
 		t.Helper()
 
@@ -3687,7 +3893,7 @@ func TestSettingsPage(t *testing.T) {
 	}
 
 	w.env = append(w.env, "VISUAL=", "EDITOR="+editor)
-	w.launch(140, 52)
+	w.launch(140, 80)
 	w.see("claude-1 · claude · idle")
 	w.prefix('S')
 	w.see("settings  "+path, "animations", "aider", "yours", "e edit config.toml")

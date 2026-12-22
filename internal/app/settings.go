@@ -377,8 +377,11 @@ func (m *Model) agentItems() []settingsItem {
 		}
 
 		kind := "yours"
-		if name == agent.NameClaude || name == agent.NameCopilot || name == agent.NameCodex || name == agent.NameGrok ||
-			name == config.Shell {
+		if m.cfg.Agents[name].ACP {
+			kind = "yours acp"
+		}
+
+		if config.BuiltIn(name) {
 			kind = "built in"
 		}
 
@@ -418,6 +421,11 @@ func (m *Model) agentItems() []settingsItem {
 			"cicoria adds its own options at the end, so a launcher that passes the rest on ends with \"--\".",
 			fmt.Sprintf("In config.toml:  [agents.%s]  command = %s", name, formatArgv(argv(a, m.cfg))),
 		}
+		if m.cfg.Agents[name].ACP {
+			detail[1] = "It speaks the Agent Client Protocol: cicoria draws the chat with it."
+			detail[2] += "  acp = true"
+		}
+
 		if missing {
 			detail[1] = ui.Warn.Render(fmt.Sprintf("%s is not found on PATH: a new %s session would fail to start.",
 				argv(a, m.cfg)[0], name))

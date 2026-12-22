@@ -840,6 +840,7 @@ func (m *Model) renderHelp() []string {
 		"",
 	)
 	lines = append(lines, helpSessions(p)...)
+	lines = append(lines, helpACP()...)
 	lines = append(lines, helpPanels(p)...)
 	// The text scrolls when it is longer than the screen.
 	height := max(m.height-1, 2)
@@ -1136,7 +1137,8 @@ func helpSessions(p string) []string {
 		"    long until it resets, under the model and effort. cicoria is",
 		"    the agent's status line, to get the numbers, so your own is not shown.",
 		"    usage = false hides the box and keeps yours. Grok CLI reports no",
-		"    usage, so its sessions have no box.",
+		"    usage, so its sessions have no box. An ACP agent has a box with its",
+		"    context alone, when it reports it.",
 		"",
 		ui.Bold.Render("  Workspaces"),
 		"    sessions are saved for the directory cicoria was opened on, wherever they",
@@ -1161,6 +1163,19 @@ func helpSessions(p string) []string {
 	}
 }
 
+// helpACP is the part of help about the chat cicoria draws.
+func helpACP() []string {
+	return []string{
+		ui.Bold.Render("  ACP agents"),
+		"    cicoria draws the chat with an agent that has acp = true in the settings.",
+		"    enter sends · esc stops the agent · ctrl+c stops it or clears the message",
+		"    ctrl+d closes the chat when the message is empty. A question is answered",
+		"    with up/down and enter, or a digit. While an earlier conversation opens,",
+		"    esc starts a new one instead. An ACP agent cannot be forked.",
+		"",
+	}
+}
+
 // helpPanels is the part of help about the queue, the board, the web
 // cockpit, the panels and the full-screen view.
 func helpPanels(p string) []string {
@@ -1174,7 +1189,7 @@ func helpPanels(p string) []string {
 		"    " + p + " k queues a message for another session, or asks it: what its",
 		"    agent says at the end of that turn comes back to this session with your",
 		"    question, and with what you want done with the answer, if you say so.",
-		"    Claude Code, Codex CLI and Grok CLI can be asked.",
+		"    Claude Code, Codex CLI, Grok CLI and ACP agents can be asked.",
 		"",
 		ui.Bold.Render("  Board"),
 		"    " + p + " 0 shows the backlog, and every session in the column of what it",

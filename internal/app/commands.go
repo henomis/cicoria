@@ -611,6 +611,12 @@ func isShell(a agent.Adapter) bool {
 	return a.Name() == config.Shell
 }
 
+// isACP tells an agent whose chat cicoria draws itself.
+func isACP(a agent.Adapter) bool {
+	_, ok := a.(*agent.ACP)
+	return ok
+}
+
 // sharing returns a session that works in the git work tree of dir, if any.
 // A shell is not one.
 func (m *Model) sharing(dir string) *session.Session {

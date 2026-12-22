@@ -49,6 +49,9 @@ const frame = "│┃|╭╮╰╯─━┌┐└┘"
 // under a menu, but not a whole answer the agent wrote after a list.
 const menuReach = 4
 
+// MenuRows is how many rows at the bottom of a screen can hold the last choice.
+const MenuRows = menuReach + 1
+
 // ReadMenu finds the menu at the bottom of a screen. It takes the last run
 // of choices numbered from 1, near enough to the end of the screen; a list
 // higher up is something the agent wrote, not a question.

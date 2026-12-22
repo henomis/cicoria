@@ -178,6 +178,9 @@ const (
 // AgentConfig describes one agent.
 type AgentConfig struct {
 	Command []string `toml:"command"`
+	// ACP says the agent speaks the Agent Client Protocol, and cicoria draws
+	// the chat with it. An agent cicoria knows by name cannot have it.
+	ACP bool `toml:"acp"`
 }
 
 // Defaults of the numbers in the settings.
@@ -301,10 +304,8 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: health warn_agents is %d: it is 0 or more", path, cfg.Health.WarnAgents)
 	}
 
-	for name, a := range cfg.Agents {
-		if len(a.Command) == 0 {
-			return cfg, fmt.Errorf("%s: agent %q has no command", path, name)
-		}
+	if err = checkAgents(path, &cfg); err != nil {
+		return cfg, err
 	}
 
 	if cfg.PortsPerSession < 1 {
@@ -349,6 +350,21 @@ func (c Config) Worktree(main string) WorktreeConfig {
 	}
 
 	return WorktreeConfig{}
+}
+
+// checkAgents checks the entries under [agents].
+func checkAgents(path string, cfg *Config) error {
+	for name, a := range cfg.Agents {
+		if a.ACP && BuiltIn(name) {
+			return fmt.Errorf("%s: agent %q is built in and cannot have acp = true: give yours another name", path, name)
+		}
+
+		if len(a.Command) == 0 {
+			return fmt.Errorf("%s: agent %q has no command", path, name)
+		}
+	}
+
+	return nil
 }
 
 // checkKeep checks keep_alive_stop_after, a duration or "" for never.
@@ -437,6 +453,16 @@ func samePath(a, b string) bool {
 // Shell is the name of the plain shell, which is always offered.
 const Shell = "shell"
 
+// BuiltIn reports whether name is that of an agent offered without settings.
+func BuiltIn(name string) bool {
+	switch name {
+	case agent.NameClaude, agent.NameCopilot, agent.NameCodex, agent.NameGrok, Shell:
+		return true
+	}
+
+	return false
+}
+
 // Adapters returns the agents to offer: Claude Code, Copilot CLI, Codex CLI
 // and Grok CLI first, then the configured ones by name, then a plain shell.
 func (c Config) Adapters() []agent.Adapter {
@@ -450,8 +476,7 @@ func (c Config) Adapters() []agent.Adapter {
 
 	names := make([]string, 0, len(c.Agents))
 	for name := range c.Agents {
-		if name != agent.NameClaude && name != agent.NameCopilot && name != agent.NameCodex && name != agent.NameGrok &&
-			name != Shell {
+		if !BuiltIn(name) {
 			names = append(names, name)
 		}
 	}
@@ -459,7 +484,11 @@ func (c Config) Adapters() []agent.Adapter {
 	slices.Sort(names)
 
 	for _, name := range names {
-		adapters = append(adapters, agent.NewGeneric(name, c.Agents[name].Command))
+		if c.Agents[name].ACP {
+			adapters = append(adapters, agent.NewACP(name, c.Agents[name].Command))
+		} else {
+			adapters = append(adapters, agent.NewGeneric(name, c.Agents[name].Command))
+		}
 	}
 
 	shell := []string{os.Getenv("SHELL")}

@@ -116,6 +116,19 @@ func TestAdaptersCommands(t *testing.T) {
 	}
 }
 
+func TestAdaptersACP(t *testing.T) {
+	cfg, err := Load(write(t, "default_agent = \"acme\"\n[agents.acme]\ncommand = [\"acme-acp\", \"-v\"]\nacp = true\n[agents.aider]\ncommand = [\"aider\"]\nacp = false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, a := range cfg.Adapters() {
+		if _, acp := a.(*agent.ACP); acp != (a.Name() == "acme") {
+			t.Errorf("%s is %T", a.Name(), a)
+		}
+	}
+}
+
 func TestLoadRejectsMistakes(t *testing.T) {
 	for name, content := range map[string]string{
 		"unknown key":   `prefx = "ctrl+b"`,
@@ -128,6 +141,9 @@ func TestLoadRejectsMistakes(t *testing.T) {
 		"too many":      "port_base = 65530",
 		"warn below 0":  "[health]\nwarn_agents = -1",
 		"no such agent": `default_agent = "aidr"`,
+		"acp claude":    "[agents.claude]\ncommand = [\"claude\"]\nacp = true",
+		"acp shell":     "[agents.shell]\ncommand = [\"sh\"]\nacp = true",
+		"acp alone":     "[agents.acme]\nacp = true",
 		"notify via":    `notify_via = "email"`,
 		"notify on":     `notify_on = ["needs-input", "idle"]`,
 	} {

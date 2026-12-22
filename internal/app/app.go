@@ -896,7 +896,9 @@ func (m *Model) start(s *session.Session) tea.Cmd {
 	m.track(s)
 
 	err := s.Start(
-		agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage},
+		agent.LaunchOpts{
+			Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage, Light: !m.dark,
+		},
 		pane.w,
 		pane.h,
 	)
@@ -1116,7 +1118,11 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 
 	case submitMsg:
 		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term && s.Status != agent.Exited {
-			s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+			if isACP(s.Adapter) {
+				s.Term.Type(agent.ACPSubmit)
+			} else {
+				s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+			}
 		}
 
 	case runDoneMsg:
@@ -1181,8 +1187,9 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 		m.message = ""
 	}
 	// An agent that could not continue its conversation, as when the
-	// agent deleted it, starts a new one the next time.
-	if (s.Conversation != "" || s.ForkFrom != "") && time.Since(s.Started) < startupGrace {
+	// agent deleted it, starts a new one the next time. The chat of an ACP
+	// agent outlives the agent, and tells itself: see Update.Lost.
+	if !isACP(s.Adapter) && (s.Conversation != "" || s.ForkFrom != "") && time.Since(s.Started) < startupGrace {
 		s.Conversation, s.ForkFrom = "", ""
 
 		m.save()
