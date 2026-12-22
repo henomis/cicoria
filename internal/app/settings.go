@@ -377,7 +377,8 @@ func (m *Model) agentItems() []settingsItem {
 		}
 
 		kind := "yours"
-		if name == agent.NameClaude || name == agent.NameCopilot || name == agent.NameCodex || name == config.Shell {
+		if name == agent.NameClaude || name == agent.NameCopilot || name == agent.NameCodex || name == agent.NameGrok ||
+			name == config.Shell {
 			kind = "built in"
 		}
 

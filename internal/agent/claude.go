@@ -71,21 +71,7 @@ var claudeHookEvents = []string{
 // the only place Claude Code tells its usage limits. It takes the place of
 // the user's own status line, which is not run.
 func hookSettings(command string, usage bool) string {
-	type hook struct {
-		Type    string `json:"type"`
-		Command string `json:"command"`
-	}
-
-	type matcher struct {
-		Hooks []hook `json:"hooks"`
-	}
-
-	hooks := map[string][]matcher{}
-	for _, name := range claudeHookEvents {
-		hooks[name] = []matcher{{Hooks: []hook{{Type: hookTypeCommand, Command: command}}}}
-	}
-
-	settings := map[string]any{"hooks": hooks}
+	settings := map[string]any{"hooks": hookMatchers(claudeHookEvents, command)}
 	if usage {
 		settings["statusLine"] = hook{Type: hookTypeCommand, Command: command + " " + StatusLineEvent}
 	}
@@ -93,6 +79,28 @@ func hookSettings(command string, usage bool) string {
 	b, _ := json.Marshal(settings) //nolint:errchkjson // strings only
 
 	return string(b)
+}
+
+// hook is one command a hook runs, as Claude Code and Grok CLI write it.
+type hook struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+}
+
+// hookMatcher is a group of hooks for one event.
+type hookMatcher struct {
+	Hooks []hook `json:"hooks"`
+}
+
+// hookMatchers returns hooks that run command on each of events, in the
+// shape Claude Code and Grok CLI read.
+func hookMatchers(events []string, command string) map[string][]hookMatcher {
+	hooks := map[string][]hookMatcher{}
+	for _, name := range events {
+		hooks[name] = []hookMatcher{{Hooks: []hook{{Type: hookTypeCommand, Command: command}}}}
+	}
+
+	return hooks
 }
 
 // Command implements Adapter.
@@ -132,7 +140,9 @@ type claudeHook struct {
 	NotificationType string `json:"notification_type"`
 	Message          string `json:"message"`
 	LastMessage      string `json:"last_assistant_message"`
-	ToolName         string `json:"tool_name"`
+	// Reason is why a turn stopped, as Grok CLI tells.
+	Reason   string `json:"reason"`
+	ToolName string `json:"tool_name"`
 	// ToolInput is an object for most tools, but not for all of them.
 	ToolInput json.RawMessage `json:"tool_input"`
 }

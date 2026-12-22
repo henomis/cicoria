@@ -84,7 +84,7 @@ command = ["aider"]
 		names = append(names, a.Name())
 	}
 
-	want := []string{"claude", "copilot", "codex", "aider", "shell"}
+	want := []string{"claude", "copilot", "codex", "grok", "aider", "shell"}
 	if len(names) != len(want) {
 		t.Fatalf("adapters = %v, want %v", names, want)
 	}

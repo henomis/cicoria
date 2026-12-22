@@ -25,9 +25,9 @@ Website and full documentation: <https://henomis.github.io/cicoria/>
 - **Shows your load**: a meter under the files says, in colour, how much supervising asks of you now, from what you do in cicoria: switching between sessions, four or more agents at once, changes you have not read. A health view shows why, and also long stretches without a pause and hours of activity in a day; a hold pauses everything for a real break, and each diff says which turn made it.
 - **Passes a question from one session to another**: you ask it, or tell an agent to, and the answer is handed back to the session it was asked from, so you stop copying between panes.
 - **Follows you on your phone**: a web cockpit, turned on when you want it, puts first the sessions that need you and what they ask, shows what each agent said last and its changes, and takes your answers and queued messages, or only queued messages for a session you share to watch.
-- **Remembers** sessions, their directories, notes and queues between runs. Claude Code, Copilot CLI and Codex CLI sessions continue their conversation.
+- **Remembers** sessions, their directories, notes and queues between runs. Claude Code, Copilot CLI, Codex CLI and Grok CLI sessions continue their conversation.
 
-Claude Code, GitHub Copilot CLI and Codex CLI get the full integration: their status comes from hooks, which cicoria gives the agents it launches without touching your settings, and the files they edit are highlighted. For any other agent, status is guessed from terminal activity.
+Claude Code, GitHub Copilot CLI, Codex CLI and Grok CLI get the full integration: their status comes from hooks, which cicoria gives the agents it launches without touching your settings, and the files they edit are highlighted. For any other agent, status is guessed from terminal activity.
 
 ## Install
 
@@ -49,7 +49,7 @@ Requirements:
 
 - Go 1.26 or later, only to build it
 - `git`
-- the agents you want to run (`claude` by default, `copilot` for GitHub Copilot CLI, `codex` for Codex CLI)
+- the agents you want to run (`claude` by default, `copilot` for GitHub Copilot CLI, `codex` for Codex CLI, `grok` for Grok CLI)
 - a Unix-like system; cicoria is developed and tested on Linux. Desktop notifications use `notify-send`, or `osascript` on macOS.
 
 On Windows cicoria runs in [WSL2](https://learn.microsoft.com/windows/wsl/), with the archive for Linux. Install it, `git` and the agents inside the distribution, and keep the project in its file system rather than under `/mnt/c`, where git is slow. Desktop notifications need `notify-send` and a notification service in the distribution, and are skipped without them.
@@ -108,6 +108,8 @@ These work in a full-screen file or diff too. `t`, `/`, `space` and `?` open ove
 
 The first time a Codex CLI session starts, Codex asks you to trust the hooks cicoria gives it: pick "Trust all and continue". Until then it works, but reports nothing.
 
+Grok CLI may hold back the hooks cicoria gives it in a folder it does not trust yet. If a Grok CLI session never changes status, trust the folder in grok.
+
 In a side panel, `j`/`k` move, `enter` opens, `tab` goes to the next panel and `esc` gives the keys back to the agent; the status bar shows the other keys of the panel. The mouse works too. In the sessions panel, `,` renames, `e` [describes](#descriptions), `r` restarts, `x` closes the session under the cursor, and `c` creates one. `J`/`K` move the session down and up; the digit keys follow the new order. `g` puts it in a [group](#groups).
 
 The title of the agent pane names the session, its agent, its status, its directory and the git branch that directory is on, or the commit when it is on no branch. It follows a branch the agent switches to.
@@ -122,7 +124,7 @@ The files panel also lists what git ignores, in grey; an ignored folder is read 
 
 A session is one agent working in one directory, so one cicoria can hold sessions from several projects. `ctrl+a c` asks for the agent, then the directory (`tab` completes, `ctrl+w` deletes a path component, `ctrl+u` clears, and `~` and relative paths work), then a name, offering one that is free. When several directories match, `tab` lists them above the prompt; when they do not all fit, `tab` again shows the next ones, and the first again after the last.
 
-`ctrl+a C` forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code and Codex CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.
+`ctrl+a C` forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code, Codex CLI and Grok CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.
 
 ### Descriptions
 
@@ -178,13 +180,13 @@ Each session has 10 ports of its own, so that the dev servers of two worktrees d
 | `○` | Idle |
 | `✕` | The agent's process has exited and the session was kept; `ctrl+a r` restarts it |
 
-Each row also shows for how long the session has been in its status. The terminal's window title names the session on screen and its status, such as `api · working · cicoria`, after a `▲ name` for each other session that needs input, so a tab or a window in the background tells you too. The title the terminal had is put back when cicoria quits, where the terminal keeps a stack of titles, as xterm and GNOME Terminal do. A Claude Code, Copilot CLI or Codex CLI session that says it is working but has given no sign of life for 30 seconds reads `working?`, as after an interrupted turn.
+Each row also shows for how long the session has been in its status. The terminal's window title names the session on screen and its status, such as `api · working · cicoria`, after a `▲ name` for each other session that needs input, so a tab or a window in the background tells you too. The title the terminal had is put back when cicoria quits, where the terminal keeps a stack of titles, as xterm and GNOME Terminal do. A Claude Code, Copilot CLI, Codex CLI or Grok CLI session that says it is working but has given no sign of life for 30 seconds reads `working?`, as after an interrupted turn.
 
 A session closes when its agent or shell exits. It is kept, marked `✕`, when the agent exits within three seconds of starting, so that its error can be read, when it has queued messages, and when a file, the palette or a question is open at that moment. `close_on_exit = false` in the settings keeps every session.
 
 ### Usage
 
-For a Claude Code session, a **Usage** box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with how long until it resets:
+For a Claude Code session, a **Usage** box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with how long until it resets. Grok CLI reports no usage, so its sessions have no box.
 
 ```
 ctx  ██████········· 62% · 124k/200k
@@ -224,7 +226,7 @@ While an agent works you can line up what to tell it next. `ctrl+a m` asks for a
 
 In the queue panel (`ctrl+a u`): `enter` sends the next message now, `p` pauses and resumes, `e` edits, `x` deletes, `J`/`K` reorder, `m` adds. Pause when a turn ends with a question you want to answer first.
 
-Only Claude Code, Copilot CLI and Codex CLI say when their turn ends. Other agents keep a queue too, but each message is sent when you press `enter` in the panel. Queues are remembered across restarts and come back paused.
+Only Claude Code, Copilot CLI, Codex CLI and Grok CLI say when their turn ends. Other agents keep a queue too, but each message is sent when you press `enter` in the panel. Queues are remembered across restarts and come back paused.
 
 ### Quoting the agent
 
@@ -251,7 +253,7 @@ It answered:
 Update the client to handle it.
 ```
 
-Neither agent knows of the other: one gets a message, the other a message with an answer in it. Only Claude Code and Codex CLI can be asked, since they are the ones that tell what they said when a turn ends: for Copilot CLI the choice says `not supported`, and the other agents are only sent messages. Only the turn the question starts counts: if it ends on an error, if you interrupt it, or if the agent says nothing, no answer is sent back and the status bar says so. A question that was still being answered when cicoria closed is lost too.
+Neither agent knows of the other: one gets a message, the other a message with an answer in it. Only Claude Code, Codex CLI and Grok CLI can be asked, since they are the ones that tell what they said when a turn ends: for Copilot CLI the choice says `not supported`, and the other agents are only sent messages. Only the turn the question starts counts: if it ends on an error, if you interrupt it, or if the agent says nothing, no answer is sent back and the status bar says so. A question that was still being answered when cicoria closed is lost too.
 
 ### Agents messaging each other
 
@@ -265,7 +267,7 @@ You can also tell an agent to do it: "send the cicoria session api a message say
 
 A session is named as the sessions panel shows it. The message reaches the other agent through its queue, when it ends its turn, and says which session's agent sent it; in the queue panel it reads `from <session>`, and the timeline says which agent sent it. A question returns at once: the answer comes later, as a message of its own that starts `You asked the session "api":`. The same agents can be asked as with `ctrl+a k`. A shell session takes no messages from agents, since it would run them as commands.
 
-The server is given as Claude Code, Codex CLI and Copilot CLI are given their hooks, on the command line, without touching your settings. Your agent asks your permission to use a tool as it does for any MCP server: that is where you say yes or no. `agent_messages = false` in the settings gives agents no such tools.
+The server is given as Claude Code, Codex CLI, Copilot CLI and Grok CLI are given their hooks, on the command line, without touching your settings. Your agent asks your permission to use a tool as it does for any MCP server: that is where you say yes or no. `agent_messages = false` in the settings gives agents no such tools.
 
 ## Board
 
@@ -303,7 +305,7 @@ It opens on the time since you were last away: since the last pause of ten minut
 
 `j`/`k` move, and `g`/`G` go to the first and the last line; `a` goes to the next session that waits for you. `enter` goes to the session of the line, and `m` queues a message for it. `d` shows the turn of the line: what it was for, how long it took, the files the agent changed through its tools, the commits made in it, and what the agent said at its end. There, `d` or `enter` opens the diff of a file since the session started, or a commit, `v` the file itself, and `q` comes back to the turn. `q` or `esc` goes back. A terminal narrower than 60 columns has no bars.
 
-The history is kept next to the saved sessions, in `events.jsonl`, readable only by you, for 30 days. Of the messages cicoria sends and queues, the notes, the prompts you type in the pane of Claude Code, Copilot CLI or Codex CLI, which tell them, and what the agent said at the end of each turn, it keeps the first 120 characters; keys never. `[timeline]` in the settings changes that. For an agent other than Claude Code, Copilot CLI and Codex CLI, turns are guessed from its output, and a burst shorter than two seconds is not kept.
+The history is kept next to the saved sessions, in `events.jsonl`, readable only by you, for 30 days. Of the messages cicoria sends and queues, the notes, the prompts you type in the pane of Claude Code, Copilot CLI, Codex CLI or Grok CLI, which tell them, and what the agent said at the end of each turn, it keeps the first 120 characters; keys never. `[timeline]` in the settings changes that. For an agent other than Claude Code, Copilot CLI, Codex CLI and Grok CLI, turns are guessed from its output, and a burst shorter than two seconds is not kept.
 
 ## Stats
 
@@ -311,7 +313,7 @@ The history is kept next to the saved sessions, in `events.jsonl`, readable only
 
 It draws charts, and `t` shows the same as numbers instead, until cicoria closes: a punchcard of the turns by day of the week and hour, in shades from `·` for none to `█` for the most; the turns of each day, or of each hour today, as a column on its label, typed below and sent by cicoria above; how turns started and how many were cut short, as bars of the whole; how long turns took, and how long agents waited for you and for their next message, as histograms from under ten seconds to over fifteen minutes, the two waits back to back; and the most agents that worked at once in each day, or in each hour today, as a column a row high for each agent, up to four, on the same labels as the turns. A terminal narrower than 60 columns shows the numbers.
 
-It shows the turns by hour of the day and by day of the week; how they started, typed by you in an agent's pane or sent by cicoria from the queue, the notes or another session, and how many were interrupted or failed; how long they took, as the median, the time three in four took less than, and the longest; how many times agents waited for you, for how long in all; how long an agent that ended a turn waited for its next one, idle after done, leaving out pauses of over four hours and the times cicoria was closed; and for how long one, two, three, or four or more agents worked at once. Then each agent, Claude Code, Codex CLI, Copilot CLI or another, with its turns, sessions, median turn, the share interrupted, how many times it asked you and how long it waited for you; a session opened before cicoria kept its agent in the history counts as not recorded. Last, the files agents changed most.
+It shows the turns by hour of the day and by day of the week; how they started, typed by you in an agent's pane or sent by cicoria from the queue, the notes or another session, and how many were interrupted or failed; how long they took, as the median, the time three in four took less than, and the longest; how many times agents waited for you, for how long in all; how long an agent that ended a turn waited for its next one, idle after done, leaving out pauses of over four hours and the times cicoria was closed; and for how long one, two, three, or four or more agents worked at once. Then each agent, Claude Code, Codex CLI, Copilot CLI, Grok CLI or another, with its turns, sessions, median turn, the share interrupted, how many times it asked you and how long it waited for you; a session opened before cicoria kept its agent in the history counts as not recorded. Last, the files agents changed most.
 
 It opens on the last 7 days; `h`/`l` or the arrows show today or the last 30 days. `j`/`k`, `space`/`b` and `g`/`G` scroll, and `t` switches between charts and numbers. `q` or `esc` goes back, as `ctrl+a i` does. A terminal 100 columns wide or more shows two columns, and one narrower than 60 shows numbers without bars.
 
@@ -361,7 +363,7 @@ Load comes from how much you supervise, not from the time of day, so no rule kno
 The page lists the sessions in the columns of the board: those that need you, the one that has waited longest first, each with what it asks in one line; those at work, with what they are doing; those to review, with why, such as changes, commits or a turn that ended while you were away; and the settled ones. Each row names its agent, project, worktree and branch. Board shows the columns as a board, a card for each session: side by side on a wide screen, and on a phone one column at a time, picked from four segments at the top, each with the count of its column, Needs you in yellow while a session waits; it opens on the first column with something in it. Pressed again, it goes back to where you were. A session's page shows:
 
 - **what it asks**, while it needs input: the agent's own words, the tool it wants to use with the directory it works in, such as the command it would run, and the choices of the menu on its screen. You answer with one of them, in words; cicoria reads the screen again first and refuses if the question changed. A choice such as "No, and tell Claude what to do differently" opens a box for what to do instead, sent once the answer is taken. A question without a menu is answered in your own words;
-- **what it said last**, at the end of its turn (Claude Code and Codex CLI);
+- **what it said last**, at the end of its turn (Claude Code, Codex CLI and Grok CLI);
 - **its queue**, where each message can be taken back;
 - **its screen**, live, without frames, spinners and marks unless you switch on its exact layout, and what it is doing now. On a phone it is folded while the agent asks: the question says the same;
 - **its changes**, since the session started or not committed yet, updated as the agent works: beside the rest on a wide screen, a page away on a phone.
@@ -419,8 +421,8 @@ warn_agents = 4
 [agents.aider]
 command = ["aider"]
 
-# An entry named "claude", "copilot" or "codex" changes how Claude Code,
-# Copilot CLI or Codex CLI is started. cicoria adds its own options at the end, so a launcher
+# An entry named "claude", "copilot", "codex" or "grok" changes how Claude Code,
+# Copilot CLI, Codex CLI or Grok CLI is started. cicoria adds its own options at the end, so a launcher
 # that passes the rest on ends with "--".
 [agents.claude]
 command = ["claude", "--model", "opus"]
@@ -442,7 +444,7 @@ teardown = ["docker", "compose", "down"]
 
 A plain `shell` is always available as a session type.
 
-A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. `notify_on` says what it is for: `needs-input` (the default), `failed` (a turn ended on an error) and `done` (a turn ended). Claude Code, Codex CLI and Copilot CLI report when a turn ends; Claude Code and Copilot CLI report when it fails. A shell or another command of yours reports neither, so it gives no notice.
+A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. `notify_on` says what it is for: `needs-input` (the default), `failed` (a turn ended on an error) and `done` (a turn ended). Claude Code, Codex CLI, Copilot CLI and Grok CLI report when a turn ends; Claude Code and Copilot CLI report when it fails. A shell or another command of yours reports neither, so it gives no notice.
 
 `notify_via` says how the notice of `notify` comes. `desktop` raises a desktop notification. `terminal` asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs `set -g allow-passthrough on`. `bell` rings the terminal's bell. With `notify = false` no notice comes, whatever `notify_via` says.
 
@@ -460,7 +462,7 @@ With `animations` on, a second of ASCII art plays in the agent pane when cicoria
 
 ## What is remembered
 
-Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their descriptions, groups, directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes, but with [keep-alive](#keep-alive) on, closing the terminal does not close cicoria. When cicoria closes, each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI and Codex CLI sessions continue their conversation when reopened.
+Sessions are saved for the directory cicoria was opened on, under `$XDG_STATE_HOME/cicoria` (or `~/.local/state/cicoria`), and reopened the next time with their descriptions, groups, directories, notes and queues, with the backlog of the board and the history the [timeline](#timeline) draws. Agents stop when cicoria closes, but with [keep-alive](#keep-alive) on, closing the terminal does not close cicoria. When cicoria closes, each is told that its terminal is gone, as when a terminal window is closed, and killed only if it is still there two seconds later; Claude Code, Copilot CLI, Codex CLI and Grok CLI sessions continue their conversation when reopened.
 
 A session belongs to the workspace it was created in, wherever it works: one created from `~/src/app` to work in `~/src/lib` comes back when cicoria is opened on `~/src/app`, not on `~/src/lib`. `ctrl+a w` lists the other saved workspaces, with the sessions of theirs that work in this directory and whether another cicoria has them open, and opens the one you pick in place of this one. A workspace that another cicoria has open is asked about before it is opened a second time, from there or with `cicoria` itself: its agents would run twice, on the same conversations. When cicoria is opened on a directory with nothing saved, the status bar says where the other sessions are.
 

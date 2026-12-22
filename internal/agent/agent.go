@@ -116,6 +116,7 @@ const (
 	NameClaude  = "claude"
 	NameCodex   = "codex"
 	NameCopilot = "copilot"
+	NameGrok    = "grok"
 )
 
 // hookTypeCommand is the type of a hook that runs a command.

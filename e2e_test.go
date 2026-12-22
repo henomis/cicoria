@@ -116,6 +116,27 @@ while read -r cmd arg; do
 done
 `
 
+// fakeGrok stands in for Grok CLI: its hooks come from the agent file it is
+// given, and it stops once more as it exits.
+const fakeGrok = `
+hook() { printf '{"hookEventName":"%s","hook_event_name":"%s","session_id":"conv",%s}' "$1" "$1" "$2" | "$CICORIA_BIN" hook; }
+prev=; for a in "$@"; do [ "$prev" = --agent ] && [ -f "$a" ] && echo "agent file found"; prev=$a; done
+echo "grok ready"
+hook SessionStart '"source":"startup"'
+while read -r cmd arg; do
+  case "$cmd" in
+    work) hook UserPromptSubmit '"prompt":"work"' ;;
+    ask)  hook Notification '"notification_type":"permission_prompt","message":"May I run it?"' ;;
+    stop) hook Stop '"reason":"end_turn","last_assistant_message":"Done."' ;;
+    shutdown) hook Stop '"reason":"shutdown"'
+          echo "shut down" ;;
+    edit) echo "hello from grok" > "$arg"
+          hook PostToolUse "\"tool_name\":\"write_file\",\"tool_input\":{\"file_path\":\"$PWD/$arg\"}" ;;
+    *)    echo "got $cmd" ;;
+  esac
+done
+`
+
 // workspace is a cicoria instance running in a PTY against a scratch project.
 type workspace struct {
 	t   *testing.T
@@ -175,6 +196,7 @@ func newWorkspace(t *testing.T) *workspace {
 	// Any other command line, which is offered a worktree as an agent is.
 	config += "\n[agents.aider]\ncommand = [\"sh\"]\n"
 	config += fmt.Sprintf("\n[agents.codex]\ncommand = [\"sh\", \"-c\", %q, \"fake-codex\"]\n", fakeCodex)
+	config += fmt.Sprintf("\n[agents.grok]\ncommand = [\"sh\", \"-c\", %q, \"fake-grok\"]\n", fakeGrok)
 	must(os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o644))
 	must(os.MkdirAll(filepath.Join(home, "run"), 0o700))
 
@@ -1665,6 +1687,44 @@ func TestCodex(t *testing.T) {
 	w.see("got next", "codex-1 · codex · working")
 	w.line("stop")
 	w.see("codex-1 · codex · idle")
+	w.quit()
+}
+
+// TestGrok runs a Grok CLI session: its hooks come from the agent file it is
+// given, and the Stop it sends as it exits ends no turn.
+func TestGrok(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText("grok")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("grok in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: grok-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+
+	w.see("agent file found", "grok ready", "grok-1 · grok · idle")
+
+	w.line("work")
+	w.see("grok-1 · grok · working")
+	w.line("ask")
+	w.see("grok-1 · grok · needs input")
+	w.line("edit notes.txt")
+	w.see("grok-1 · grok · working", "? notes.txt")
+
+	// The Stop of an exit ends no turn: what waits in the queue stays.
+	w.queue("next")
+	w.see("Queue (1)")
+	w.line("shutdown")
+	w.see("shut down", "grok-1 · grok · working", "Queue (1)")
+	w.line("stop")
+	w.see("got next", "grok-1 · grok · working")
+	w.line("stop")
+	w.see("grok-1 · grok · idle")
 	w.quit()
 }
 
