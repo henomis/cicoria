@@ -195,7 +195,14 @@ func TestCallExpires(t *testing.T) {
 
 func TestListenWithoutRuntimeDirUsesPrivateDir(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	t.Setenv("TMPDIR", t.TempDir())
+	// Not t.TempDir: its path holds the test's long name, and with the
+	// private dir and the socket it passes the 104 bytes macOS allows.
+	tmp, err := os.MkdirTemp("", "ipc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	t.Setenv("TMPDIR", tmp)
 
 	srv, err := Listen()
 	if err != nil {

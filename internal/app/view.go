@@ -416,6 +416,11 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 // last.
 func paneTitle(head, dir, branch string, room int) string {
 	if branch == "" {
+		// The end of a path says more than its start.
+		if free, w := room-ansi.StringWidth(head+" · "), ansi.StringWidth(dir); w > free && free > 1 {
+			dir = "…" + ansi.TruncateLeft(dir, w-free+1, "")
+		}
+
 		return head + " · " + dir
 	}
 
