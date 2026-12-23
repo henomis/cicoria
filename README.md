@@ -2,25 +2,25 @@
 
 Run Claude Code, Codex and Copilot side by side in your terminal: see who's waiting, comment on their diffs, and know when you're supervising too much.
 
-[![A recorded cicoria session: Claude Code writes a Go HTTP server while a README waits in the queue, a second session gets a git worktree of its own and writes a Makefile there, both are shown in a split pane, a note on the diff asks the first one for a new endpoint, and the second commits on a branch and its worktree is removed](assets/demo.gif)](https://henomis.github.io/cicoria/demo.mp4)
+[![A recorded cicoria session: Claude Code writes a Go HTTP server while a README waits in the queue, a second session gets a git worktree of its own and writes a Makefile there, both are shown in a split pane, a note on the diff asks the first one for a new endpoint, and the second commits on a branch and its worktree is removed](assets/demo.gif)](https://simonevellei.com/cicoria/demo.mp4)
 
-Supervising several agents tires you in a way of its own. cicoria shows how much: a load meter under the files turns yellow, then red, when you switch between sessions too often or run four or more agents at once. A [health view](https://henomis.github.io/cicoria/docs.html#health) shows why and says where each number comes from, or that it is a guess. A hold pauses everything for a real break.
+Supervising several agents tires you in a way of its own. cicoria shows how much: a load meter under the files turns yellow, then red, when you switch between sessions too often or run four or more agents at once. A [health view](https://simonevellei.com/cicoria/docs.html#health) shows why and says where each number comes from, or that it is a guess. A hold pauses everything for a real break.
 
 ## What it does
 
-- **Runs any agent, untouched**, each in a real terminal pane. Claude Code, Codex CLI, Copilot CLI, Grok CLI and [ACP agents](https://henomis.github.io/cicoria/docs.html#acp) report their status through hooks or the protocol. For any other agent, status is guessed from terminal activity.
+- **Runs any agent, untouched**, each in a real terminal pane. Claude Code, Codex CLI, Copilot CLI, Grok CLI and [ACP agents](https://simonevellei.com/cicoria/docs.html#acp) report their status through hooks or the protocol. For any other agent, status is guessed from terminal activity.
 - **Shows who needs you**: working, needs input, or finished while you were elsewhere. One key jumps to the next session that waits, and a notification tells you when one starts waiting.
 - **Lets you review and comment**: diffs open full screen, you write notes on lines, and the notes go back to the agent as one message.
 - **Keeps agents apart**: a session gets a git worktree of its own when another one already works in its directory.
 - **Queues messages** and sends each one when the agent ends its turn. One session can ask another a question and get the answer back.
-- **Follows you on your phone**: a web cockpit, when you turn it on, shows the sessions that need you and takes your answers. With [keep-alive](https://henomis.github.io/cicoria/docs.html#keep), cicoria keeps running when its terminal closes.
+- **Follows you on your phone**: a web cockpit, when you turn it on, shows the sessions that need you and takes your answers. With [keep-alive](https://simonevellei.com/cicoria/docs.html#keep), cicoria keeps running when its terminal closes.
 
 cicoria is an interface for you, not an orchestrator. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to.
 
 ## Install
 
 ```sh
-curl -fsSL https://henomis.github.io/cicoria/install.sh | sh
+curl -fsSL https://simonevellei.com/cicoria/install.sh | sh
 ```
 
 The [script](web/install.sh) downloads the latest [release](https://github.com/henomis/cicoria/releases) for your system, checks it against the checksums of the release and puts `cicoria` in `~/.local/bin`. Running it again updates cicoria. You can also build it with Go 1.26 or later: `go install github.com/henomis/cicoria@latest`.
@@ -62,7 +62,7 @@ cicoria is not a terminal multiplexer, and it does not try to replace tmux: you 
 
 ## Documentation
 
-- The full guide: <https://henomis.github.io/cicoria/docs.html>
+- The full guide: <https://simonevellei.com/cicoria/docs.html>
 - [Security policy](SECURITY.md)
 - [How to contribute](CONTRIBUTING.md)
 - [License](LICENSE)
