@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for any coding agent that works on cicoria. Read them before you change cicoria. The README is the full user manual.
+Rules for any coding agent that works on cicoria. Read them before you change cicoria. `web/docs.html` is the full user manual. The README is the short landing page.
 
 ## What cicoria is
 
@@ -40,7 +40,7 @@ Why: the files an agent keeps are its own. Their place and format change between
 
 ## Numbers shown to the user
 
-- Every threshold of the load meter and the health view cites a source, or is called a guess. The README shows how each is worked out.
+- Every threshold of the load meter and the health view cites a source, or is called a guess. `web/docs.html` shows how each is worked out.
 
 ## Code
 
@@ -57,7 +57,8 @@ Why: the files an agent keeps are its own. Their place and format change between
 ## User-facing text
 
 - Write plain, short English sentences that describe what the user sees and does. This holds for the README, the help, the status line and the docs.
-- When a key or a behaviour changes, change the README, `web/docs.html` and the in-app help (`ctrl+a ?`) together.
+- When a key or a behaviour changes, change `web/docs.html` and the in-app help (`ctrl+a ?`) together.
+- Change the README only when the pitch, the install, the quick-start keys or the comparison change. Do not add the manual back to it.
 
 ## How to work
 
