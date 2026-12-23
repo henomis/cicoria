@@ -7,6 +7,13 @@ PKG := .
 # point them at the one that is running.
 GOTEST := env -u CICORIA_SOCK -u CICORIA_SESSION -u CICORIA_KEEP go test
 
+# macOS's temp folder is too long for a socket path and sits under the
+# /var -> /private/var link, which git resolves and the tests do not.
+# shortcut: plain "go test ./..." still fails on a Mac, resolve the path and keep sockets short in the test helpers when that matters.
+ifeq ($(shell uname),Darwin)
+GOTEST := env TMPDIR=/private/tmp $(GOTEST)
+endif
+
 .DEFAULT_GOAL := build
 .PHONY: help build install run test race test-real fmt vet lint check license site clean
 
