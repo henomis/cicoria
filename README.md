@@ -108,7 +108,7 @@ These work in a full-screen file or diff too. `t`, `/`, `space` and `?` open ove
 
 The first time a Codex CLI session starts, Codex asks you to trust the hooks cicoria gives it: pick "Trust all and continue". Until then it works, but reports nothing.
 
-Grok CLI may hold back the hooks cicoria gives it in a folder it does not trust yet. If a Grok CLI session never changes status, trust the folder in grok.
+Grok CLI asks whether you trust a folder the first time it starts there, and runs no hooks before you say yes. Until then its session stays at `starting`.
 
 In a side panel, `j`/`k` move, `enter` opens, `tab` goes to the next panel and `esc` gives the keys back to the agent; the status bar shows the other keys of the panel. The mouse works too. In the sessions panel, `,` renames, `e` [describes](#descriptions), `r` restarts, `x` closes the session under the cursor, and `c` creates one. `J`/`K` move the session down and up; the digit keys follow the new order. `g` puts it in a [group](#groups).
 

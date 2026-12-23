@@ -615,7 +615,7 @@ and add a test for it.</pre>
           <tr><td>claude</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
           <tr><td>copilot</td><td>No: idle once its screen is quiet</td><td>Yes</td><td>No</td><td>Yes</td></tr>
           <tr><td>codex</td><td>No: idle once its screen is quiet</td><td>Yes, once its hooks are trusted</td><td>Yes</td><td>Yes</td></tr>
-          <tr><td>grok</td><td>No: idle once its screen is quiet</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><td>grok</td><td>Yes, once you trust the folder</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
           <tr><td>any with <code>acp = true</code></td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
           <tr><td>any other</td><td>Guessed</td><td>No: the queue is manual</td><td>No</td><td>No</td></tr>
         </tbody>
@@ -772,7 +772,7 @@ teardown = ["docker", "compose", "down"]</pre>
         <thead><tr><th>What you see</th><th>Why, and what to do</th></tr></thead>
         <tbody>
           <tr><td class="wrap-ok">A Codex session never changes status</td><td>Codex asks to trust the hooks cicoria gives it the first time. Pick <q>Trust all and continue</q>; until then it works but reports nothing</td></tr>
-          <tr><td class="wrap-ok">A Grok session never changes status</td><td>Grok may hold back the hooks cicoria gives it in a folder it does not trust yet. Trust the folder in grok; until then it works but reports nothing</td></tr>
+          <tr><td class="wrap-ok">A Grok session stays at <code>starting</code></td><td>Grok asks whether you trust a folder the first time it starts there, and runs no hooks before you say yes. Answer it in the session's pane</td></tr>
           <tr><td class="wrap-ok"><code>working?</code></td><td>The agent said it was working and then went quiet for 30 seconds: an interrupted turn, or a failed Copilot or Codex turn. Send a message or check the pane</td></tr>
           <tr><td class="wrap-ok">Queued messages wait</td><td>The queue is paused (it is after a restart, press <kbd>p</kbd>), the agent waits for a permission, the last turn ended on an error, or the agent does not report turn ends and the queue is manual</td></tr>
           <tr><td class="wrap-ok">A session closed at once</td><td>It did not if the agent exited within three seconds: it is kept with <span class="mk-exit">✕</span> so the error can be read. Set <code>close_on_exit = false</code> to keep every session</td></tr>

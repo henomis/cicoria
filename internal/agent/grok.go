@@ -50,13 +50,9 @@ func (g *Grok) Name() string { return NameGrok }
 // ReportsStatus implements Adapter.
 func (g *Grok) ReportsStatus() bool { return true }
 
-// ReportsReady implements Adapter. A session that is quiet on screen is idle:
-// a SessionStart, if grok runs it, makes it idle sooner.
-//
-// unverified(grok): that SessionStart runs when interactive grok starts,
-// before the first message, also in a folder grok does not trust yet; if it
-// does, return true.
-func (g *Grok) ReportsReady() bool { return false }
+// ReportsReady implements Adapter. SessionStart runs before the first message,
+// but only once the user trusts the folder: until then grok shows its question.
+func (g *Grok) ReportsReady() bool { return true }
 
 // ReportsAnswer implements Adapter.
 func (g *Grok) ReportsAnswer() bool { return true }
@@ -64,14 +60,15 @@ func (g *Grok) ReportsAnswer() bool { return true }
 // Forks implements Forker.
 func (g *Grok) Forks() {}
 
-// Mention implements Adapter. The plain path works whether or not grok reads
-// "@" mentions.
+// Mention implements Adapter.
 //
-// unverified(grok): whether grok reads "@path" mentions; if it does, return "@" + path + " " as Claude does.
-func (g *Grok) Mention(path string) string { return path + " " }
+// unverified(grok): that the model gets the file; the picker and grok's guide were checked.
+func (g *Grok) Mention(path string) string { return "@" + path + " " }
 
 // grokStopCancelled is the Grok CLI hook that runs instead of Stop when the
 // user stops a turn.
+//
+// unverified(grok): that it runs when a turn is stopped in interactive grok.
 const grokStopCancelled = "StopCancelled"
 
 // grokHookEvents are the hooks cicoria listens to.
@@ -87,8 +84,8 @@ var grokEditTools = []string{"search_replace", "write_file", "hashline_edit"}
 // hook cicoria listens to and, when the session has it, starts cicoria's MCP
 // server. JSON is valid YAML, so the frontmatter is written as JSON.
 //
-// unverified(grok): that a file with no body keeps grok's default system
-// prompt, and that grok reads the frontmatter as JSON (only block YAML was tried).
+// With no body grok keeps a base system prompt of its own, a little shorter
+// than the one of its default agent (1.1k tokens, not 1.3k, in grok 1.0.116).
 func grokAgentFile(command string, o LaunchOpts) []byte {
 	type server struct {
 		Name    string   `json:"name"`
@@ -147,6 +144,9 @@ func (g *Grok) Command(o LaunchOpts) *exec.Cmd {
 
 	// As with Claude Code: a conversation the user sent a message in is
 	// resumed, otherwise grok names a new one and the first hook reports it.
+	//
+	// unverified(grok): that --resume and --fork-session work with --agent, and
+	// that a fork's first hook reports the ID of the new conversation.
 	if o.Resume != "" {
 		argv = append(argv, "--resume", o.Resume)
 		if o.Fork {
@@ -156,8 +156,6 @@ func (g *Grok) Command(o LaunchOpts) *exec.Cmd {
 
 	// It takes the place of any agent the user picked in grok's own
 	// settings. Without it the agent still runs, though it reports nothing.
-	//
-	// unverified(grok): that hooks from the agent file run in interactive grok in a folder it does not trust yet.
 	if o.Self != "" && o.Socket != "" && o.SessionID != "" {
 		if path, err := grokAgent(o); err == nil {
 			argv = append(argv, "--agent", path)
@@ -193,7 +191,9 @@ func (g *Grok) MapEvent(ev ipc.Event) (Update, bool) {
 
 		if slices.Contains(grokEditTools, h.ToolName) {
 			// unverified(grok): the field of tool_input that holds the path for
-			// search_replace, write_file and hashline_edit, and whether it is absolute.
+			// search_replace, write_file and hashline_edit, and whether it is
+			// absolute. Grok's guide says it can be relative, and names one more
+			// tool, "write", on its daemon route.
 			var input struct {
 				FilePath string `json:"file_path"`
 				Path     string `json:"path"`
@@ -207,6 +207,8 @@ func (g *Grok) MapEvent(ev ipc.Event) (Update, bool) {
 			}
 		}
 	default:
+		// unverified(grok): that a permission question sends a Notification
+		// with permission_prompt and its message.
 		u, ok = (&Claude{}).mapHook(h)
 	}
 
