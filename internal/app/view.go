@@ -372,6 +372,9 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		lines := []string{""}
 		if s.Err != nil {
 			lines = append(lines, ui.Bad.Render("  could not start: "+s.Err.Error()))
+			if cmd := m.missingCommand(s); cmd != "" {
+				lines = append(lines, "", "  "+m.installHint(cmd))
+			}
 		}
 
 		if inner == box {
@@ -391,7 +394,7 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		return ui.Block(lines, inner.w, inner.h)
 	}
 
-	status := s.Status.String()
+	status := s.StatusText()
 	if s.Stalled(time.Now()) {
 		status += "?"
 	}
@@ -408,6 +411,21 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 	}
 
 	return ui.Box(paneTitle(head, tilde(s.Dir), branch, box.w-6), lines, box.w, box.h, focused)
+}
+
+// missingCommand is the command of a session that could not start because it
+// is not installed, or "".
+func (m *Model) missingCommand(s *session.Session) string {
+	if s.Err == nil || agentPath(s.Adapter, m.cfg) != "" {
+		return ""
+	}
+
+	return argv(s.Adapter, m.cfg)[0]
+}
+
+// installHint says what to do about a command that is not found.
+func (m *Model) installHint(cmd string) string {
+	return fmt.Sprintf("%s is not found — install it, or %s c picks another agent", cmd, m.cfg.Prefix)
 }
 
 // paneTitle heads the agent pane with the session, its directory and the
@@ -548,7 +566,13 @@ func (m *Model) renderSessions(r rect) []string {
 		}
 		// How long it has been so and its project go at the right edge, as
 		// far as there is room: the time first.
-		for _, tail := range []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)} {
+		tails := []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)}
+		if b := s.InBackground(); b != "" {
+			// The mark says idle where there is no room for the word.
+			tails = append([]string{s.StatusText(), b}, tails...)
+		}
+
+		for _, tail := range tails {
 			if tail != "" && ansi.StringWidth(row)+ansi.StringWidth(tail)+1 < r.w-3 {
 				row = ui.Fit(row, r.w-3-ansi.StringWidth(tail)) + ui.Dim.Render(tail)
 				break
@@ -1038,7 +1062,9 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		}
 	default:
 		if s := m.current(); s != nil {
-			if s.Status == agent.Exited {
+			if cmd := m.missingCommand(s); cmd != "" {
+				left = append(left, m.installHint(cmd))
+			} else if s.Status == agent.Exited {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
 
@@ -1068,7 +1094,8 @@ const hintEscBack = "esc back"
 func helpSessions(p string) []string {
 	return []string{
 		ui.Bold.Render("  New session"),
-		"    pick the agent, the directory it works in and a name: tab completes the",
+		"    pick the agent, the directory it works in and a name. The agents that",
+		"    are not installed come last, marked not found. tab completes the",
 		"    directory, ctrl+w deletes a path component, ctrl+u clears. When several",
 		"    directories match, tab lists them above the prompt, and tab again shows",
 		"    the next ones. The side panels follow the session on screen.",
@@ -1080,6 +1107,12 @@ func helpSessions(p string) []string {
 		"    Changes not committed, commits on no branch or files you cannot delete",
 		"    keep it: once its agent has ended, y removes it anyway when that loses",
 		"    changes or commits, and opens a shell there otherwise, to fix it.",
+		"",
+		ui.Bold.Render("  Background work"),
+		"    \"idle · 1 in background\" says Claude Code ended its turn with a subagent",
+		"    or a workflow still running. It counts as done, with a ✓ and a notice,",
+		"    only once they have reported back and its last turn ends. Quitting",
+		"    before that asks first.",
 		"",
 		ui.Bold.Render("  Run a command"),
 		"    " + p + " ! runs a command in the directory of the session on screen.",
@@ -1253,6 +1286,7 @@ func helpPanels(p string) []string {
 		"    a note is a remark on one or more lines of a file or diff. They wait,",
 		"    marked with * in the margin, until you send them: together, as one",
 		"    message with the file, the lines and their text, at once or through the",
-		"    queue.",
+		"    queue. A session with notes not sent stays when its agent exits, and",
+		"    closing it by hand asks first.",
 	}
 }

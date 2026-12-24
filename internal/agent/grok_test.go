@@ -41,6 +41,8 @@ func TestGrokMapEvent(t *testing.T) {
 		{`{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Allow?"}`, Update{Status: NeedsInput, HasStatus: true, Question: "Allow?"}, true},
 		{`{"hook_event_name":"Notification","notification_type":"idle_prompt"}`, Update{Status: Idle, HasStatus: true}, true},
 		{`{"hook_event_name":"Stop","reason":"end_turn","last_assistant_message":"Done."}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "Done."}, true},
+		// The background tasks are read for Claude Code only.
+		{`{"hook_event_name":"Stop","background_tasks":[{"type":"subagent"}]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
 		// grok stops once more as it exits: no turn ended.
 		{`{"hook_event_name":"Stop","reason":"shutdown"}`, Update{}, false},
 		{`{"hook_event_name":"StopFailure"}`, Update{Status: Idle, HasStatus: true, Failed: true}, true},

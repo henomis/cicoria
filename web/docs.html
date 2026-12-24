@@ -140,7 +140,7 @@ cicoria ~/src/app                    <span class="c"># or on another one</span>
 cicoria -config ./my.toml ~/src/app  <span class="c"># with another settings file</span>
 cicoria -version                     <span class="c"># which version this is</span>
 cicoria -keep                        <span class="c"># keep cicoria running when the terminal closes</span></pre>
-      <p>The first time, one session starts with the default agent. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
+      <p>The first time, one session starts with the default agent. When that agent is not installed, cicoria asks which agent to start instead: the installed ones come first, and the others are marked <code>not found</code>. <kbd>esc</kbd> leaves the workspace empty, and <kbd>ctrl+a</kbd> <kbd>c</kbd> starts a session later. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
       <p>The binary has a second command, <code>cicoria hook</code>, which the agents' hooks call. You never run it yourself; see <a href="#hooks">How status is known</a>.</p>
     </section>
 
@@ -228,9 +228,9 @@ cicoria -keep                        <span class="c"># keep cicoria running when
       <p>Sessions can be kept in groups, one level deep. Press <kbd>g</kbd> on a session in the sessions panel, or pick "Put session in a group" in the palette, and pick a group, No group to take it out, or New group… to type a name. With no group yet, <kbd>g</kbd> asks for the name straight away. A group with no sessions left is gone. Sessions in no group stay at the top.</p>
       <p>A group is a header bar such as <code>▾ api      3</code>, and its sessions follow it. On a group, <kbd>enter</kbd> opens or closes it, and <kbd>l</kbd> opens and <kbd>h</kbd> closes it, as in the files panel; a click opens or closes it too. On a session in a group, <kbd>h</kbd> goes to its group. A closed group counts its sessions by state instead, such as <code>▸ api   ▲1 ●2</code>, so you see when one needs you, and is marked <code>▌</code>, as the session on screen is, when it hides that session. Going to a session in a closed group, with a digit or <kbd>ctrl+a</kbd> <kbd>n</kbd>, opens it. <kbd>J</kbd> <kbd>K</kbd> move a session only among the others of its group, and on a group move the whole group past the next or the previous one. A new session goes in the group that has the focus: the group of the session on screen, or of the row under the cursor of the sessions panel. A session or a shell started on a worktree, from <kbd>ctrl+a</kbd> <kbd>o</kbd> or when a worktree is kept, goes in the group of the session on screen. A fork goes in the group of its session. Groups, and which ones are closed, are remembered.</p>
       <h3>Closing a session</h3>
-      <p>Closing a session whose agent still runs, or that has queued messages, asks first. Quitting asks when an integrated agent is still working.</p>
+      <p>Closing a session whose agent still runs, or that has queued messages or notes not sent, asks first and says what will be lost. Quitting asks when an integrated agent is still working, or has work left in the background, and when the setup of a worktree holds notes or queued messages: a setup session is not saved.</p>
       <h3>When the agent exits</h3>
-      <p>A session closes when its agent or shell exits. It is kept, marked <span class="mk-exit">✕</span>, when the agent exits within three seconds of starting, so that its error can be read; when it has queued messages; and when a file, the palette or a question is open at that moment. <code>close_on_exit = false</code> keeps every session. <kbd>ctrl+a</kbd> <kbd>r</kbd> restarts a kept one.</p>
+      <p>A session closes when its agent or shell exits. It is kept, marked <span class="mk-exit">✕</span>, when the agent exits within three seconds of starting, so that its error can be read; when it has queued messages or notes not sent; and when a file, the palette or a question is open at that moment. <code>close_on_exit = false</code> keeps every session. <kbd>ctrl+a</kbd> <kbd>r</kbd> restarts a kept one.</p>
     </section>
 
     <section id="worktrees">
@@ -271,7 +271,7 @@ config/local.toml</pre>
           <tr><td class="mk-working">●</td><td>Working</td></tr>
           <tr><td class="mk-input">▲</td><td>Needs input: the agent asks a question or a permission</td></tr>
           <tr><td class="mk-done">✓</td><td>Finished its turn while you were looking elsewhere</td></tr>
-          <tr><td class="mk-idle">○</td><td>Idle</td></tr>
+          <tr><td class="mk-idle">○</td><td>Idle. <code>1 in background</code> next to it says Claude Code left a subagent running: it is not done yet</td></tr>
           <tr><td class="mk-idle">◌</td><td>Starting</td></tr>
           <tr><td class="mk-exit">✕</td><td>The agent exited and the session was kept</td></tr>
         </tbody>
@@ -279,6 +279,7 @@ config/local.toml</pre>
       <p>Each row shows for how long the session has had its status. A session that needs input and is not on screen is named in the status bar and raises a desktop notification when <code>notify</code> is on.</p>
       <p>The window title, set with the xterm escape <code>OSC 2</code>, names the session on screen and its status, after a <code>▲ name</code> for each other session that needs input: <code>▲ api · web · idle · cicoria</code>. A tab or a window in the background tells you that way too. cicoria saves the title it found with <code>CSI 22 t</code> and puts it back with <code>CSI 23 t</code> when it quits; terminals such as xterm and GNOME Terminal keep that stack, a terminal without it ignores both, and the shell's prompt usually sets its own title again.</p>
       <p>An integrated agent that says it is working but shows no sign of life for 30 seconds reads <code>working?</code>, with its mark dimmed. That happens after you interrupt a turn, and when a Copilot CLI or Codex CLI turn fails, since neither runs a hook then.</p>
+      <p>When Claude Code ends a turn while subagents or workflows still run in the background, its session reads <code>idle · 1 in background</code>. It gets no <span class="mk-done">✓</span> and no <code>done</code> notice, and stays under Working on the board, until Claude Code has heard back from them and ends its last turn. Queued messages still go out at the first end of a turn. A command left running in the background, such as a dev server, does not count.</p>
     </section>
 
     <section id="usage">
@@ -775,7 +776,7 @@ teardown = ["docker", "compose", "down"]</pre>
           <tr><td>&lt;dir&gt;.worktrees/&lt;session&gt;</td><td>Worktrees cicoria creates, on no branch</td></tr>
         </tbody>
       </table></div>
-      <p>A session belongs to the workspace it was created in, wherever it works: one created from <code>~/src/app</code> to work in <code>~/src/lib</code> comes back with <code>~/src/app</code>. <kbd>ctrl+a</kbd> <kbd>w</kbd> lists the other saved workspaces, which of their sessions work in this directory, and whether another cicoria has them open. Opened on a directory with nothing saved, cicoria says in the status bar where other sessions are.</p>
+      <p>A session belongs to the workspace it was created in, wherever it works: one created from <code>~/src/app</code> to work in <code>~/src/lib</code> comes back with <code>~/src/app</code>. <kbd>ctrl+a</kbd> <kbd>w</kbd> lists the other saved workspaces, which of their sessions work in this directory, and whether another cicoria has them open. Opened on a directory with nothing saved, cicoria says in the status bar where other sessions are. When <code>sessions.json</code> cannot be read, cicoria starts afresh and keeps the damaged file next to the new one, as <code>sessions.json.bad-&lt;time&gt;</code>.</p>
       <h3>Environment given to agents</h3>
       <div class="table"><table>
         <thead><tr><th>Variable</th><th>Value</th></tr></thead>

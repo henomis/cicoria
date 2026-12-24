@@ -158,6 +158,10 @@ type Update struct {
 	// TurnEnded says the agent finished answering and waits for the next
 	// message.
 	TurnEnded bool
+	// Background is how many subagents and workflows still run in the
+	// background when the turn ends, when the agent tells: it goes on by
+	// itself once they report back.
+	Background int
 	// Answer is what the agent said last in the turn that ended, if known.
 	Answer string
 	// Failed says the turn ended on an error instead of an answer.

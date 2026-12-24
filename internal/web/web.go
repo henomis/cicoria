@@ -77,8 +77,11 @@ type Session struct {
 	Status  string    `json:"status"`
 	Since   time.Time `json:"since"`
 	Stalled bool      `json:"stalled"`
-	Queue   []string  `json:"queue"`
-	Paused  bool      `json:"paused"`
+	// Background is how many subagents and workflows an idle agent left
+	// running: it is not done before they are.
+	Background int      `json:"background"`
+	Queue      []string `json:"queue"`
+	Paused     bool     `json:"paused"`
 	// Running says the agent is there to be sent messages and keys.
 	Running bool `json:"running"`
 	// Control says the page may answer the agent, send it messages at once

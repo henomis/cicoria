@@ -125,7 +125,8 @@ const (
 	// LaneNeedsYou holds the sessions waiting for an answer, and those whose
 	// agent could not start.
 	LaneNeedsYou Lane = iota
-	// LaneWorking holds the sessions whose agent is at work.
+	// LaneWorking holds the sessions whose agent is at work, in the
+	// background too.
 	LaneWorking
 	// LaneReview holds the idle sessions with something to look at: a turn
 	// that ended while the user was elsewhere, changes, or notes not sent.
@@ -145,7 +146,7 @@ func (s *Session) Lane(changed bool) Lane {
 		return LaneNeedsYou
 	case s.Status == agent.NeedsInput:
 		return LaneNeedsYou
-	case s.Status == agent.Working || s.Status == agent.Starting:
+	case s.Status == agent.Working || s.Status == agent.Starting || s.InBackground() != "":
 		return LaneWorking
 	case s.Status == agent.Idle && (s.Unseen || changed || len(s.Notes) > 0):
 		return LaneReview

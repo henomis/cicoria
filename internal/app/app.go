@@ -442,7 +442,18 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 
 	st, err := session.LoadState(session.StatePath(dir))
 	if err != nil {
-		m.say("could not read saved sessions: " + err.Error())
+		bad, asideErr := session.SetAside(session.StatePath(dir))
+		if asideErr != nil {
+			m.unlock()
+
+			_ = srv.Close()
+
+			// Going on, the next save would replace the file.
+			return nil, fmt.Errorf("could not read the saved sessions (%w), nor set the file aside: %w", err, asideErr)
+		}
+
+		m.say("the saved sessions could not be read: the file is kept as " + tilde(bad))
+		m.messageAt = m.messageAt.Add(hintFor - messageFor)
 	} else if len(st.Sessions) == 0 {
 		m.hintWorkspaces()
 	}
@@ -488,13 +499,17 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			return nil, fmt.Errorf("default agent %q is not configured", cfg.DefaultAgent)
 		}
 
-		s := session.New(session.NewID(), m.newName(a, nil), dir, a)
-		s.Base, _ = git.Head(dir)
-		s.Uncommitted = cfg.Changes != config.ChangesSession
+		// One that is not installed could not start: startAll asks for
+		// another.
+		if agentPath(a, cfg) != "" {
+			s := session.New(session.NewID(), m.newName(a, nil), dir, a)
+			s.Base, _ = git.Head(dir)
+			s.Uncommitted = cfg.Changes != config.ChangesSession
 
-		m.sessions = append(m.sessions, s)
-		if !m.twice {
-			m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
+			m.sessions = append(m.sessions, s)
+			if !m.twice {
+				m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
+			}
 		}
 	}
 
@@ -749,13 +764,14 @@ func (m *Model) Close() error {
 // closesOnExit reports whether a session whose agent just ended is closed
 // rather than left to be restarted. It is left when closing it would lose
 // something: an agent that ended as soon as it started has an error to
-// read, a queue has messages, and what is open on top of the workspace may
-// be about this session.
+// read, a queue has messages, notes were not sent, and what is open on top
+// of the workspace may be about this session. The setups of its worktree
+// close with it, so what they hold counts too.
 func (m *Model) closesOnExit(s *session.Session) bool {
 	// The setup of a worktree that fails stays as a shell: one that ends
 	// has done its work.
 	return (s.Setup || m.cfg.CloseOnExit && time.Since(s.Started) >= startupGrace) &&
-		len(s.Queue) == 0 &&
+		unsent(append(m.setupsOf(s), s)) == "" &&
 		m.mode == modeWorkspace && m.prompt == nil && m.confirm == nil
 }
 
@@ -880,6 +896,11 @@ func (m *Model) refresh() tea.Cmd {
 // startAll launches the agents of the sessions the workspace opens with.
 func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
+
+	if len(m.sessions) == 0 {
+		return m.askNewSession()
+	}
+
 	m.play(ui.Bloom, appName, nil)
 
 	cmds := make([]tea.Cmd, 0, len(m.sessions))
@@ -1349,7 +1370,9 @@ func noticeEvent(now, before agent.Status, u agent.Update) string {
 		return config.EventNeedsInput
 	case u.Failed:
 		return config.EventFailed
-	case u.TurnEnded:
+	// With work left in the background, the agent goes on by itself: it is
+	// done at a later stop.
+	case u.TurnEnded && u.Background == 0:
 		return config.EventDone
 	}
 

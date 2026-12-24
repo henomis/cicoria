@@ -58,6 +58,11 @@ func TestClaudeMapEvent(t *testing.T) {
 		{`{"hook_event_name":"StopFailure"}`, Update{Status: Idle, HasStatus: true, Failed: true}, true},
 		{`{"hook_event_name":"Stop","last_assistant_message":"done"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "done"}, true},
 		{`{"hook_event_name":"Stop","session_id":"conv"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Conversation: "conv"}, true},
+		// Subagents and workflows still at work are counted, shells are not.
+		{`{"hook_event_name":"Stop","background_tasks":[{"id":"1","type":"subagent","status":"running","agent_type":"general-purpose"},{"id":"2","type":"shell"},{"id":"3","type":"workflow"}]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Background: 2}, true},
+		{`{"hook_event_name":"Stop","background_tasks":[{"id":"2","type":"shell"}]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
+		{`{"hook_event_name":"Stop","background_tasks":[]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
+		{`{"hook_event_name":"Stop","background_tasks":{"new":"shape"}}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
 		{`{"hook_event_name":"SubagentStop"}`, Update{}, false},
 		{`garbage`, Update{}, false},
 	}

@@ -145,7 +145,7 @@ function state(s) {
     case "working": return s.stalled ? `Working, but quiet for ${t}` : `Working for ${t}`;
     case "starting": return "Starting";
     case "exited": return `Exited ${t} ago`;
-    default: return `Finished its turn ${t} ago`;
+    default: return s.background ? `Idle · ${s.background} in background` : `Finished its turn ${t} ago`;
   }
 }
 
@@ -270,7 +270,7 @@ function notice() {
     const was = seen.get(s.id);
     if (was && was !== s.status) {
       said.push(s.status === "needs input" ? `${s.name} needs you: ${asks(s)}`
-        : `${s.name}: ${s.status === "idle" ? "finished its turn" : s.status}`);
+        : `${s.name}: ${s.status !== "idle" ? s.status : s.background ? `idle, ${s.background} in background` : "finished its turn"}`);
     }
     seen.set(s.id, s.status);
   }

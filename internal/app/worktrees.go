@@ -220,12 +220,7 @@ func (m *Model) askSessionIn(dir string, shell bool) tea.Cmd {
 		return m.askWorktree(agents[0], dir, nil)
 	}
 
-	var items []ui.Item
-	for _, a := range agents {
-		items = append(items, ui.Item{Label: a.Name(), Value: sessionIn{a, dir}})
-	}
-
-	m.openPalette("agent › ", items)
+	m.pickAgent("agent › ", agents, func(a agent.Adapter) any { return sessionIn{a, dir} })
 
 	return nil
 }
