@@ -15,9 +15,7 @@
 package app
 
 import (
-	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -374,7 +372,7 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		lines := []string{""}
 		if s.Err != nil {
 			lines = append(lines, ui.Bad.Render("  could not start: "+s.Err.Error()))
-			if cmd := missingCommand(s); cmd != "" {
+			if cmd := m.missingCommand(s); cmd != "" {
 				lines = append(lines, "", "  "+m.installHint(cmd))
 			}
 		}
@@ -417,13 +415,12 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 
 // missingCommand is the command of a session that could not start because it
 // is not installed, or "".
-func missingCommand(s *session.Session) string {
-	var e *exec.Error
-	if errors.As(s.Err, &e) {
-		return e.Name
+func (m *Model) missingCommand(s *session.Session) string {
+	if s.Err == nil || agentPath(s.Adapter, m.cfg) != "" {
+		return ""
 	}
 
-	return ""
+	return argv(s.Adapter, m.cfg)[0]
 }
 
 // installHint says what to do about a command that is not found.
@@ -1060,7 +1057,7 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		}
 	default:
 		if s := m.current(); s != nil {
-			if cmd := missingCommand(s); cmd != "" {
+			if cmd := m.missingCommand(s); cmd != "" {
 				left = append(left, m.installHint(cmd))
 			} else if s.Status == agent.Exited {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))

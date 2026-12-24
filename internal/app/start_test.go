@@ -222,18 +222,24 @@ func TestMissingCommandHint(t *testing.T) {
 	s := session.New("s2", "claude-1", dir, agent.NewClaude(nil))
 	m.sessions = []*session.Session{s}
 
-	if err := s.Start(agent.LaunchOpts{}, 80, 20); err == nil {
-		t.Fatal("started without a command")
-	}
+	// Looked up on PATH, or given as a path.
+	for _, cmd := range []string{"claude", "/nope/claude"} {
+		s.Adapter = agent.NewClaude([]string{cmd})
+		m.cfg.Agents = map[string]config.AgentConfig{"claude": {Command: []string{cmd}}}
 
-	const want = "claude is not found — install it, or ctrl+a c picks another agent"
+		if err := s.Start(agent.LaunchOpts{}, 80, 20); err == nil {
+			t.Fatalf("%s: started without a command", cmd)
+		}
 
-	if _, left := m.statusHint(modeWorkspace); !slices.Contains(left, want) {
-		t.Errorf("status %q", left)
-	}
+		want := cmd + " is not found — install it, or ctrl+a c picks another agent"
 
-	r := rect{w: 100, h: 10}
-	if pane := ansi.Strip(strings.Join(m.renderPane(s, r, r, true), "\n")); !strings.Contains(pane, want) {
-		t.Errorf("pane:\n%s", pane)
+		if _, left := m.statusHint(modeWorkspace); !slices.Contains(left, want) {
+			t.Errorf("%s: status %q", cmd, left)
+		}
+
+		r := rect{w: 100, h: 10}
+		if pane := ansi.Strip(strings.Join(m.renderPane(s, r, r, true), "\n")); !strings.Contains(pane, want) {
+			t.Errorf("%s: pane:\n%s", cmd, pane)
+		}
 	}
 }
