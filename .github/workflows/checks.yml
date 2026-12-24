@@ -16,6 +16,12 @@ permissions:
   contents: read
   pull-requests: read
 
+# A new push to a pull request cancels the run for the push before it, so
+# only one macOS job waits for a runner. Every push to main is checked.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   golangci:
     name: lint
