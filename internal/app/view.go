@@ -15,7 +15,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -372,6 +374,9 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		lines := []string{""}
 		if s.Err != nil {
 			lines = append(lines, ui.Bad.Render("  could not start: "+s.Err.Error()))
+			if cmd := missingCommand(s); cmd != "" {
+				lines = append(lines, "", "  "+m.installHint(cmd))
+			}
 		}
 
 		if inner == box {
@@ -408,6 +413,22 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 	}
 
 	return ui.Box(paneTitle(head, tilde(s.Dir), branch, box.w-6), lines, box.w, box.h, focused)
+}
+
+// missingCommand is the command of a session that could not start because it
+// is not installed, or "".
+func missingCommand(s *session.Session) string {
+	var e *exec.Error
+	if errors.As(s.Err, &e) {
+		return e.Name
+	}
+
+	return ""
+}
+
+// installHint says what to do about a command that is not found.
+func (m *Model) installHint(cmd string) string {
+	return fmt.Sprintf("%s is not found — install it, or %s c picks another agent", cmd, m.cfg.Prefix)
 }
 
 // paneTitle heads the agent pane with the session, its directory and the
@@ -1033,7 +1054,9 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		}
 	default:
 		if s := m.current(); s != nil {
-			if s.Status == agent.Exited {
+			if cmd := missingCommand(s); cmd != "" {
+				left = append(left, m.installHint(cmd))
+			} else if s.Status == agent.Exited {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
 
@@ -1063,7 +1086,8 @@ const hintEscBack = "esc back"
 func helpSessions(p string) []string {
 	return []string{
 		ui.Bold.Render("  New session"),
-		"    pick the agent, the directory it works in and a name: tab completes the",
+		"    pick the agent, the directory it works in and a name. The agents that",
+		"    are not installed come last, marked not found. tab completes the",
 		"    directory, ctrl+w deletes a path component, ctrl+u clears. When several",
 		"    directories match, tab lists them above the prompt, and tab again shows",
 		"    the next ones. The side panels follow the session on screen.",

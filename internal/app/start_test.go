@@ -17,8 +17,14 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/session"
 )
@@ -99,5 +105,135 @@ func TestDamagedStateNotSetAside(t *testing.T) {
 
 	if session.InUse(dir) {
 		t.Error("the workspace is still marked as in use")
+	}
+}
+
+// onPath makes a PATH that holds only the given commands, and a new
+// directory with nothing saved.
+func onPath(t *testing.T, names ...string) string {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("SHELL", "/bin/sh")
+
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return t.TempDir()
+}
+
+// Without the default agent, cicoria asks for another one and saves no
+// session that cannot start.
+func TestFirstRunWithoutDefaultAgent(t *testing.T) {
+	dir := onPath(t, "codex")
+
+	m, err := New(config.Default(), dir, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+
+	if m.mode != modePalette {
+		t.Fatalf("mode %v, want the agent picker", m.mode)
+	}
+
+	screen := ansi.Strip(m.View().Content)
+	for _, want := range []string{"claude is not found: pick an agent", "not found"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the picker lacks %q:\n%s", want, screen)
+		}
+	}
+
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	if screen = ansi.Strip(m.View().Content); m.mode != modeWorkspace || !strings.Contains(screen, "no sessions — ctrl+a c starts one") {
+		t.Errorf("after esc, mode %v:\n%s", m.mode, screen)
+	}
+	// The keys do no harm with no session.
+	for _, k := range []tea.KeyPressMsg{{Code: 'x', Text: "x"}, {Code: tea.KeyEnter}} {
+		m.Update(k)
+	}
+
+	if err = m.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if st, loadErr := session.LoadState(session.StatePath(dir)); loadErr != nil || len(st.Sessions) != 0 {
+		t.Errorf("saved %+v, %v", st.Sessions, loadErr)
+	}
+}
+
+// With the default agent installed, its session is there at once.
+func TestFirstRunWithDefaultAgent(t *testing.T) {
+	m, err := New(config.Default(), onPath(t, "claude"), true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = m.Close() }()
+
+	if len(m.sessions) != 1 || m.sessions[0].Name != "claude-1" {
+		t.Errorf("sessions %+v", m.sessions)
+	}
+}
+
+// Every agent picker lists the installed agents first and marks the others.
+func TestAgentPickers(t *testing.T) {
+	dir := onPath(t, "codex", "grok")
+	m, _ := historyModel(t)
+	m.adapters = m.cfg.Adapters()
+
+	for name, c := range map[string]struct {
+		open func()
+		want []string
+	}{
+		"new session": {func() { m.askNewSession() }, []string{"codex", "grok", "shell", "claude not found", "copilot not found"}},
+		"card":        {func() { m.startCard(session.Card{Title: "x"}) }, []string{"codex", "grok", "claude not found", "copilot not found"}},
+		"worktree":    {func() { m.askSessionIn(dir, false) }, []string{"codex", "grok", "claude not found", "copilot not found"}},
+	} {
+		m.mode = modeWorkspace
+		c.open()
+
+		var got []string
+
+		for _, line := range m.palette.View("", 60, 18) {
+			if f := strings.Fields(strings.Trim(ansi.Strip(line), "│ ")); len(f) > 0 && m.adapter(f[0]) != nil {
+				got = append(got, strings.Join(f, " "))
+			}
+		}
+
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A session whose command is missing is not said to need a restart.
+func TestMissingCommandHint(t *testing.T) {
+	dir := onPath(t)
+	m, _ := historyModel(t)
+	s := session.New("s2", "claude-1", dir, agent.NewClaude(nil))
+	m.sessions = []*session.Session{s}
+
+	if err := s.Start(agent.LaunchOpts{}, 80, 20); err == nil {
+		t.Fatal("started without a command")
+	}
+
+	const want = "claude is not found — install it, or ctrl+a c picks another agent"
+
+	if _, left := m.statusHint(modeWorkspace); !slices.Contains(left, want) {
+		t.Errorf("status %q", left)
+	}
+
+	r := rect{w: 100, h: 10}
+	if pane := ansi.Strip(strings.Join(m.renderPane(s, r, r, true), "\n")); !strings.Contains(pane, want) {
+		t.Errorf("pane:\n%s", pane)
 	}
 }

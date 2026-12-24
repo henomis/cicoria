@@ -499,13 +499,17 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			return nil, fmt.Errorf("default agent %q is not configured", cfg.DefaultAgent)
 		}
 
-		s := session.New(session.NewID(), m.newName(a, nil), dir, a)
-		s.Base, _ = git.Head(dir)
-		s.Uncommitted = cfg.Changes != config.ChangesSession
+		// One that is not installed could not start: startAll asks for
+		// another.
+		if agentPath(a, cfg) != "" {
+			s := session.New(session.NewID(), m.newName(a, nil), dir, a)
+			s.Base, _ = git.Head(dir)
+			s.Uncommitted = cfg.Changes != config.ChangesSession
 
-		m.sessions = append(m.sessions, s)
-		if !m.twice {
-			m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
+			m.sessions = append(m.sessions, s)
+			if !m.twice {
+				m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
+			}
 		}
 	}
 
@@ -891,6 +895,11 @@ func (m *Model) refresh() tea.Cmd {
 // startAll launches the agents of the sessions the workspace opens with.
 func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
+
+	if len(m.sessions) == 0 {
+		return m.askNewSession()
+	}
+
 	m.play(ui.Bloom, appName, nil)
 
 	cmds := make([]tea.Cmd, 0, len(m.sessions))

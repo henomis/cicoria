@@ -63,6 +63,8 @@ cicoria -version   # which version this is
 cicoria -keep      # keep cicoria running when the terminal closes
 ```
 
+The first time, one session starts with the default agent, `claude`. When that agent is not installed, cicoria asks which one to start instead: the installed ones come first, and the others are marked `not found`. `esc` leaves the workspace empty, and `ctrl+a c` starts a session later.
+
 Everything you type goes to the agent on screen. `ctrl+a` starts a cicoria command; `ctrl+a ?` lists them all, in a help screen that `j`/`k` or the arrows, `space`/`f`/`pgdn` and `b`/`pgup`, `g`/`G` or `home`/`end` and the mouse wheel scroll, and any other key closes.
 
 | Key | Command |

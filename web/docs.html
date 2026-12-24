@@ -124,7 +124,7 @@ cicoria ~/src/app                    <span class="c"># or on another one</span>
 cicoria -config ./my.toml ~/src/app  <span class="c"># with another settings file</span>
 cicoria -version                     <span class="c"># which version this is</span>
 cicoria -keep                        <span class="c"># keep cicoria running when the terminal closes</span></pre>
-      <p>The first time, one session starts with the default agent. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
+      <p>The first time, one session starts with the default agent. When that agent is not installed, cicoria asks which agent to start instead: the installed ones come first, and the others are marked <code>not found</code>. <kbd>esc</kbd> leaves the workspace empty, and <kbd>ctrl+a</kbd> <kbd>c</kbd> starts a session later. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
       <p>The binary has a second command, <code>cicoria hook</code>, which the agents' hooks call. You never run it yourself; see <a href="#hooks">How status is known</a>.</p>
     </section>
 

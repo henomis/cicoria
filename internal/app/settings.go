@@ -110,12 +110,35 @@ func argv(a agent.Adapter, cfg config.Config) []string {
 	return []string{a.Name()}
 }
 
+// agentPath is where the command of agent a is on PATH, "" when it is not.
+func agentPath(a agent.Adapter, cfg config.Config) string {
+	path, _ := exec.LookPath(argv(a, cfg)[0])
+	return path
+}
+
+// pickAgent asks for one of agents: those installed first, the others
+// marked. value is what choosing one acts on.
+func (m *Model) pickAgent(prompt string, agents []agent.Adapter, value func(agent.Adapter) any) {
+	var items, missing []ui.Item
+
+	for _, a := range agents {
+		if it := (ui.Item{Label: a.Name(), Value: value(a)}); agentPath(a, m.cfg) != "" {
+			items = append(items, it)
+		} else {
+			it.Hint = "not found"
+			missing = append(missing, it)
+		}
+	}
+
+	m.openPalette(prompt, append(items, missing...))
+}
+
 // findAgents looks for the command of each agent on PATH.
 func findAgents(adapters []agent.Adapter, cfg config.Config) tea.Cmd {
 	return func() tea.Msg {
 		found := settingsFoundMsg{}
 		for _, a := range adapters {
-			found[a.Name()], _ = exec.LookPath(argv(a, cfg)[0])
+			found[a.Name()] = agentPath(a, cfg)
 		}
 
 		return found

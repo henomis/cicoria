@@ -1033,12 +1033,13 @@ func (m *Model) askNewSession() tea.Cmd {
 		return m.askDir(m.adapters[0], nil)
 	}
 
-	var items []ui.Item
-	for _, a := range m.adapters {
-		items = append(items, ui.Item{Label: a.Name(), Value: a})
+	prompt := "agent › "
+	// A workspace opens with no session when its default agent is missing.
+	if a := m.adapter(m.cfg.DefaultAgent); len(m.sessions) == 0 && a != nil && agentPath(a, m.cfg) == "" {
+		prompt = a.Name() + " is not found: pick an agent › "
 	}
 
-	m.openPalette("agent › ", items)
+	m.pickAgent(prompt, m.adapters, func(a agent.Adapter) any { return a })
 
 	return nil
 }

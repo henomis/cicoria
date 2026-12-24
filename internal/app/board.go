@@ -549,12 +549,7 @@ func (m *Model) startCard(c session.Card) tea.Cmd {
 		return m.askDir(agents[0], &c)
 	}
 
-	var items []ui.Item
-	for _, a := range agents {
-		items = append(items, ui.Item{Label: a.Name(), Value: cardAgent{a, c}})
-	}
-
-	m.openPalette("agent for "+c.Title+" › ", items)
+	m.pickAgent("agent for "+c.Title+" › ", agents, func(a agent.Adapter) any { return cardAgent{a, c} })
 
 	return nil
 }
