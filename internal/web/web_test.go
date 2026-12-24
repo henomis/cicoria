@@ -36,6 +36,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/henomis/cicoria/internal/session"
 )
 
 // bearer is a client that sends the token of the link.
@@ -392,11 +394,44 @@ func TestActions(t *testing.T) {
 		t.Errorf("nothing to send: %d", code)
 	}
 
+	// What is typed to the agent carries no keys, however it gets there.
+	const keys = `\u001b[201~\u001b[Z\u0003`
+
+	go answer(Action{Session: "w", Kind: ActQueue, Text: "a\n\tb"}, nil)
+
+	if code, _ := post("/api/sessions/w/queue", `{"text":"a\n\t`+keys+`b"}`); code != http.StatusNoContent {
+		t.Errorf("queue with keys: %d", code)
+	}
+
+	go answer(Action{Session: "a", Kind: ActSend, Text: "hi"}, nil)
+
+	if code, _ := post("/api/sessions/a/send", `{"text":"`+keys+`hi"}`); code != http.StatusNoContent {
+		t.Errorf("send with keys: %d", code)
+	}
+
+	go answer(Action{Session: "a", Kind: ActChoose, Text: "Type here", Words: "blue"}, nil)
+
+	if code, _ := post("/api/sessions/a/choose", `{"text":"Type here","words":"`+keys+`blue"}`); code != http.StatusNoContent {
+		t.Errorf("words with keys: %d", code)
+	}
+
+	if code, _ := post("/api/sessions/w/queue", `{"text":"`+keys+`"}`); code != http.StatusBadRequest {
+		t.Errorf("only keys: %d", code)
+	}
+
 	// Watching still lets a queued message be taken back.
 	go answer(Action{Session: "w", Kind: ActUnqueue, Text: "old", Index: 1}, nil)
 
 	if code, _ := post("/api/sessions/w/unqueue", `{"text":"old","index":1}`); code != http.StatusNoContent {
 		t.Errorf("unqueue: %d", code)
+	}
+}
+
+// The page's policy blocks styles, so a table aligns with an attribute.
+func TestMarkdownTable(t *testing.T) {
+	got := markdown("| a | b |\n|--:|:-:|\n| 1 | ~~2~~ |\n")
+	if strings.Contains(got, "style=") || !strings.Contains(got, `<td align="right">1`) || !strings.Contains(got, `<td align="center"><del>2`) {
+		t.Errorf("table = %s", got)
 	}
 }
 
@@ -478,4 +513,55 @@ func TestEveryAddress(t *testing.T) {
 	}
 
 	t.Log(s.URL())
+}
+
+// TestThread gives a page the conversation of the session it looks at, then
+// only what changed in it, and nothing in it that could act on the page.
+func TestThread(t *testing.T) {
+	s, c, base := start(t)
+	publish := func(rev int, thread ...session.Entry) {
+		s.Publish(Snapshot{Sessions: []Session{{ID: "a", Rev: rev, Thread: thread}, {ID: "b", Rev: 1, Thread: []session.Entry{
+			{N: 1, Rev: 1, Kind: session.EntryUser, Text: "not for this page"},
+		}}}})
+	}
+	user := session.Entry{N: 3, Rev: 3, Kind: session.EntryUser, Text: "<b>hi</b>"}
+	said := session.Entry{N: 4, Rev: 4, Kind: session.EntryAgent, Text: "**bold** <script>x</script> [l](javascript:x)"}
+	publish(4, user, said)
+
+	r, err := c.Get(base + "/events?watch=a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Body.Close() }()
+
+	lines := bufio.NewScanner(r.Body)
+	next := func() string {
+		for lines.Scan() {
+			if lines.Text() == "event: thread" && lines.Scan() {
+				return lines.Text()
+			}
+		}
+
+		t.Fatal("the stream ended")
+
+		return ""
+	}
+
+	got := next()
+	for _, want := range []string{`"id":"a"`, `"first":3`, `"n":3`, `"n":4`, `\u003cstrong\u003ebold`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s is not in %s", want, got)
+		}
+	}
+
+	if strings.Contains(got, "script") || strings.Contains(got, "not for this page") {
+		t.Errorf("the page got what it should not: %s", got)
+	}
+
+	said.Rev, said.Text = 5, "more"
+	publish(5, user, said)
+
+	if got = next(); strings.Contains(got, `"n":3`) || !strings.Contains(got, "more") {
+		t.Errorf("second event = %s", got)
+	}
 }

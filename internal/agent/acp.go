@@ -98,6 +98,9 @@ const (
 	ACPCancelled = "cancelled"
 	// ACPFailed says the turn ended with no answer.
 	ACPFailed = "failed"
+	// ACPSaid says Text is a message of the agent, or a part of one, as it
+	// comes during the turn.
+	ACPSaid = "said"
 	// ACPGone says the agent is no longer there, and Text why. Failed says
 	// it was in a turn, and Lost that it ended as it opened the conversation
 	// to continue.
@@ -139,6 +142,10 @@ func (a *ACP) MapEvent(ev ipc.Event) (Update, bool) {
 		// It can come while another tool waits for an answer, or after the
 		// turn: it says nothing of the status.
 		u.HasStatus, u.File = false, e.File
+	case ACPSaid:
+		// The turn may be over by the time it comes: it says nothing of the
+		// status.
+		u.HasStatus, u.Said = false, e.Text
 	case ACPAsk:
 		u.Status, u.Tool, u.Question = NeedsInput, e.Tool, e.Text
 	case ACPEnd:

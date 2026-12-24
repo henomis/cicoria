@@ -109,6 +109,9 @@ type Session struct {
 	// Answer is what the agent said at the end of its last turn, for the
 	// agents that tell.
 	Answer string
+	// Thread is what was said and done in the conversation, for the web
+	// cockpit.
+	Thread Thread
 	// Web says the session is shared in the web cockpit, and WebWatch that
 	// the page may only watch it and queue messages: what the agent is sent
 	// at once, keys included, is left to the terminal.
@@ -394,6 +397,8 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	if u.Usage == nil {
 		s.lastOutput = now
 	}
+
+	s.Thread.follow(u, s.Tool, now)
 
 	if u.TurnStarted || u.TurnEnded || u.Failed {
 		s.Background = u.Background

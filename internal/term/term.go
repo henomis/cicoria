@@ -226,6 +226,15 @@ func (t *Terminal) Render() string {
 	return strings.Join(lines, "\n")
 }
 
+// Styled returns the screen as text styled with ANSI escape codes, where the
+// command is now even while it is scrolled back.
+func (t *Terminal) Styled() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.emu.Render()
+}
+
 // Snapshot returns a copy of the cells on screen, as Render shows them:
 // scrolled back, the lines that left the screen come first.
 func (t *Terminal) Snapshot() []uv.Line {

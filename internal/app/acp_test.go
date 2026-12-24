@@ -17,6 +17,7 @@ package app
 import (
 	"encoding/json"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,32 +140,9 @@ func TestACPUsage(t *testing.T) {
 // An answer from the web does not wait for what the user types in the chat.
 func TestACPAnswerFromWeb(t *testing.T) {
 	m, s := acpModel(t)
-	s.Status = agent.NeedsInput
+	see := showMenu(t, s, `Allow? x\r\n❯ 1. Yes\r\n  2. No\r\n`)
 
-	const script = `stty raw -echo; printf 'Allow? x\r\n❯ 1. Yes\r\n  2. No\r\n'; exec cat -v`
-
-	tm, err := term.Start(exec.Command("sh", "-c", script), 80, 24)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = tm.Close() })
-
-	s.Term = tm
-
-	see := func(want string) {
-		t.Helper()
-
-		for end := time.Now().Add(10 * time.Second); !strings.Contains(tm.String(), want); time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("no %q on the screen:\n%s", want, tm.String())
-			}
-		}
-	}
-
-	see("2. No")
-
-	if err = m.chooseFromWeb(s, 1, "No"); err != nil {
+	if _, err := m.chooseFromWeb(s, 1, "No", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,6 +177,45 @@ func showMenu(t *testing.T, s *session.Session, menu string) (see func(want stri
 	return see
 }
 
+// The history keeps of an answer what the settings say, here nothing: words
+// written in a field can be the choice itself, or its label once drawn again.
+func TestWordsAreNotRecorded(t *testing.T) {
+	for _, tt := range []struct {
+		menu, label, words string
+		choice             int
+		recorded, said     []string
+	}{
+		{`Which?\r\n❯ 1. Blue\r\n  2. Type something\r\n`, "Type something", "[secret] plan", 1, []string{""}, []string{"[secret] plan"}},
+		// Only ticked, it is not an answer yet.
+		{`Which?\r\n❯ 1. [ ] Blue\r\n  2. [ ] Type something\r\n  Next\r\n`, "[ ] Type something", "secret", 1, nil, nil},
+		{`Which?\r\n❯ 1. [ ] Blue\r\n  2. [x] secret\r\n  Next\r\n`, "Next", "", 2, []string{""}, []string{"secret"}},
+		// Written at the terminal, taken from the page.
+		{`Which?\r\n  1. Blue\r\n❯ 2. secret\r\n`, "secret", "", 1, []string{""}, []string{"secret"}},
+	} {
+		m, s := historyModel(t)
+		m.cfg.Timeline.Text = session.TextNone
+		showMenu(t, s, tt.menu)
+
+		if _, err := m.chooseFromWeb(s, tt.choice, tt.label, tt.words); err != nil {
+			t.Fatal(err)
+		}
+
+		var recorded, said []string
+
+		for _, e := range m.history.Events() {
+			recorded = append(recorded, e.V+e.X)
+		}
+
+		for _, e := range s.Thread.Entries() {
+			said = append(said, e.Text)
+		}
+
+		if !slices.Equal(recorded, tt.recorded) || !slices.Equal(said, tt.said) {
+			t.Errorf("%s: recorded %q, said %q", tt.label, recorded, said)
+		}
+	}
+}
+
 // An answer given at the terminal follows the settings too.
 func TestTerminalAnswerIsRecorded(t *testing.T) {
 	for mode, want := range map[string]string{session.TextNone: "", session.TextPreview: "secret"} {
@@ -211,5 +228,28 @@ func TestTerminalAnswerIsRecorded(t *testing.T) {
 		if got := eventsOf(m, session.KindAnswer); len(got) != 1 || got[0].V != want {
 			t.Errorf("%s: answers = %+v, want %q", mode, got, want)
 		}
+
+		if said := s.Thread.Entries(); len(said) != 1 || said[0].Text != "secret" {
+			t.Errorf("%s: said %+v", mode, said)
+		}
+	}
+}
+
+// A menu that draws a key for each choice, as Grok CLI does, takes the key
+// alone; what is ticked goes with enter.
+func TestMenuKeysFromWeb(t *testing.T) {
+	m, s := historyModel(t)
+	see := showMenu(t, s, `Days?\r\n1 [ ] Mon\r\n2 [x] Tue\r\n`)
+
+	for i, label := range []string{"[ ] Mon", "[x] Tue", "Submit"} {
+		if _, err := m.chooseFromWeb(s, i, label, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	see("12^M")
+
+	if got := eventsOf(m, session.KindAnswer); len(got) != 1 || got[0].V != "Tue" {
+		t.Errorf("answers = %+v", got)
 	}
 }

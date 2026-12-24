@@ -299,6 +299,7 @@ func (m *Model) deliver(s *session.Session, text, from, src string) (tea.Cmd, er
 	now := time.Now()
 	m.delivered[s.ID] = now
 	m.recordText(s, session.Event{T: now, K: session.KindSend, V: from, Src: src}, text)
+	s.Thread.Sent(text, now)
 	s.NoteInput(now)
 	s.Term.Paste(text)
 	// From here the agent counts as working, so that nothing else is sent

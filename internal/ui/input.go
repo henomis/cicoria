@@ -130,24 +130,31 @@ func (in *Input) Key(k tea.KeyPressMsg) bool {
 	return false
 }
 
-// Insert puts text at the cursor, as pasted. In a field of one line, line
-// breaks and tabs become spaces. Escape sequences and other control
-// characters, which would act on the terminal, are dropped.
-func (in *Input) Insert(s string) {
-	in.pos = max(min(in.pos, len(in.value)), 0)
+// Clean drops from a text the escape sequences and control characters, which
+// would act on a terminal, and keeps its line breaks and tabs.
+func Clean(s string) string {
 	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(ansi.Strip(s))
 
-	if !in.Multiline {
-		s = strings.NewReplacer("\n", " ", "\t", " ").Replace(s)
-	}
-
-	text := []rune(strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1
 		}
 
 		return r
-	}, s))
+	}, s)
+}
+
+// Insert puts text at the cursor, as pasted and cleaned. In a field of one
+// line, line breaks and tabs become spaces.
+func (in *Input) Insert(s string) {
+	in.pos = max(min(in.pos, len(in.value)), 0)
+	s = Clean(s)
+
+	if !in.Multiline {
+		s = strings.NewReplacer("\n", " ", "\t", " ").Replace(s)
+	}
+
+	text := []rune(s)
 	in.value = append(in.value[:in.pos:in.pos], append(text, in.value[in.pos:]...)...)
 	in.pos += len(text)
 }

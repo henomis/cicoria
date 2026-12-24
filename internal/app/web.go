@@ -22,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -140,8 +139,6 @@ func (m *Model) webKey(key string) {
 	m.publish()
 }
 
-// publish hands the web cockpit what it shows: the shared sessions, with
-// the screen of those a page looks at.
 // lanes names the columns of the board for the page.
 //
 //nolint:goconst // the names the page knows
@@ -150,6 +147,8 @@ var lanes = [session.Lanes]string{
 	session.LaneReview: "review", session.LaneSettled: "settled",
 }
 
+// publish hands the web cockpit what it shows: the shared sessions, with
+// the screen of those a page looks at.
 func (m *Model) publish() {
 	if m.web == nil {
 		return
@@ -157,73 +156,74 @@ func (m *Model) publish() {
 
 	now, watching := time.Now(), m.web.Watching()
 
-	snap := web.Snapshot{Workspace: tilde(m.dir), Sessions: []web.Session{}}
+	snap := web.Snapshot{Workspace: tilde(m.dir), Light: !m.dark, Sessions: []web.Session{}}
 	for _, s := range m.sessions {
 		if !s.Web {
 			continue
 		}
 
-		ws := web.Session{
-			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Project: filepath.Base(s.Dir), Path: tilde(s.Dir),
-			Status: s.Status.String(), Since: s.Since, Stalled: s.Stalled(now),
-			Background: s.Background,
-			Queue:      []string{}, Paused: s.Paused, Answer: s.Answer, Dir: s.Dir,
-			Running: s.Term != nil && s.Status != agent.Exited,
-			Control: !s.WebWatch, Touched: len(s.Touched),
-		}
-		if s.Worktree != "" {
-			ws.Worktree = filepath.Base(s.Worktree)
-		}
-
-		w := m.board.info[s.ID]
-		ws.Lane = lanes[s.Lane(m.changed(s))]
-
-		ws.Branch, ws.Unseen, ws.Notes = w.branch, s.Unseen, len(s.Notes)
-		if !isShell(s.Adapter) {
-			ws.Changed, ws.Commits = w.files, w.commits
-		}
-
-		if s.Tool.Name != "" {
-			tool := s.Tool
-			ws.Tool = &tool
-		}
-
-		if s.Status == agent.NeedsInput {
-			ws.Question = s.Question
-			if s.Term != nil {
-				if menu, ok := agent.ReadMenu(s.Term.String()); ok {
-					ws.Prompt, ws.Choices = menu.Prompt, menu.Choices
-				}
-			}
-		}
-
-		if !s.Uncommitted {
-			ws.Base = s.Base
-		}
-
-		ws.FromStart = ws.Base != ""
-		for _, q := range s.Queue {
-			ws.Queue = append(ws.Queue, q.Text)
-		}
-
-		if s.Term != nil && slices.Contains(watching, s.ID) {
-			ws.Screen = plainScreen(s.Term.String())
-		}
-
-		snap.Sessions = append(snap.Sessions, ws)
+		snap.Sessions = append(snap.Sessions, m.webSession(s, now, slices.Contains(watching, s.ID)))
 	}
 
 	m.web.Publish(snap)
 }
 
-// plainScreen drops the blanks at the end of each line and of the screen.
-func plainScreen(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimRightFunc(l, unicode.IsSpace)
+// webSession is what the page shows of a session. watched says a page looks
+// at it, and is given its screen.
+func (m *Model) webSession(s *session.Session, now time.Time, watched bool) web.Session {
+	ws := web.Session{
+		ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Project: filepath.Base(s.Dir), Path: tilde(s.Dir),
+		Status: s.Status.String(), Since: s.Since, Stalled: s.Stalled(now),
+		Background: s.Background,
+		Queue:      []string{}, Paused: s.Paused, Answer: s.Answer, Dir: s.Dir,
+		Running: s.Term != nil && s.Status != agent.Exited,
+		Control: !s.WebWatch, Touched: len(s.Touched),
+		Reports: s.Adapter.ReportsAnswer(), Rev: s.Thread.Rev(), Thread: s.Thread.Entries(),
+	}
+	if s.Worktree != "" {
+		ws.Worktree = filepath.Base(s.Worktree)
 	}
 
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+	w := m.board.info[s.ID]
+	ws.Lane = lanes[s.Lane(m.changed(s))]
+
+	ws.Branch, ws.Unseen, ws.Notes = w.branch, s.Unseen, len(s.Notes)
+	if !isShell(s.Adapter) {
+		ws.Changed, ws.Commits = w.files, w.commits
+	}
+
+	if s.Tool.Name != "" {
+		tool := s.Tool
+		ws.Tool = &tool
+	}
+
+	if s.Status == agent.NeedsInput {
+		ws.Question = s.Question
+		if s.Term != nil {
+			if menu, ok := agent.ReadMenu(s.Term.String()); ok {
+				ws.Prompt, ws.Choices = menu.Prompt, menu.Choices
+			}
+		}
+	}
+
+	// Typed into a menu, a message could pick a choice, and an agent that
+	// speaks ACP takes one at a time.
+	ws.Now = ws.Control && ws.Running && len(ws.Choices) == 0 && (!isACP(s.Adapter) || s.Status == agent.Idle)
+
+	if !s.Uncommitted {
+		ws.Base = s.Base
+	}
+
+	ws.FromStart = ws.Base != ""
+	for _, q := range s.Queue {
+		ws.Queue = append(ws.Queue, q.Text)
+	}
+
+	if s.Term != nil && watched {
+		ws.Screen = s.Term.Styled()
+	}
+
+	return ws
 }
 
 // handleWeb does what a page asked of a shared session, and tells the page
@@ -281,11 +281,15 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 		m.say("from the web: a queued message taken back from " + s.Name)
 		a.Reply(nil)
 	case web.ActChoose:
-		a.Reply(m.chooseFromWeb(s, a.Index, a.Text))
+		cmd, err := m.chooseFromWeb(s, a.Index, a.Text, a.Words)
+		a.Reply(err)
+
+		return cmd
 	case web.ActInterrupt:
 		s.NoteInput(time.Now())
 		s.Term.SendKey(uv.Key{Code: uv.KeyEscape})
 		m.record(s, session.Event{K: session.KindInterrupted, Src: session.FromWeb})
+		s.Thread.Stopped(time.Now())
 		m.say("from the web: " + s.Name + " interrupted")
 		a.Reply(nil)
 	}
@@ -311,20 +315,30 @@ func (m *Model) sendFromWeb(s *session.Session, a web.Action) tea.Cmd {
 // chooseFromWeb answers the menu on the agent's screen with choice i, as the page
 // saw it. The menu is read again first: if the choice is not the same one
 // any more, nothing is pressed, so that an answer never goes to another
-// question.
-func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
+// question. words are written in a choice that is a field, as the last one of
+// a question of Claude Code is, before it is taken.
+func (m *Model) chooseFromWeb(s *session.Session, i int, label, words string) (tea.Cmd, error) {
 	menu, ok := agent.ReadMenu(s.Term.String())
 	if !ok || s.Status != agent.NeedsInput {
-		return errors.New("the question is not on the screen any more: look again")
+		return nil, errors.New("the question is not on the screen any more: look again")
 	}
 
 	if i < 0 || i >= len(menu.Choices) || menu.Choices[i] != label {
-		return errors.New("the question changed: look again before answering")
+		return nil, errors.New("the question changed: look again before answering")
+	}
+
+	// Written anywhere else, the words could pick a choice.
+	field := agent.IsField(label) && (menu.Selected >= 0 || menu.Keys != nil)
+	if field && strings.TrimSpace(words) == "" {
+		return nil, errors.New("this answer needs words of yours")
 	}
 
 	s.NoteInput(time.Now())
 
-	if menu.Selected < 0 {
+	if menu.Keys != nil {
+		// Its key takes a choice at once.
+		s.Term.Type(menu.Keys[i])
+	} else if menu.Selected < 0 {
 		// A menu without a cursor takes the number of the choice.
 		for _, r := range strconv.Itoa(i + 1) {
 			s.Term.SendKey(uv.Key{Code: r, Text: string(r)})
@@ -341,16 +355,36 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
 		}
 	}
 
-	if isACP(s.Adapter) {
+	var cmd tea.Cmd
+
+	answer := label
+
+	switch {
+	case isACP(s.Adapter):
 		s.Term.Type(agent.ACPAnswer)
-	} else {
+	case field:
+		answer = strings.Join(strings.Fields(words), " ")
+		s.Term.Paste(answer)
+
+		id, t := s.ID, s.Term
+		cmd = tea.Tick(submitAfter, func(time.Time) tea.Msg { return submitMsg{id, t} })
+	case menu.Keys == nil || menu.Keys[i] == "":
 		s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
 	}
 
-	m.recordAnswer(s, label, session.FromWeb, time.Now())
-	m.say(fmt.Sprintf("from the web: %q chosen for %s", label, s.Name))
+	// A choice that is only ticked is not an answer yet.
+	if strings.HasPrefix(label, "[") {
+		return cmd, nil
+	}
 
-	return nil
+	if ticked := menu.Ticked(); len(ticked) > 0 && i == len(menu.Choices)-1 {
+		answer = strings.Join(ticked, ", ")
+	}
+
+	m.recordAnswer(s, answer, session.FromWeb, time.Now())
+	m.say(fmt.Sprintf("from the web: %q chosen for %s", answer, s.Name))
+
+	return cmd, nil
 }
 
 // renderWeb draws the web cockpit box: the code to scan, the link, and the

@@ -23,9 +23,9 @@ gh attestation verify cicoria_Linux_x86_64.tar.gz --repo henomis/cicoria
 The web cockpit (`ctrl+a v`) is off until you start it. While it runs:
 
 - It listens on every address by default, so anyone on your network can reach the port. Set `web_address = "127.0.0.1:0"` to keep it to this machine, or a Tailscale address to keep it to your devices.
-- Every request needs the token in the link. The token is new at each start and stops working when the cockpit stops. Anyone who has the link can do what the page can do until then, so do not share it.
+- Every request needs the token in the link. The token is new at each start and stops working when the cockpit stops. Anyone who has the link can do what the page can do until then, so do not share it. The browser that opened the link keeps the token until then: on a device that is not yours, stop the cockpit when you are done.
 - It is plain HTTP unless you set `web_cert` and `web_key`. On a network you do not trust, set them, or use a VPN or `tailscale serve`.
-- The page shows only the sessions you share. A session shared to watch can be read and given queued messages, but not answered or interrupted. Its changes leave out the files git does not track yet, such as a new `.env`.
+- The page shows only the sessions you share. Sharing a session also shows its conversation from before you shared it, since cicoria started: up to 400 entries, with the prompts you typed in the terminal. A session shared to watch can be read and given queued messages, but not answered or interrupted. Its changes leave out the files git does not track yet, such as a new `.env`.
 
 ## What cicoria does not protect against
 

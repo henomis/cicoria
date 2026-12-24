@@ -133,6 +133,7 @@ const (
 	hookPostToolUse       = "PostToolUse"
 	hookPermissionRequest = "PermissionRequest"
 	hookNotification      = "Notification"
+	hookMessageDisplay    = "MessageDisplay"
 	hookStop              = "Stop"
 	hookStopFailure       = "StopFailure"
 	hookInterrupt         = "Interrupt"
@@ -164,6 +165,12 @@ type Update struct {
 	Background int
 	// Answer is what the agent said last in the turn that ended, if known.
 	Answer string
+	// Said is a piece of what the agent says as it works, in Markdown,
+	// SaidID its own name for the message the piece is part of, and SaidN
+	// the place of the piece in it, from 0.
+	Said   string
+	SaidID string
+	SaidN  int
 	// Failed says the turn ended on an error instead of an answer.
 	Failed bool
 	// Conversation is the agent's own name for the conversation it is in,

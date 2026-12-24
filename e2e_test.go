@@ -51,6 +51,18 @@ while read -r cmd arg; do
           read -r ans
           printf 'answer %s\n' "$ans" | cat -v
           hook '{"hook_event_name":"PostToolUse"}' ;;
+    field) hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Which?"}'
+          printf 'Which colour?\n\342\235\257 1. Blue\n  2. Type something else\n'
+          read -r ans
+          printf 'colour %s\n' "$ans" | cat -v
+          hook '{"hook_event_name":"PostToolUse"}' ;;
+    days) hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Which days?"}'
+          printf 'Which days?\n\342\235\257 1. [ ] Mon\n  2. [ ] Tue\n     Next\n'
+          read -r tick
+          printf 'Which days?\n  1. [ ] Mon\n\342\235\257 2. [\342\234\224] Tue\n     Next\n'
+          read -r go
+          printf 'ticked %s then %s\n' "$tick" "$go" | cat -v
+          hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
     delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
     after) (sleep 2; hook "$arg") & ;;
@@ -60,6 +72,7 @@ while read -r cmd arg; do
           echo "$how $resume" ;;
     exit) exit 0 ;;
     reply) hook "{\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"$arg\"}" ;;
+    speak)  hook "{\"hook_event_name\":\"MessageDisplay\",\"message_id\":\"m1\",\"index\":${arg%% *},\"delta\":\"${arg#* }\\n\"}" ;;
     fail) hook '{"hook_event_name":"StopFailure"}' ;;
     news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
     edit) echo "hello from the agent" > "$arg"
@@ -1958,7 +1971,7 @@ func TestACPFromTheWeb(t *testing.T) {
 	w.launch(160, 50)
 	w.newACP()
 
-	_, snapshot, ask := w.openWeb()
+	_, snapshot, _, ask := w.openWeb()
 
 	w.line("edit")
 	snapshot(`"status":"needs input"`, `"question":"Write notes.txt"`, `"prompt":"Allow? Write notes.txt"`,
@@ -3409,9 +3422,12 @@ func TestShellIsNotAtWork(t *testing.T) {
 }
 
 // openWeb opens the web cockpit, which shares the session on screen, and
-// returns its address, a wait for a snapshot of that session, and a way to
-// ask something of it.
-func (w *workspace) openWeb() (base string, snapshot func(wants ...string) string, ask func(kind, body string) int) {
+// returns its address, a wait for a snapshot of that session, another for its
+// conversation, and a way to ask something of it.
+func (w *workspace) openWeb() (
+	base string, snapshot func(wants ...string) string, conversation func(wants ...string),
+	ask func(kind, body string) int,
+) {
 	t := w.t
 	t.Helper()
 
@@ -3490,7 +3506,50 @@ func (w *workspace) openWeb() (base string, snapshot func(wants ...string) strin
 		return r.StatusCode
 	}
 
-	return base, snapshot, ask
+	// conversation looks at the session until its conversation has had every
+	// one of the texts, in order.
+	conversation = func(wants ...string) {
+		t.Helper()
+
+		req, _ := http.NewRequest(http.MethodGet, base+"/events?watch="+id, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+
+		r, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatal(doErr)
+		}
+		defer func() { _ = r.Body.Close() }()
+
+		stop := time.AfterFunc(10*time.Second, func() { _ = r.Body.Close() })
+		defer stop.Stop()
+
+		lines := bufio.NewScanner(r.Body)
+		lines.Buffer(nil, 1<<20)
+
+		got := ""
+
+		for lines.Scan() {
+			if lines.Text() != "event: thread" || !lines.Scan() {
+				continue
+			}
+
+			got += lines.Text()
+
+			rest, all := got, true
+			for _, want := range wants {
+				_, after, found := strings.Cut(rest, want)
+				rest, all = after, all && found
+			}
+
+			if all {
+				return
+			}
+		}
+
+		t.Fatalf("the conversation lacks one of %q:\n%s", wants, got)
+	}
+
+	return base, snapshot, conversation, ask
 }
 
 // TestWebCockpit opens the web cockpit, follows a session from a client
@@ -3501,7 +3560,7 @@ func TestWebCockpit(t *testing.T) {
 	w.launch(160, 50)
 	w.see("claude-1 · claude · idle")
 
-	base, snapshot, ask := w.openWeb()
+	base, snapshot, conversation, ask := w.openWeb()
 	post := func(kind, body string) {
 		t.Helper()
 
@@ -3521,6 +3580,13 @@ func TestWebCockpit(t *testing.T) {
 	post("send", `{"text":"reply all-done"}`)
 	snapshot(`"answer":"all-done"`, `"status":"idle"`)
 
+	// What it says as it works joins the conversation, its pieces in order
+	// however they come.
+	w.line("speak 1 Found it.")
+	w.line("speak 0 Looking.")
+	conversation(`"kind":"user","text":"hello web"`, `"html":"\u003cp\u003eall-done\u003c/p\u003e\n"`,
+		`"html":"\u003cp\u003eLooking.\nFound it.\u003c/p\u003e\n"`)
+
 	// A question drawn as a menu is answered with one of its choices, and
 	// only if it is still the one on the screen.
 	w.line("menu")
@@ -3539,6 +3605,31 @@ func TestWebCockpit(t *testing.T) {
 	post("choose", `{"text":"No, and tell me what to do","index":1}`)
 	w.see("answer ^[[B")
 	snapshot(`"status":"working"`)
+	w.line("stop")
+	snapshot(`"status":"idle"`)
+
+	// A choice that is a field takes the words of the page, and needs them.
+	w.line("field")
+	snapshot(`"choices":["Blue","Type something else"]`)
+
+	if code := ask("choose", `{"text":"Type something else","index":1}`); code != http.StatusConflict {
+		t.Errorf("a field with no words: %d", code)
+	}
+
+	post("choose", `{"text":"Type something else","index":1,"words":"Violet\nlike chicory"}`)
+	w.see("colour ^[[BViolet like chicory")
+	w.line("stop")
+	snapshot(`"status":"idle"`)
+
+	// Of several answers one is ticked, which answers nothing yet, and then
+	// what is ticked is sent.
+	w.line("days")
+	snapshot(`"choices":["[ ] Mon","[ ] Tue","Next"]`)
+	post("choose", `{"text":"[ ] Tue","index":1}`)
+	snapshot(`"choices":["[ ] Mon","[x] Tue","Next"]`)
+	post("choose", `{"text":"Next","index":2}`)
+	w.see("ticked ^[[B then ^[[B")
+	conversation(`"kind":"answer","text":"Violet like chicory"`, `"kind":"answer","text":"Tue"`)
 	w.line("stop")
 	snapshot(`"status":"idle"`)
 

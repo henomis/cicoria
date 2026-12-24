@@ -368,7 +368,8 @@ func (p *pane) ready() {
 	p.see("enter sends")
 }
 
-// next returns the next event, which must be of the given kind.
+// next returns the next event, which must be of the given kind. What the
+// agent says as it works is passed over unless it is asked for.
 func (p *pane) next(kind string) agent.ACPEvent {
 	p.t.Helper()
 
@@ -377,6 +378,10 @@ func (p *pane) next(kind string) agent.ACPEvent {
 		var e agent.ACPEvent
 		if err := json.Unmarshal(ev.Payload, &e); err != nil || ev.Session != "s" || ev.Key != testKey {
 			p.t.Fatalf("event %+v: %v", ev, err)
+		}
+
+		if e.Event == agent.ACPSaid && kind != agent.ACPSaid {
+			return p.next(kind)
 		}
 
 		if e.Event != kind {
@@ -432,6 +437,10 @@ func TestTurn(t *testing.T) {
 
 	// Several lines are one message.
 	p.send("one\n\ttwo")
+
+	if e := p.next(agent.ACPSaid); e.Text != `got "one\n\ttwo"` {
+		t.Errorf("said %q", e.Text)
+	}
 
 	if e := p.next(agent.ACPEnd); e.Text != `got "one\n\ttwo"` {
 		t.Errorf("answer = %q", e.Text)
@@ -527,7 +536,7 @@ func TestCancel(t *testing.T) {
 			break
 		}
 
-		if !strings.Contains(string(ev.Payload), `"acp":"work"`) {
+		if e := string(ev.Payload); !strings.Contains(e, `"acp":"work"`) && !strings.Contains(e, `"acp":"said"`) {
 			t.Fatalf("event %s", ev.Payload)
 		}
 	}

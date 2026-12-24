@@ -278,6 +278,7 @@ func (m *Model) recordAnswer(s *session.Session, answer, src string, now time.Ti
 
 	m.answered[s.ID] = s.Since
 	m.record(s, session.Event{T: now, K: session.KindAnswer, V: kept, Src: src})
+	s.Thread.Answered(answer, now)
 }
 
 // recordKey records what a key the user typed into an agent did: the
@@ -299,5 +300,6 @@ func (m *Model) recordKey(s *session.Session, key string, now time.Time) {
 		m.recordAnswer(s, label, session.FromTUI, now)
 	case s.Status == agent.Working && (key == keyEsc || key == "ctrl+c"):
 		m.record(s, session.Event{T: now, K: session.KindInterrupted, Src: session.FromTUI})
+		s.Thread.Stopped(now)
 	}
 }

@@ -1,11 +1,12 @@
-// The web cockpit: a remote control for the sessions cicoria shares.
+// The web cockpit: a remote control for the sessions cicoria shares, made for
+// a phone first.
 //
-// It does two jobs first: it says who needs you and what they ask, and it
-// shows what an agent is doing now, its screen live and what it said last.
-// An agent's question is answered with one of its own choices, in words.
-// Nothing is done on the user's behalf, and each thing done gets a receipt.
-// The page is drawn once and then changed only where the snapshot changed,
-// so that focus, scroll and a screen reader's place stay where they were.
+// A session is a conversation: what you asked, what the agent says, the tools
+// it uses folded into a line, and at the bottom, by the thumb, what it asks
+// and the box to write to it. Its screen and its changes are a tab away.
+// Nothing is done on the user's behalf. The page is drawn once and then
+// changed only where something changed, so that focus, scroll and a screen
+// reader's place stay where they were.
 "use strict";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -13,14 +14,15 @@ const main = $("#main");
 const home = $("#home");
 
 // The token comes in the link, after # so that it never reaches the server
-// (?t= of older links still works). It is kept for this tab, which is scoped
-// to this port as a cookie would not be, and leaves the address bar.
+// (?t= of older links still works). The browser keeps it for this address and
+// port, as a cookie would not be, so that a closed tab can be opened again; it
+// is worth nothing once the cockpit stops. It leaves the address bar.
 const fromHash = new URLSearchParams(location.hash.slice(1)).get("t");
 const token = (() => {
   const t = fromHash || new URLSearchParams(location.search).get("t");
   try {
-    if (t) sessionStorage.setItem("token", t);
-    return t || sessionStorage.getItem("token") || "";
+    if (t) localStorage.setItem("token", t);
+    return t || localStorage.getItem("token") || "";
   } catch {
     return t || "";
   }
@@ -33,7 +35,7 @@ let stream = null; // stops the event stream that is open
 let watched = null;
 let view = null;
 const seen = new Map(); // id → the status last seen, to tell what changed
-const receipts = new Map(); // id → what the user did from this page
+const threads = new Map(); // id → its conversation, the oldest entry first
 
 // ---- Small tools.
 
@@ -57,13 +59,16 @@ function set(node, text) {
 // sync makes a list's children match items by key, keeping the nodes that
 // stay: create makes a new one, paint brings one up to date.
 function sync(list, items, key, create, paint) {
+  // Those that go leave first, so that the ones that stay are not moved: a
+  // node that moves loses focus and selection.
+  const keys = new Set(items.map((x) => String(key(x))));
+  for (const n of [...list.children]) if (!keys.has(n.dataset.key)) n.remove();
   const old = new Map([...list.children].map((n) => [n.dataset.key, n]));
   let at = list.firstElementChild;
   for (const item of items) {
     const k = String(key(item));
     let node = old.get(k);
-    if (node) old.delete(k);
-    else {
+    if (!node) {
       node = create(item);
       node.dataset.key = k;
     }
@@ -71,7 +76,6 @@ function sync(list, items, key, create, paint) {
     if (node !== at) list.insertBefore(node, at);
     else at = at.nextElementSibling;
   }
-  for (const n of old.values()) n.remove();
 }
 
 // announce says something to a screen reader. Each thing said is a line
@@ -117,21 +121,22 @@ function group(s) {
 
 function mark(s) {
   if (s.status === "working" && s.stalled) return "stalled";
-  return lane(s) === "review" ? "review" : group(s);
+  return s.lane === "review" ? "review" : group(s);
 }
 
-// lane is the column of the board a session is in, as cicoria says.
-function lane(s) {
-  if (s.lane) return s.lane;
-  const g = group(s);
-  return g === "idle" || g === "exited" ? "settled" : g;
+const bySince = (a, b) => Date.parse(a.since) - Date.parse(b.since);
+
+// inLane gives the sessions of a column of the board. Of those that need you,
+// who has waited longest comes first.
+function inLane(k) {
+  const items = snap.sessions.filter((s) => s.lane === k);
+  return k === "needs" ? items.sort(bySince) : items;
 }
 
 // review says what there is to look at in a session to review.
 function review(s) {
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   return [
-    s.unseen && "Finished while you were away",
     s.changed && n(s.changed, "file changed", "files changed"),
     s.commits && n(s.commits, "commit", "commits"),
     s.notes && n(s.notes, "note not sent", "notes not sent"),
@@ -149,8 +154,13 @@ function state(s) {
   }
 }
 
+// A tool whose use is a question to you: the agent's words above its choices
+// say more than its name does.
+const asking = (s) => !!s.tool && /^(askuserquestion|ask_user|exitplanmode)/i.test(s.tool.name);
+
 // asks is the one line that says what a session waiting for you wants.
 function asks(s) {
+  if (asking(s) && s.prompt) return s.prompt;
   if (s.question) return s.question;
   if (s.prompt) return s.prompt;
   if (s.tool) return s.tool.detail ? `${s.tool.name}: ${short(s.tool.detail)}` : `Wants to use ${s.tool.name}`;
@@ -166,30 +176,19 @@ function doing(s) {
 // The columns of the board, which the list follows too.
 const GROUPS = [["needs", "Needs you"], ["working", "Working"], ["review", "To review"], ["settled", "Settled"]];
 
-// queued says what waits to be sent, and why it does not go.
-function queued(s) {
-  if (!s.queue.length) return "";
-  return `${s.queue.length} queued${s.paused ? ", held back" : ""}`;
+// kept reads and writes what this browser remembers, when it lets the page.
+const kept = {
+  get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* this page only */ } },
+};
+
+function clock(iso) {
+  const t = new Date(iso);
+  const time = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return t.toDateString() === new Date().toDateString() ? time : `${t.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }
 
-// plain drops what only draws, frames, blocks, spinners and the marks
-// agents put before a line, so that the words of the screen read on their
-// own.
-function plain(text) {
-  return text
-    .replace(/[─-▟⠀-⣿⌀-⏿■-◿✀-➿]/g, " ")
-    .split("\n").map((l) => l.replace(/\s+$/, "")).join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-// prose sets an answer as paragraphs, with what is between backticks as
-// code.
-function prose(text) {
-  return text.trim().split(/\n{2,}/).filter(Boolean).map((para) =>
-    el("p", {}, para.split(/(`[^`\n]+`)/).map((part) =>
-      part.length > 2 && part.startsWith("`") && part.endsWith("`") ? el("code", { text: part.slice(1, -1) }) : part)));
-}
+const many = (n, one, more) => (n === 1 ? `${/^[aeiou]/.test(one) ? "an" : "a"} ${one}` : `${n} ${more}`);
 
 // ---- The stream.
 
@@ -202,13 +201,15 @@ function setOnline(on) {
 // connect streams the snapshots, with the screen of the session watched.
 // The stream is a fetch, so that the token goes in a header and not in
 // the address; it is opened again when it drops, a little later each time.
-function connect(watch) {
-  if (stream && watched === watch) return;
+function connect(watch, again = false) {
+  if (stream && watched === watch && !again) return;
   stream?.abort();
   watched = watch;
   const ctl = (stream = new AbortController());
   listen(watch, ctl).catch(() => {});
 }
+
+let heard = 0; // when the stream last gave a sign of life
 
 async function listen(watch, ctl) {
   for (let wait = 1000; !ctl.signal.aborted; wait = Math.min(wait * 2, 30000)) {
@@ -218,18 +219,21 @@ async function listen(watch, ctl) {
       if (r.status === 401) return gone(ctl);
       if (r.ok) {
         setOnline(true);
+        heard = Date.now();
         wait = 500;
         const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
         let buf = "";
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          heard = Date.now();
           buf += value;
           let end;
           while ((end = buf.indexOf("\n\n")) >= 0) {
-            const data = buf.slice(0, end).split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+            const lines = buf.slice(0, end).split("\n");
             buf = buf.slice(end + 2);
-            if (data) received(data);
+            const data = lines.filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+            if (data) (lines.includes("event: thread") ? told : received)(JSON.parse(data));
           }
         }
       }
@@ -242,17 +246,40 @@ async function listen(watch, ctl) {
   }
 }
 
+// A phone that slept comes back to a stream that is dead and does not say so:
+// one silent for longer than two beats is opened again.
+function revive() {
+  if (stream && document.visibilityState === "visible" && Date.now() - heard > 35000) {
+    heard = Date.now();
+    connect(watched, true);
+  }
+}
+document.addEventListener("visibilitychange", revive);
+window.addEventListener("online", revive);
+setInterval(revive, 5000);
+
 function received(data) {
-  snap = JSON.parse(data);
+  snap = data;
   loaded = true;
   $("#offline").hidden = document.body.classList.contains("online");
   notice();
   update();
 }
 
+// told takes what is new in a conversation: entries come whole, a new one or
+// one that changed, and those before the first one are kept no more.
+function told({ id, first, entries }) {
+  const all = new Map((threads.get(id) || []).filter((e) => e.n >= first).map((e) => [e.n, e]));
+  for (const e of entries) all.set(e.n, e);
+  threads.set(id, [...all.values()].sort((a, b) => a.n - b.n));
+  view?.update();
+}
+
 function gone(ctl) {
   setOnline(false);
   if (stream === ctl) stream = null;
+  // Another tab may have opened a newer link since.
+  if (kept.get("token") === token) kept.set("token", "");
   view = null;
   document.body.dataset.route = "gone";
   $("#offline").hidden = true;
@@ -284,7 +311,8 @@ function title() {
   document.title = (needs ? `(${needs}) ` : "") + (open ? `${open.name} – cicoria` : "cicoria");
 }
 
-// act asks something of a session; what came of it becomes a receipt.
+// act asks something of a session. What came of it is said to the page's
+// toast; what was done shows in the conversation too.
 async function act(s, what, body, done) {
   let r;
   try {
@@ -294,47 +322,56 @@ async function act(s, what, body, done) {
       body: JSON.stringify(body),
     });
   } catch {
-    receipt(s, "Not done: cicoria cannot be reached.", true);
+    toast("Not done: cicoria cannot be reached.", true);
     return false;
   }
   if (!r.ok) {
-    const why = (await r.text()).trim() || `error ${r.status}`;
-    receipt(s, `Not done: ${why}.`, true);
+    toast(`Not done: ${(await r.text()).trim() || `error ${r.status}`}.`, true);
     return false;
   }
-  receipt(s, done);
+  if (done) toast(done);
   return true;
 }
 
-function receipt(s, text, failed = false) {
-  const list = receipts.get(s.id) || [];
-  list.unshift({ text, failed, at: new Date(), n: `${Date.now()}-${list.length}` });
-  receipts.set(s.id, list.slice(0, 3));
+// toast says what came of what the user did. What failed stays until it is
+// dismissed.
+function toast(text, failed = false) {
   announce(text);
-  update();
+  const box = $(".toast");
+  if (!box) return;
+  const t = el("p", { class: failed ? "failed" : "" }, el("span", { text }),
+    failed ? el("button", { type: "button", class: "ghost", onclick: () => t.remove() }, "Close") : null);
+  box.replaceChildren(t);
+  if (!failed) setTimeout(() => t.remove(), 3000);
 }
 
-// ---- Routes: the list, the board, a session, its changes.
+// ---- Routes: the list, the board, a session and its tabs.
 
 function route() {
   if (location.hash === "#/board") return { board: true };
-  const m = location.hash.match(/^#\/s\/([^/]+)(\/changes)?$/);
-  return m ? { id: decodeURIComponent(m[1]), changes: !!m[2] } : null;
+  const m = location.hash.match(/^#\/s\/([^/]+)(?:\/(chat|screen|changes))?$/);
+  return m ? { id: decodeURIComponent(m[1]), tab: m[2] || null } : null;
 }
+
+const link = (id, tab) => `#/s/${encodeURIComponent(id)}${tab ? `/${tab}` : ""}`;
 
 function render() {
   const r = route();
   document.body.dataset.route = !r ? "home" : r.board ? "board" : "session";
-  view = !r ? emptyView() : r.board ? boardView() : r.changes ? changesView(r.id) : sessionView(r.id);
-  main.replaceChildren(view.root);
-  // The screen of the session open comes with the snapshots.
-  connect(r?.id && !r.changes ? r.id : null);
-  update();
-  if (r) {
-    window.scrollTo(0, 0);
-    // A screen reader lands on the name of what was opened.
-    (view.focus || main).focus({ preventScroll: true });
+  // Another tab of the session open keeps the page as it is.
+  if (r?.id && view?.id === r.id) {
+    view.show(r.tab);
+    return;
   }
+  view = !r ? emptyView() : r.board ? boardView() : sessionView(r.id);
+  main.replaceChildren(view.root);
+  view.show?.(r.tab);
+  // The conversation and the screen of the session open come with the
+  // snapshots.
+  connect(r?.id || null);
+  update();
+  // A screen reader lands on the name of what was opened.
+  if (r) (view.focus || main).focus({ preventScroll: true });
 }
 
 function update() {
@@ -343,11 +380,16 @@ function update() {
   // pane, it opens the session that matters most.
   const r = route();
   if (!r && wide.matches) {
-    const s = first(snap.sessions);
+    const s = first();
     if (s) {
-      location.replace(`#/s/${encodeURIComponent(s.id)}`);
+      location.replace(link(s.id));
       return;
     }
+  }
+  // A phone has the list, which is the board one column under the other.
+  if (r?.board && !wide.matches) {
+    location.replace("#");
+    return;
   }
   boardToggle.setAttribute("aria-pressed", String(!!r?.board));
   title();
@@ -371,10 +413,8 @@ wide.addEventListener("change", update);
 
 // first is the session to look at first: the one that has waited for you
 // longest, or else the one whose state changed last.
-function first(list) {
-  const by = (a, b) => Date.parse(a.since) - Date.parse(b.since);
-  const needs = list.filter((s) => lane(s) === "needs").sort(by);
-  return needs[0] || [...list].sort(by).at(-1);
+function first() {
+  return inLane("needs")[0] || [...snap.sessions].sort(bySince).at(-1);
 }
 
 // ---- The list, by what each session needs of you.
@@ -396,9 +436,7 @@ const list = (() => {
       empty.hidden = snap.sessions.length > 0;
       const open = route()?.id;
       for (const g of groups) {
-        let items = snap.sessions.filter((s) => lane(s) === g.k);
-        // Who has waited longest comes first.
-        if (g.k === "needs") items = [...items].sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+        const items = inLane(g.k);
         g.section.hidden = !items.length;
         set(g.count, String(items.length));
         sync(g.ul, items, (s) => s.id, row, (li, s) => li.paint(s, open));
@@ -410,79 +448,64 @@ const list = (() => {
 function row() {
   const badge = el("span", { class: "badge", "aria-hidden": "true" });
   const name = el("h3", { class: "name" });
-  const line = el("p", { class: "line" });
-  const where = el("p", { class: "where" });
+  const time = el("span", { class: "time", "aria-hidden": "true" });
+  const line = el("p", { class: "sr-only" });
   const what = el("p", { class: "what" });
-  const link = el("a", {}, badge, el("span", { class: "grow" }, name, line, what, where));
-  const li = el("li", {}, link);
-  li.paint = (s, open) => {
-    link.href = `#/s/${encodeURIComponent(s.id)}`;
-    link.className = lane(s);
-    if (s.id === open) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+  const where = el("p", { class: "where" });
+  const open = el("a", {}, badge, el("span", { class: "grow" }, el("span", { class: "top" }, name, time), line, what, where));
+  const li = el("li", {}, open);
+  li.paint = (s, current) => {
+    const l = s.lane;
+    open.href = link(s.id);
+    open.className = l;
+    if (s.id === current) open.setAttribute("aria-current", "page");
+    else open.removeAttribute("aria-current");
     badge.className = `badge ${mark(s)}`;
+    li.classList.toggle("unseen", s.unseen);
     set(name, s.name);
-    set(line, state(s));
-    const bits = [s.agent, s.worktree ? `${s.project}, worktree ${s.worktree}` : s.project,
-      s.branch !== s.worktree && s.branch && `on ${s.branch}`, queued(s), !s.control && "watch only"];
-    set(where, bits.filter(Boolean).join(", "));
-    const l = lane(s);
-    const text = l === "needs" ? asks(s) : l === "working" ? doing(s) : l === "review" ? review(s) : "";
+    set(time, span(s.since).replace("a moment", "now"));
+    set(line, state(s) + (s.unseen ? ", while you were away" : ""));
+    const text = l === "needs" ? asks(s) : doing(s) || (s.status === "working" ? "" : gist(s.answer));
     what.hidden = !text;
-    set(what, short(text, 120));
+    set(what, short(text, 140));
+    const bits = [s.agent, s.worktree ? `worktree ${s.worktree}` : s.path !== snap.workspace && s.project,
+      s.branch !== s.worktree && s.branch && `on ${s.branch}`,
+      review(s), s.stalled && "quiet", s.background && `${s.background} in background`,
+      s.queue.length && `${s.queue.length} queued${s.paused ? ", held back" : ""}`, !s.control && "watch only"];
+    set(where, bits.filter(Boolean).join(", "));
   };
   return li;
 }
 
-// ---- The board: the columns side by side, a card for each session. On a
-// phone, one column fills the screen, and a row of four segments above it,
-// each with the count of its column, picks which.
+// gist is the first line of an answer, without the marks of its Markdown.
+function gist(text) {
+  const l = (text || "").split("\n").find((x) => /\w/.test(x) && !x.startsWith("```")) || "";
+  return l.replace(/^[\s#>*-]+/, "").replace(/\*\*|`/g, "");
+}
+
+// ---- The board, on a wide screen: the columns side by side, a card for each
+// session.
 
 function boardView() {
-  let current = null;
-  const track = el("div", { class: "board-track" });
-  const segs = el("div", { class: "segs", role: "group", "aria-label": "Columns" });
   const cols = GROUPS.map(([k, label]) => {
     const ul = el("ul", { class: "sessions" });
     const count = el("span", { class: "count" });
     const none = el("p", { class: "none", text: "None" });
-    const head = el("h2", { id: `col-${k}`, tabindex: "-1" }, label, " ", count);
-    const section = el("section", { class: `column c-${k}`, "aria-labelledby": `col-${k}` }, head, none, ul);
-    const n = el("span", { class: "n" });
-    const seg = el("button", { type: "button", class: `seg s-${k}`, "aria-pressed": "false" }, n, el("span", { class: "l", text: label }));
-    seg.onclick = () => show(k);
-    track.append(section);
-    segs.append(seg);
-    return { k, label, ul, count, none, section, seg, n };
+    const section = el("section", { class: "column", "aria-labelledby": `col-${k}` },
+      el("h2", { id: `col-${k}` }, label, " ", count), none, ul);
+    return { k, ul, count, none, section };
   });
   const name = el("h1", { class: "sr-only", tabindex: "-1", text: "Board" });
-  // show puts a column in sight, on a phone the only one.
-  function show(k) {
-    current = k;
-    for (const c of cols) {
-      c.section.classList.toggle("current", c.k === k);
-      c.seg.setAttribute("aria-pressed", String(c.k === k));
-    }
-  }
   return {
-    root: el("div", { class: "board" }, name, segs, track),
+    root: el("div", { class: "board" }, name, el("div", { class: "board-track" }, cols.map((c) => c.section))),
     focus: name,
     update() {
       for (const c of cols) {
-        let items = snap.sessions.filter((s) => lane(s) === c.k);
-        if (c.k === "needs") items = [...items].sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
-        const n = items.length;
-        set(c.count, String(n));
-        set(c.n, String(n));
-        c.seg.setAttribute("aria-label", `${c.label}, ${n} card${n === 1 ? "" : "s"}`);
-        c.seg.classList.toggle("hot", c.k === "needs" && n > 0);
-        c.seg.classList.toggle("empty", n === 0);
-        c.none.hidden = n > 0;
+        const items = inLane(c.k);
+        set(c.count, String(items.length));
+        c.none.hidden = items.length > 0;
         sync(c.ul, items, (s) => s.id, row, (li, s) => li.paint(s, null));
       }
-      // It opens on the first column with something in it.
-      if (!current && snap.sessions.length) current = (cols.find((x) => !x.none.hidden) || cols[0]).k;
-      show(current || "needs");
     },
   };
 }
@@ -497,339 +520,665 @@ function emptyView() {
   };
 }
 
-// ---- One session: what it asks, what it is doing, what it said.
+// ---- What the agent did, in words.
 
-// wantsWords tells the choice after which the agent waits for you to say
-// what to do instead.
-const wantsWords = (label) => /\btell\b/i.test(label);
+// KINDS tells the tools of the agents apart by name, the first that fits: the
+// verb, and what is counted. Those with a "one" count each file once.
+const KINDS = [
+  { is: /^(askuserquestion|ask_user)/i, all: () => "asked you" },
+  { is: /^exitplanmode/i, all: () => "showed its plan" },
+  { is: /todo|^task(create|update|list|get)|update_plan/i, verb: "Updated its list", all: () => "updated its list" },
+  { is: /^(agent|task)$/i, verb: "Started", all: (n) => `started ${many(n, "subagent", "subagents")}` },
+  { is: /web|fetch|url|browser/i, verb: "Looked up", all: (n) => `looked up ${many(n, "page", "pages")}` },
+  { is: /bash|shell|exec|command|terminal/i, verb: "Ran", all: (n) => `ran ${many(n, "command", "commands")}` },
+  { is: /edit|write|replace|patch|create|delete|move/i, verb: "Edited", one: true, all: (n) => `edited ${many(n, "file", "files")}` },
+  { is: /read|view|cat$/i, verb: "Read", one: true, all: (n) => `read ${many(n, "file", "files")}` },
+  { is: /grep|glob|search|find|list|^ls$/i, verb: "Searched", all: (n) => (n === 1 ? "searched" : `searched ${n} times`) },
+  { is: /./, all: (n) => `used ${many(n, "other tool", "other tools")}` },
+];
+const kindOf = (tool) => KINDS.find((k) => k.is.test(tool.name)) || KINDS.at(-1);
 
-function sessionView(id) {
-  let s = null;
-
-  // Who it is and where it stands, always in sight.
-  const name = el("h1", { class: "name", tabindex: "-1" });
-  const where = el("p", { class: "where" });
-  const badge = el("span", { class: "badge", "aria-hidden": "true" });
-  const stateText = el("span");
-  // How much it changed, near the top: on a wide screen it goes down to
-  // the changes, on a phone to their page.
-  const toChanges = el("a", { class: "to-changes" });
-  toChanges.onclick = (e) => {
-    if (!wide.matches) return;
-    e.preventDefault();
-    changes.root.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    changes.focus();
-  };
-  const head = el("header", { class: "head" },
-    el("a", { class: "back", href: "#" }, el("span", { "aria-hidden": "true", text: "‹" }), el("span", { class: "sr-only", text: "All sessions" })),
-    el("div", { class: "grow" }, name, where, el("p", { class: "state" }, badge, stateText, toChanges)));
-
-  // What it asks: the question, what it is about, and its choices.
-  const askText = el("p", { class: "ask-text" });
-  const toolName = el("p", { class: "tool-name" });
-  const toolDetail = el("pre", { class: "tool-detail" });
-  const tool = el("div", { class: "tool" }, toolName, toolDetail);
-  const legend = el("legend", { class: "prompt" });
-  const options = el("div", { class: "options" });
-  const reason = el("textarea", { id: `why-${id}`, rows: 2 });
-  const reasonBox = el("div", { class: "reason", hidden: true },
-    el("label", { for: `why-${id}`, text: "What should it do instead? It gets this once it has your answer." }), reason);
-  const answer = el("button", { type: "submit", class: "primary" });
-  const choices = el("form", { class: "choices" }, el("fieldset", {}, legend, options), reasonBox, answer);
-  const noMenu = el("p", { class: "note" });
-  const ask = el("section", { class: "ask", "aria-labelledby": `ask-${id}` },
-    el("h2", { id: `ask-${id}`, text: "It asks" }), askText, tool, choices, noMenu);
-  let picked = null;
-  let menuKey = "";
-  choices.onchange = () => {
-    const r = choices.querySelector("input:checked");
-    picked = r ? { index: +r.value, label: r.dataset.label } : null;
-    paintAnswer();
-  };
-  reason.oninput = () => paintAnswer();
-  function paintAnswer() {
-    const words = !!picked && wantsWords(picked.label);
-    reasonBox.hidden = !words;
-    const told = words && reason.value.trim();
-    answer.disabled = !picked;
-    set(answer, !picked ? "Pick an answer"
-      : told ? `Answer “${short(picked.label.split(",")[0], 30)}” and tell it`
-      : `Answer “${short(picked.label, 40)}”`);
-    answer.setAttribute("aria-label", picked ? `Answer ${picked.label}${told ? ", then tell it what to do" : ""}, to ${s?.name}` : "Pick an answer first");
+// steps says in one line what a run of tools did.
+function steps(tools) {
+  const by = new Map();
+  for (const t of tools) {
+    const k = kindOf(t);
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(t.detail || "");
   }
-  choices.onsubmit = async (e) => {
-    e.preventDefault();
-    if (!picked || !s) return;
-    const p = picked;
-    const words = wantsWords(p.label) ? reason.value.trim() : "";
-    answer.disabled = true;
-    const ok = await act(s, "choose", { index: p.index, text: p.label }, `Answered ${s.name}: “${short(p.label, 60)}”.`);
-    if (ok) {
-      picked = null;
-      reason.value = "";
-      for (const r of choices.querySelectorAll("input")) r.checked = false;
-      if (words) tellAfter(words);
+  const text = [...by].map(([k, d]) => k.all(k.one ? new Set(d).size : d.length)).join(", ");
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+// inProject writes a path as the project sees it.
+function inProject(s, detail) {
+  const at = detail.startsWith("/") && !/\s/.test(detail) ? detail.lastIndexOf(`/${s.project}/`) : -1;
+  return at < 0 ? detail : detail.slice(at + s.project.length + 2);
+}
+
+// ---- The agent's screen: its text, with its colours.
+
+const BASE = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+
+// ansi256 gives a colour of the 256 a terminal has.
+function ansi256(n) {
+  if (n < 16) return `var(--a-${BASE[n % 8]})`;
+  if (n > 231) return `rgb(${Array(3).fill(8 + (n - 232) * 10)})`;
+  const c = (v) => (v ? 55 + v * 40 : 0);
+  n -= 16;
+  return `rgb(${c(Math.floor(n / 36))},${c(Math.floor(n / 6) % 6)},${c(n % 6)})`;
+}
+
+// sgr brings a style up to date with the numbers of an escape sequence.
+function sgr(st, codes) {
+  const p = codes.split(/[;:]/).map(Number);
+  for (let i = 0; i < p.length; i++) {
+    const n = p[i];
+    if (n === 0) st = {};
+    else if (n === 1) st = { ...st, bold: true };
+    else if (n === 2) st = { ...st, dim: true };
+    else if (n === 3) st = { ...st, italic: true };
+    else if (n === 4) st = { ...st, under: true };
+    else if (n === 7) st = { ...st, turned: true };
+    else if (n === 22) st = { ...st, bold: false, dim: false };
+    else if (n === 23) st = { ...st, italic: false };
+    else if (n === 24) st = { ...st, under: false };
+    else if (n === 27) st = { ...st, turned: false };
+    else if (n === 38 || n === 48) {
+      const k = n === 38 ? "fg" : "bg";
+      if (p[i + 1] === 5) { st = { ...st, [k]: ansi256(p[i + 2]) }; i += 2; }
+      else if (p[i + 1] === 2) { st = { ...st, [k]: `rgb(${p.slice(i + 2, i + 5)})` }; i += 4; }
+    } else if (n === 39) st = { ...st, fg: null };
+    else if (n === 49) st = { ...st, bg: null };
+    else if (n >= 30 && n < 38 || n >= 90 && n < 98) st = { ...st, fg: ansi256(n % 10) };
+    else if (n >= 40 && n < 48 || n >= 100 && n < 108) st = { ...st, bg: ansi256(n % 10) };
+  }
+  return st;
+}
+
+// drawScreen sets a screen as lines of styled text.
+function drawScreen(text) {
+  const out = [];
+  let st = {};
+  for (const line of text.split("\n")) {
+    const spans = [];
+    for (const [i, part] of line.split(/\x1b\[([\d;:]*)m/).entries()) {
+      if (i % 2) { st = sgr(st, part); continue; }
+      const t = part.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[\d;?]*[A-Za-z]/g, "");
+      if (t) spans.push({ t, st });
     }
-    paintAnswer();
-  };
-  // tellAfter sends what to do instead once the menu has left the screen;
-  // if it does not go, it is put back in the message box.
-  async function tellAfter(msg) {
-    for (let i = 0; i < 20 && current()?.choices?.length; i++) await new Promise((r) => setTimeout(r, 250));
-    const now = current();
-    if (!now || !(await act(now, "send", { text: msg }, `Told ${now.name}: “${short(msg, 60)}”.`))) {
-      if (!text.value.trim()) text.value = msg;
+    while (spans.length && !spans.at(-1).st.bg) {
+      const last = spans.at(-1);
+      last.t = last.t.trimEnd();
+      if (last.t) break;
+      spans.pop();
     }
+    if (!spans.length && !out.length) continue;
+    for (const { t, st } of spans) {
+      const e = document.createElement("span");
+      e.textContent = t;
+      const [fg, bg] = st.turned ? [st.bg || "var(--night)", st.fg || "var(--term)"] : [st.fg, st.bg];
+      if (fg) e.style.color = fg;
+      if (bg) e.style.background = bg;
+      if (st.bold) e.style.fontWeight = "700";
+      if (st.dim) e.style.opacity = ".65";
+      if (st.italic) e.style.fontStyle = "italic";
+      if (st.under) e.style.textDecoration = "underline";
+      out.push(e);
+    }
+    out.push("\n");
   }
-  const current = () => snap.sessions.find((x) => x.id === id) || null;
+  while (out.at(-1) === "\n") out.pop();
+  return out;
+}
 
-  // What it is doing now: its screen, live. On a phone, while it asks, the
-  // screen is folded: the question says the same.
-  const nowText = el("p", { class: "now-text" });
-  const screen = el("pre", { class: "screen", tabindex: "0" });
-  const fresh = el("button", { type: "button", class: "ghost small", hidden: true }, "Show what is new on its screen");
-  let drawn = (() => { try { return localStorage.getItem("drawn") === "1"; } catch { return false; } })();
-  // A switch: plain text, or the screen with the agent's own layout.
-  const how = el("button", { type: "button", role: "switch", class: "switch" },
-    el("span", { class: "track", "aria-hidden": "true" }, el("span", { class: "thumb" })), "Exact layout");
-  how.onclick = () => {
-    drawn = !drawn;
-    try { localStorage.setItem("drawn", drawn ? "1" : "0"); } catch { /* this page only */ }
-    paintScreen(true);
-  };
-  const fold = el("button", { type: "button", class: "ghost small fold", "aria-controls": `screen-${id}` });
-  const interrupt = el("button", { type: "button", class: "ghost small" }, "Interrupt");
-  const nowBox = el("div", { class: "now-box", id: `screen-${id}` }, nowText, screen, el("div", { class: "row" }, fresh, how));
-  // Interrupting is asked twice: it stops the agent's turn.
-  const stopText = el("span");
-  const stopYes = el("button", { type: "button", class: "danger" }, "Interrupt it");
-  const stopNo = el("button", { type: "button", class: "ghost" }, "Keep it going");
-  const stop = el("div", { class: "confirm", role: "group", "aria-label": "Interrupt", hidden: true },
-    stopText, el("div", { class: "row" }, stopNo, stopYes));
-  interrupt.onclick = () => { stop.hidden = false; stopNo.focus(); };
-  stopNo.onclick = () => { stop.hidden = true; interrupt.focus(); };
-  stopYes.onclick = async () => {
-    stop.hidden = true;
-    if (s) await act(s, "interrupt", {}, `Interrupted ${s.name}.`);
-  };
-  const now = el("section", { class: "now folded", "aria-labelledby": `now-${id}` },
-    el("div", { class: "now-head" }, el("h2", { id: `now-${id}`, text: "On its screen now" }), el("div", { class: "row" }, fold, interrupt)),
-    stop, nowBox);
-  fold.onclick = () => { now.classList.toggle("folded"); paintFold(); };
-  function paintFold() {
-    const open = !now.classList.contains("folded");
-    set(fold, open ? "Hide its screen" : "Show its screen");
-    fold.setAttribute("aria-expanded", String(open));
+// LARGE and SMALL are the sizes, in pixels, the letters of a screen can have.
+// shortcut: a screen wider than about 100 columns scrolls sideways on a phone,
+// until cicoria can give the agent a narrower pane.
+const LARGE = 13;
+const SMALL = 6;
+
+// screenPanel shows the screen as the agent lays it out, in letters small
+// enough for its longest line to fit.
+function screenPanel() {
+  const page = el("code");
+  const screen = el("pre", { class: "screen", tabindex: "0", "aria-label": "Its screen" }, page);
+  const fresh = el("button", { type: "button", class: "ghost", hidden: true }, "Show what is new");
+  const root = el("section", { class: "panel p-screen", "aria-label": "Screen" }, fresh, screen);
+  let text = null;
+  let drawn;
+  // The screen is not changed under a reader who is in it: what is new waits
+  // for them to ask.
+  fresh.onclick = () => { paint(true); screen.focus(); };
+  screen.onblur = () => paint();
+  const atEnd = () => screen.scrollHeight - screen.scrollTop - screen.clientHeight < 40;
+  function size() {
+    if (!screen.clientWidth) return;
+    const end = atEnd();
+    const pad = getComputedStyle(screen);
+    const room = screen.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+    page.style.fontSize = `${LARGE}px`;
+    const fits = Math.floor(LARGE * room / page.offsetWidth * 10) / 10;
+    page.style.fontSize = `${Math.min(LARGE, Math.max(SMALL, fits))}px`;
+    if (end) screen.scrollTop = screen.scrollHeight;
   }
-  paintFold();
-  // The screen is not changed under a reader who is in it: what is new
-  // waits for them to ask.
-  screen.onblur = () => paintScreen();
-  function paintScreen(force = false) {
-    const t = s?.screen;
-    const want = t == null ? "Waiting for its screen…" : (drawn ? t : plain(t)) || "Its screen is empty.";
-    screen.classList.toggle("drawn", drawn);
-    how.setAttribute("aria-checked", String(drawn));
-    if (!force && document.activeElement === screen && screen.textContent && screen.textContent !== want) {
+  new ResizeObserver(size).observe(screen);
+  document.fonts?.ready.then(size);
+  function paint(force = false) {
+    if (text === drawn) return;
+    if (!force && drawn !== undefined && document.activeElement === screen) {
       fresh.hidden = false;
       return;
     }
+    const end = drawn === undefined || atEnd();
+    drawn = text;
     fresh.hidden = true;
-    set(screen, want);
+    const lines = text == null ? [] : drawScreen(text);
+    page.replaceChildren(...(lines.length ? lines : [text == null ? "Waiting for its screen…" : "Its screen is empty."]));
+    size();
+    if (end) screen.scrollTop = screen.scrollHeight;
   }
-  fresh.onclick = () => { paintScreen(true); screen.focus(); };
-
-  // What it said last.
-  const saidBody = el("div", { class: "prose" });
-  const said = el("section", { class: "said" }, el("h2", { text: "It said last" }), saidBody);
-
-  // Its changes: on a wide screen beside the rest, on a phone a page away.
-  // On a phone, a card that says what changed and opens the changes.
-  const ccCount = el("span", { class: "cc-count" });
-  const ccScope = el("span", { class: "cc-scope" });
-  const ccFiles = el("ul", { class: "cc-files" });
-  const ccMore = el("span", { class: "cc-more" });
-  const changesLink = el("a", { class: "changes-card" },
-    el("span", { class: "cc-head" }, el("span", { class: "cc-title", text: "Its changes" }), ccCount),
-    ccScope, ccFiles, ccMore, el("span", { class: "cc-go", "aria-hidden": "true", text: "›" }));
-  const links = el("div", { class: "links" }, changesLink);
-  let peekKey = "";
-  async function peek(s) {
-    const k = `${s.touched}|${s.status}`;
-    if (k === peekKey) return;
-    peekKey = k;
-    let files = [];
-    try {
-      const r = await api(`/api/sessions/${encodeURIComponent(id)}/changes`);
-      files = r.ok ? await r.json() : [];
-    } catch { return; }
-    sync(ccFiles, files.slice(0, 3), (f) => f.path,
-      () => el("li", {}, el("span", { class: "fmark" }), el("span", { class: "path" })),
-      (li, f) => {
-        li.firstChild.className = `fmark m-${f.mark === "?" ? "new" : f.mark}`;
-        set(li.firstChild, markName(f.mark));
-        set(li.lastChild, f.path);
-      });
-    ccFiles.hidden = !files.length;
-    set(ccMore, files.length > 3 ? `and ${files.length - 3} more` : "");
-    ccMore.hidden = files.length <= 3;
-    set(ccCount, files.length ? `${files.length} file${files.length === 1 ? "" : "s"}` : "none yet");
-  }
-  const changes = changesPanel(id);
-
-  // Its queue.
-  const qCount = el("span", { class: "count" });
-  const qList = el("ol", { class: "queue" });
-  const qHead = el("h2", {});
-  const qNote = el("p", { class: "note", text: "cicoria holds these back until you let the queue go there." });
-  const queue = el("section", { class: "queued" }, qHead, qNote, qList);
-
-  // The composer, with the receipts of what was done. Its buttons keep
-  // their place and their look, whatever the agent is doing.
-  const rList = el("ol", { class: "receipts", "aria-label": "What you did from this page" });
-  const text = el("textarea", { id: `msg-${id}`, rows: 2, enterkeyhint: "send" });
-  const label = el("label", { for: `msg-${id}`, class: "sr-only" });
-  const why = el("p", { class: "note why" });
-  const later = el("button", { type: "button" }, "Queue");
-  const send = el("button", { type: "button", class: "primary" }, "Send now");
-  const composer = el("form", { class: "composer" }, rList, label, text, why, el("div", { class: "row end" }, later, send));
-  composer.onsubmit = (e) => e.preventDefault();
-  const submit = async (how) => {
-    const msg = text.value.trim();
-    if (!msg || !s) return;
-    const ok = how === "send"
-      ? await act(s, "send", { text: msg }, `Sent to ${s.name}: “${short(msg, 60)}”.`)
-      : await act(s, "queue", { text: msg }, `Queued for ${s.name}: “${short(msg, 60)}”.`);
-    if (ok) text.value = "";
+  return {
+    root,
+    update(s) {
+      root.classList.toggle("light", snap.light);
+      text = s.screen ?? (s.running ? null : "");
+      paint();
+    },
   };
-  send.onclick = () => submit("send");
-  later.onclick = () => submit("queue");
-  text.onkeydown = (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      (send.hidden || send.disabled ? later : send).click();
+}
+
+// ---- The conversation.
+
+// dress finishes the HTML of an answer: links open apart, tables and code
+// scroll on their own, and code can be copied.
+function dress(root) {
+  for (const a of root.querySelectorAll("a")) {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
+  for (const t of root.querySelectorAll("table")) {
+    const box = el("div", { class: "wide", tabindex: "0", role: "region", "aria-label": "Table" });
+    t.replaceWith(box);
+    box.append(t);
+  }
+  for (const pre of root.querySelectorAll("pre")) {
+    const box = el("div", { class: "code" });
+    const b = el("button", { type: "button", class: "copy" }, "Copy");
+    b.onclick = async () => {
+      set(b, await copy(pre.textContent) ? "Copied" : "Select it to copy");
+      setTimeout(() => set(b, "Copy"), 2000);
+    };
+    pre.tabIndex = 0;
+    pre.replaceWith(box);
+    box.append(pre, b);
+  }
+}
+
+// copy works over plain HTTP too, where the page has no clipboard.
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const t = el("textarea", { class: "sr-only", readonly: true });
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    const ok = document.execCommand("copy");
+    t.remove();
+    return ok;
+  }
+}
+
+function threadPanel(id) {
+  const list = el("ol", { class: "thread" });
+  const none = el("p", { class: "empty" });
+  const scroller = el("div", { class: "scroller", tabindex: "0", role: "region", "aria-label": "Conversation" }, none, list);
+  const down = el("button", { type: "button", class: "down", hidden: true }, "See what is new");
+  const root = el("section", { class: "panel p-chat", "aria-label": "Conversation" }, scroller, down);
+  let follow = true; // the end is in sight, and is kept there
+  let landed = false;
+  let last = "";
+  const end = () => { scroller.scrollTop = scroller.scrollHeight; down.hidden = true; };
+  scroller.onscroll = () => {
+    if (!scroller.clientHeight) return;
+    follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60;
+    if (follow) down.hidden = true;
+  };
+  down.onclick = () => { follow = true; end(); scroller.focus({ preventScroll: true }); };
+  new ResizeObserver(() => { if (follow && landed) end(); }).observe(scroller);
+
+  // land opens a conversation at its end, or where a long last answer starts.
+  function land() {
+    if (!scroller.clientHeight || !list.children.length) return;
+    landed = true;
+    end();
+    const n = list.lastElementChild;
+    if (n.classList.contains("agent") && n.offsetHeight > scroller.clientHeight) scroller.scrollTop = n.offsetTop - 12;
+  }
+
+  function items(s) {
+    const out = [];
+    const all = threads.get(id) || [];
+    // The tool at work, or that waits for your answer, is not done yet.
+    const e = all.at(-1);
+    const open = e?.kind === "tool" && s.tool && e.tool.name === s.tool.name && e.tool.detail === s.tool.detail;
+    for (const e of open ? all.slice(0, -1) : all) {
+      const run = out.at(-1);
+      if (e.kind !== "tool") out.push({ key: `e${e.n}`, kind: e.kind, e });
+      else if (run?.kind === "steps") run.tools.push(e.tool);
+      else out.push({ key: `t${e.n}`, kind: "steps", tools: [e.tool] });
     }
+    if (s.status === "working") out.push({ key: "live", kind: "live" });
+    s.queue.forEach((m, i) => out.push({ key: `q${i}\u0000${m}`, kind: "queued", m, i }));
+    return out;
+  }
+
+  const draw = {
+    user() {
+      const text = el("p", { class: "text" });
+      const at = el("time");
+      const li = el("li", { class: "user" }, el("span", { class: "sr-only", text: "You: " }), text, at);
+      li.paint = ({ e }) => { set(text, (e.text || "").trim()); set(at, clock(e.at)); };
+      return li;
+    },
+    agent() {
+      const li = el("li", { class: "agent prose" });
+      let html = null;
+      li.paint = ({ e }) => {
+        if (e.html === html) return;
+        html = e.html;
+        li.innerHTML = html;
+        dress(li);
+      };
+      return li;
+    },
+    answer() {
+      const text = el("p");
+      const li = el("li", { class: "answer" }, text);
+      li.paint = ({ e }) => set(text, `You answered: ${e.text}`);
+      return li;
+    },
+    note() {
+      const text = el("p");
+      const li = el("li", { class: "said-of" }, text);
+      li.paint = ({ e }) => set(text, e.text);
+      return li;
+    },
+    steps() {
+      const does = el("span");
+      const only = el("code");
+      const sum = el("summary", {}, does, only);
+      const rows = el("ol");
+      const li = el("li", { class: "steps" }, el("details", {}, sum, rows));
+      li.paint = ({ tools }, s) => {
+        // One tool on its own says what it did.
+        const [t] = tools;
+        const alone = tools.length === 1 && t.detail;
+        set(does, alone ? kindOf(t).verb || t.name : steps(tools));
+        only.hidden = !alone;
+        set(only, alone ? inProject(s, t.detail) : "");
+        sync(rows, tools.map((t, i) => ({ t, i })), ({ i }) => i,
+          () => el("li", {}, el("span", { class: "verb" }), el("code")),
+          (row, { t }) => {
+            set(row.firstChild, kindOf(t).verb || t.name);
+            set(row.lastChild, inProject(s, t.detail || ""));
+            row.lastChild.hidden = !t.detail;
+          });
+      };
+      return li;
+    },
+    live() {
+      const text = el("p", { class: "text" });
+      const detail = el("code");
+      const li = el("li", { class: "live" }, el("span", { class: "badge", "aria-hidden": "true" }), el("div", {}, text, detail));
+      li.paint = (_, s) => {
+        li.firstChild.className = `badge ${mark(s)}`;
+        set(text, s.stalled ? "Quiet for a while: look at its screen" : s.tool ? `Using ${s.tool.name}` : "Working");
+        detail.hidden = !s.tool?.detail;
+        set(detail, inProject(s, s.tool?.detail || ""));
+      };
+      return li;
+    },
+    queued() {
+      const text = el("p", { class: "text" });
+      const why = el("span");
+      const back = el("button", { type: "button", class: "ghost" }, "Take back");
+      const li = el("li", { class: "user queued" }, text, el("p", { class: "under" }, why, back));
+      li.paint = ({ m, i }, s) => {
+        set(text, m);
+        set(why, s.paused ? "Held back in cicoria" : i ? `Queued, number ${i + 1}` : "Queued, goes next");
+        back.setAttribute("aria-label", `Take back: ${short(m, 60)}`);
+        back.onclick = () => act(s, "unqueue", { index: i, text: m }, "Taken back.");
+      };
+      return li;
+    },
   };
+
+  return {
+    root,
+    end() { follow = true; end(); },
+    // shown is told when the tab comes back in sight.
+    shown() { if (!landed) land(); else if (follow) end(); },
+    update(s) {
+      const all = items(s);
+      const now = `${s.rev}`;
+      const news = last && now !== last;
+      last = now;
+      none.hidden = all.length > 0;
+      set(none, s.reports
+        ? "Nothing said yet since cicoria started. What you ask and what it answers shows here."
+        : "This agent does not tell cicoria what it says: look at its screen. What you send it from cicoria shows here.");
+      sync(list, all, (x) => x.key, (x) => draw[x.kind](), (li, x) => li.paint(x, s));
+      if (!landed) { land(); return; }
+      if (follow) { end(); return; }
+      if (news) down.hidden = false;
+    },
+  };
+}
+
+// ---- One session.
+
+// wantsWords tells the choice after which the agent waits for you to say
+// what to do instead.
+const wantsWords = (label) => /\btell\b/i.test(label) || isField(label);
+// isField tells the choice that is itself a field to write the answer in.
+const isField = (label) => /^(\[.\] )?type (something|your|here)\b/i.test(label);
+
+// SETTLE is how long a question is on the page before a tap answers it, so
+// that one that opens under a finger answers nothing. A guess.
+const SETTLE = 700;
+
+// askCard is what the agent asks, and its choices, each a button.
+function askCard(id, current, box) {
+  const what = el("p", { class: "ask-text" });
+  const tool = el("p", { class: "tool-name" });
+  const detail = el("pre", { class: "tool-detail", tabindex: "0", "aria-label": "What it wants to do" });
+  const prompt = el("p", { class: "prompt" });
+  const options = el("div", { class: "options", role: "group", "aria-label": "Answers" });
+  const note = el("p", { class: "note" });
+  const later = el("button", { type: "button", class: "ghost to-box", onclick: () => box.focus() }, "Write a message for later");
+  const words = el("textarea", { id: `why-${id}`, rows: 2 });
+  const give = el("button", { type: "submit", class: "primary" }, "Answer");
+  const back = el("button", { type: "button", class: "ghost" }, "Other answers");
+  const instead = el("form", { class: "instead", hidden: true },
+    el("label", { for: `why-${id}`, text: "What do you want to tell it?" }), words, el("div", { class: "row" }, back, give));
+  const fold = el("button", { type: "button", class: "fold", "aria-controls": `ask-${id}` });
+  const body = el("div", { class: "ask-body", id: `ask-${id}` }, what, tool, detail, prompt, options, instead, note, later);
+  const root = el("section", { class: "ask", "aria-label": "It asks", hidden: true }, fold, body);
+  let key = "";
+  let picked = null;
+  let timer = 0;
+
+  let held = -1; // the choice that had focus when it was locked or drawn again
+  const hold = () => {
+    const i = [...options.children].indexOf(document.activeElement);
+    if (i >= 0) held = i;
+  };
+  const lock = (on) => {
+    if (on) hold();
+    for (const b of [...options.children, give]) b.disabled = on;
+    if (on) return;
+    // Focus goes back to its place, unless the user took it elsewhere.
+    if (held >= 0 && document.activeElement === document.body) options.children[held]?.focus();
+    held = -1;
+  };
+  let unfolded = true;
+  const open = (on) => {
+    unfolded = on;
+    body.hidden = !on;
+    fold.setAttribute("aria-expanded", String(on));
+    const s = current();
+    set(fold, on || !s ? "It asks" : `It asks: ${short(asks(s), 80)}`);
+  };
+  fold.onclick = () => open(!unfolded);
+  const choose = async (index, label, message) => {
+    const s = current();
+    if (!s) return;
+    lock(true);
+    const field = isField(label);
+    const ok = await act(s, "choose", { index, text: label, words: field ? message : "" }, // The conversation, or the box itself, shows it.
+      s.reports ? "" : `Answered: ${short(field ? message : label, 60)}`);
+    if (ok && message && !field) tell(message);
+    // Taken, the question leaves the page; if it does not, it can be
+    // answered again.
+    clearTimeout(timer);
+    timer = setTimeout(() => lock(false), ok ? 4000 : 0);
+    return ok;
+  };
+  // tell sends what to do instead once the menu has left the screen; if it
+  // does not go, it is put back in the message box, after what is there.
+  async function tell(msg) {
+    for (let i = 0; i < 20 && current()?.choices?.length; i++) await new Promise((r) => setTimeout(r, 250));
+    const s = current();
+    if (!s || !(await act(s, "send", { text: msg }, "Sent."))) box.write(msg);
+  }
+  const pick = (p) => {
+    picked = p;
+    instead.hidden = !p;
+    options.hidden = later.hidden = !!p;
+    words.required = !!p && isField(p.label);
+    if (p) words.focus();
+  };
+  back.onclick = () => { pick(null); options.firstElementChild?.focus(); };
+  instead.onsubmit = async (e) => {
+    e.preventDefault();
+    const p = picked, text = words.value;
+    const ok = await choose(p.index, p.label, text.trim());
+    // What was written or picked meanwhile stays.
+    if (ok && words.value === text && (!picked || picked === p)) words.value = "";
+  };
+
+  return {
+    root,
+    open,
+    update(s) {
+      const needs = group(s) === "needs";
+      root.hidden = !needs;
+      if (!needs) { key = ""; held = -1; return; }
+      const menu = s.control && s.running && s.choices?.length ? s.choices : [];
+      const now = JSON.stringify([s.since, s.question, s.prompt, s.tool, menu]);
+      if (now === key) return;
+      key = now;
+      open(unfolded);
+      const named = s.tool && !asking(s);
+      set(what, named || !s.tool ? s.question || s.prompt || "It is waiting for you." : asks(s));
+      set(tool, named ? `${s.tool.name}, in ${s.path || s.project}` : "");
+      tool.hidden = !named;
+      set(detail, s.tool?.detail || "");
+      detail.hidden = !s.tool?.detail;
+      // The line above the choices is shown when it says more than the
+      // question and the command do.
+      set(prompt, s.prompt || "");
+      prompt.hidden = asking(s) || !s.question || !s.prompt || s.prompt === s.question || s.prompt.replace(/^\$ /, "") === s.tool?.detail;
+      pick(null);
+      hold();
+      options.replaceChildren(...menu.map((c, i) => {
+        // Of several answers, each is ticked, and the last button sends them.
+        const box = c.match(/^\[(.)\] (.*)$/);
+        return el("button", {
+          type: "button", class: box ? "tick" : menu[0][0] === "[" ? "submit" : "", "aria-pressed": box ? String(box[1] === "x") : null,
+          onclick: () => wantsWords(c) ? pick({ index: i, label: c }) : choose(i, c),
+        }, box ? box[2] : c);
+      }));
+      options.hidden = !menu.length;
+      set(note, menu.length ? "" : !s.control ? "Shared to watch: answer it in the terminal, or queue a message."
+        : "Answer it in your own words below, or look at its screen.");
+      note.hidden = !!menu.length;
+      later.hidden = !menu.length;
+      lock(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => lock(false), SETTLE);
+    },
+  };
+}
+
+// composer is the box to write to the agent. Empty, its button stops a turn;
+// written in, it sends, or queues what cannot go at once.
+function composer(id, current, sent) {
+  const text = el("textarea", { id: `msg-${id}`, rows: 1, autocomplete: "off" });
+  const label = el("label", { for: `msg-${id}`, class: "sr-only" });
+  const later = el("button", { type: "button", class: "later" }, "Queue");
+  const send = el("button", { type: "submit", class: "send", "aria-label": "Send now" });
+  const stop = el("button", { type: "button", class: "stop", "aria-label": "Stop its turn" });
+  const form = el("form", { class: "composer" }, label, text, later, send, stop);
+  // Stopping is asked twice: the agent leaves what it was doing.
+  const stopYes = el("button", { type: "button", class: "danger" }, "Stop it");
+  const stopNo = el("button", { type: "button", class: "ghost" }, "Keep going");
+  const sure = el("div", { class: "sure", role: "group", "aria-label": "Stop its turn", hidden: true },
+    el("p", { text: "Stop its turn? It waits for you then." }), stopNo, stopYes);
+  const why = el("p", { class: "why" });
+  const root = el("div", {}, why, sure, form);
+  const touch = window.matchMedia("(pointer: coarse)");
+  let busy = false;
+
+  text.value = kept.get(`draft:${id}`);
+  // grow gives the box the height of what is in it, for the browsers that do
+  // not do it from the style.
+  const grow = () => {
+    if (CSS.supports("field-sizing", "content")) return;
+    text.style.height = "auto";
+    text.style.height = `${text.scrollHeight + 2}px`;
+  };
+  const write = (value) => { text.value = value; text.oninput(); };
+  text.oninput = () => { kept.set(`draft:${id}`, text.value); grow(); paint(); };
+
+  async function go(how) {
+    const s = current();
+    const msg = text.value.trim();
+    if (!msg || !s || busy) return;
+    busy = true;
+    paint();
+    const ok = await act(s, how, { text: msg }, how === "send" ? "Sent." : "Queued.");
+    busy = false;
+    // What was written meanwhile stays.
+    if (ok && text.value.trim() === msg) write("");
+    paint();
+    if (ok) sent();
+  }
+  later.onclick = () => go("queue");
+  form.onsubmit = (e) => { e.preventDefault(); go("send"); };
+  // With a keyboard enter sends, as in a chat; on a phone it is a new line.
+  text.onkeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing || e.shiftKey || touch.matches && !e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    go(current()?.now ? "send" : "queue");
+  };
+  const ask = (on) => { sure.hidden = !on; form.hidden = on; };
+  stop.onclick = () => { ask(true); stopNo.focus(); };
+  stopNo.onclick = () => { ask(false); text.focus(); };
+  stopYes.onclick = async () => {
+    ask(false);
+    const s = current();
+    if (s) await act(s, "interrupt", {}, "Stopped.");
+  };
+
+  function paint() {
+    const s = current();
+    if (!s) return;
+    const g = group(s);
+    const written = !!text.value.trim();
+    const canStop = s.control && s.running && (g === "working" || g === "needs");
+    if (!canStop && !sure.hidden) ask(false);
+    stop.hidden = !canStop || written;
+    send.hidden = !s.now || !stop.hidden;
+    // An idle agent gets a queued message at once: one button does.
+    later.hidden = !written && s.now || !stop.hidden || s.now && g === "idle";
+    later.classList.toggle("primary", !s.now);
+    send.disabled = later.disabled = !written || busy;
+    set(why, !s.control ? "Shared to watch: you can queue messages for it."
+      : !s.running ? "It is not running: a message waits in the queue."
+      : written && !s.now ? "It goes in the queue, and is sent when the agent is ready."
+      : "");
+    why.hidden = !why.textContent;
+  }
+  return {
+    root,
+    write(value) { write(text.value.trim() ? `${text.value.trimEnd()}\n${value}` : value); },
+    focus() { form.classList.remove("aside"); text.focus(); },
+    update(s) {
+      set(label, `Message to ${s.name}`);
+      text.placeholder = group(s) === "needs" && s.now ? `Answer ${s.name}` : `Message ${s.name}`;
+      // A menu is answered with its choices: the box makes room for them,
+      // unless something is written in it.
+      form.classList.toggle("aside", group(s) === "needs" && !!s.choices?.length && s.control
+        && !text.value.trim() && document.activeElement !== text);
+      grow();
+      paint();
+    },
+  };
+}
+
+function sessionView(id) {
+  const current = () => snap.sessions.find((x) => x.id === id) || null;
+  let tab = null;
+
+  const name = el("h1", { class: "name", tabindex: "-1" });
+  const badge = el("span", { class: "badge", "aria-hidden": "true" });
+  const stateText = el("span");
+  const where = el("p", { class: "where" });
+  const head = el("header", { class: "head" },
+    el("a", { class: "back", href: "#", "aria-label": "All sessions" }),
+    el("div", { class: "grow" }, name, el("p", { class: "state" }, badge, stateText)), where);
+
+  const count = el("span", { class: "count" });
+  const tabs = [["chat", "Conversation"], ["screen", "Screen"], ["changes", "Changes"]].map(([k, text]) => {
+    const a = el("a", { href: link(id, k), class: `tab t-${k}` }, text, k === "changes" ? [" ", count] : null);
+    // Tabs take no step back: from any of them it goes to the list.
+    a.onclick = (e) => { e.preventDefault(); location.replace(a.href); };
+    return { k, a };
+  });
+
+  const chat = threadPanel(id);
+  const screen = screenPanel();
+  const changes = changesPanel(id);
+  const box = composer(id, current, () => chat.end());
+  const ask = askCard(id, current, box);
+  const foot = el("footer", { class: "foot" }, el("div", { class: "toast" }), ask.root, box.root);
 
   const gone = el("div", { class: "notice", hidden: true },
     el("h1", { text: "This session is not shared any more" }),
     el("p", {}, "It may have been closed, or its sharing turned off in cicoria. ", el("a", { href: "#", text: "See the shared sessions" })));
-  // The words come first and the agent's screen and changes after: the
-  // order a screen reader reads them in. Each side is a column when there
-  // is room.
-  const talk = el("div", { class: "talk" }, ask, said, queue);
-  const work = el("div", { class: "work" }, now, links, changes.root);
-  const panes = el("div", { class: "panes" }, talk, work);
-  const body = el("div", { class: "session" }, head, panes, composer);
-  const root = el("div", {}, body, gone);
+  const body = el("div", { class: "session" }, head, el("nav", { class: "tabs", "aria-label": "Views" }, tabs.map((t) => t.a)),
+    el("div", { class: "panels" }, chat.root, screen.root, changes.root), foot);
+
+  // place shows a tab: without one named, what tells most of the agent.
+  function place(s) {
+    const t = tab || (s.reports ? "chat" : "screen");
+    if (body.dataset.tab === t) return;
+    body.dataset.tab = t;
+    for (const x of tabs) {
+      if (x.k === t) x.a.setAttribute("aria-current", "page");
+      else x.a.removeAttribute("aria-current");
+    }
+    // The question makes room for what was opened to look at.
+    ask.open(chat.root.getClientRects().length > 0);
+    if (t === "chat") chat.shown();
+  }
 
   return {
-    root,
+    id,
+    root: el("div", { class: "holder" }, body, gone),
     focus: name,
+    show(t) { tab = t; this.update(); },
     update() {
-      s = current();
+      const s = current();
       body.hidden = !s;
-      gone.hidden = !!s;
+      gone.hidden = !!s || !loaded;
       if (!s) return;
-      const g = group(s);
-      body.className = `session s-${g}`;
+      place(s);
       set(name, s.name);
-      set(where, [`${s.agent} in ${s.path || s.project}`, s.worktree && `worktree ${s.worktree}`, s.branch !== s.worktree && s.branch && `on ${s.branch}`, !s.control && "watch only"].filter(Boolean).join(", "));
       badge.className = `badge ${mark(s)}`;
       set(stateText, state(s));
-      interrupt.hidden = !(s.control && s.running && (g === "working" || g === "needs"));
-      if (interrupt.hidden) stop.hidden = true;
-      set(stopText, `Interrupt ${s.name}? It stops what it is doing and waits for you.`);
-
-      // The question, while there is one.
-      const needs = g === "needs";
-      ask.hidden = !needs;
-      set(askText, s.question || s.prompt || "It is waiting for you.");
-      // The menu's own line goes with its choices when the question said
-      // something else.
-      set(legend, s.prompt || s.question || "Choices");
-      // It is shown when it says more than the question above it.
-      legend.className = s.prompt && s.question && s.prompt !== s.question ? "prompt" : "sr-only";
-      tool.hidden = !needs || !s.tool;
-      set(toolName, s.tool ? `${s.tool.name}, in ${s.path || s.project}` : "");
-      toolDetail.hidden = !s.tool?.detail;
-      set(toolDetail, s.tool?.detail || "");
-      const menu = needs && s.control && s.running && s.choices?.length ? s.choices : null;
-      choices.hidden = !menu;
-      const key = menu ? menu.join("\n") : "";
-      if (key !== menuKey) {
-        menuKey = key;
-        picked = null;
-        options.replaceChildren(...(menu || []).map((c, i) => {
-          const r = el("input", { type: "radio", name: `choice-${id}`, value: String(i), id: `c-${id}-${i}` });
-          r.dataset.label = c;
-          return el("label", { class: "option", for: `c-${id}-${i}` }, r, el("span", { text: c }));
-        }));
-      }
-      paintAnswer();
-      noMenu.hidden = !needs || !!menu;
-      set(noMenu, !s.control ? "Shared to watch: answer it in the terminal, or queue a message."
-        : "Answer it in your own words below, or look at its screen for what it waits for.");
-
-      // What it is doing.
-      const busy = doing(s);
-      nowText.hidden = !busy;
-      set(nowText, busy);
-      paintScreen();
-
-      said.hidden = !s.answer;
-      if (saidBody.dataset.text !== (s.answer || "")) {
-        saidBody.dataset.text = s.answer || "";
-        saidBody.replaceChildren(...prose(s.answer || ""));
-      }
-
-      changesLink.href = `#/s/${encodeURIComponent(id)}/changes`;
-      toChanges.href = changesLink.href;
-      toChanges.hidden = !s.touched;
-      set(toChanges, `${s.touched} file${s.touched === 1 ? "" : "s"} changed`);
-      set(ccScope, s.fromStart ? "Since the session started" : "Not committed yet");
-      if (!wide.matches) peek(s);
-      changes.update(s, wide.matches);
-
-      queue.hidden = !s.queue.length;
-      set(qCount, String(s.queue.length));
-      qHead.replaceChildren(s.paused ? "Queued, held back" : "Queued for its next turn", " ", qCount);
-      qNote.hidden = !s.paused;
-      sync(qList, s.queue.map((m, i) => ({ m, i })), ({ m, i }) => `${i}\u0000${m}`,
-        () => {
-          const t = el("span", { class: "msg" });
-          const b = el("button", { type: "button", class: "ghost small" }, "Take back");
-          const li = el("li", {}, t, b);
-          li.t = t;
-          li.b = b;
-          return li;
-        },
-        (li, { m, i }) => {
-          set(li.t, m);
-          li.b.setAttribute("aria-label", `Take back: ${short(m, 60)}`);
-          li.b.onclick = () => act(s, "unqueue", { index: i, text: m }, `Took back from ${s.name}: “${short(m, 60)}”.`);
-        });
-      // With nothing to read beside it, the screen takes the width.
-      panes.classList.toggle("alone", ask.hidden && said.hidden && queue.hidden);
-
-      set(label, `Message to ${s.name}`);
-      text.placeholder = needs && !s.choices?.length ? `Answer ${s.name}…` : `Message to ${s.name}…`;
-      send.hidden = !(s.control && s.running);
-      // Typed into a menu, a message could pick one of its choices.
-      const menuUp = needs && !!s.choices?.length;
-      send.disabled = menuUp;
-      set(why, !s.control ? "Shared to watch: you can queue messages. To answer, send at once or interrupt, give this page control in cicoria."
-        : !s.running ? "It is not running: a message waits in the queue."
-        : menuUp ? "Send now waits until you pick an answer above."
-        : "");
-      why.hidden = !why.textContent;
-
-      const rs = receipts.get(id) || [];
-      rList.hidden = !rs.length;
-      sync(rList, rs, (r) => r.n,
-        (r) => el("li", { class: r.failed ? "failed" : "" },
-          el("time", { text: r.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }), " ", r.text),
-        () => {});
+      set(where, [`${s.agent} in ${s.path || s.project}`, s.worktree && `worktree ${s.worktree}`,
+        s.branch !== s.worktree && s.branch && `on ${s.branch}`, !s.control && "watch only"].filter(Boolean).join(", "));
+      set(count, s.changed || s.touched ? String(s.changed || s.touched) : "");
+      ask.update(s);
+      box.update(s);
+      chat.update(s);
+      screen.update(s);
+      changes.update(s, changes.root.getClientRects().length > 0);
     },
   };
 }
@@ -848,9 +1197,9 @@ function changesPanel(id) {
   let loading = false;
   const scope = el("p", { class: "hint" });
   const count = el("span", { class: "count" });
-  const title = el("h2", { id: `ch-${id}`, tabindex: "-1" }, "Its changes ", count);
+  const title = el("h2", { id: `ch-${id}` }, "Its changes ", count);
   const body = el("div", { class: "changes-body" });
-  const root = el("section", { class: "changes-pane", "aria-labelledby": `ch-${id}` },
+  const root = el("section", { class: "panel p-changes", "aria-labelledby": `ch-${id}` },
     el("div", { class: "ch-head" }, title, scope), body);
 
   async function load() {
@@ -884,6 +1233,11 @@ function changesPanel(id) {
     await load();
     body.querySelector(".to-files")?.focus();
   }
+  // next opens the file after this one, to read the changes in a row.
+  function next(path) {
+    const f = files[files.findIndex((x) => x.path === path) + 1];
+    return f && el("button", { type: "button", class: "ghost", onclick: () => { root.scrollTop = 0; open(f.path); } }, "Next file");
+  }
   function paint() {
     // Focus stays on the file it was on.
     const had = body.contains(document.activeElement) ? document.activeElement.dataset.path : undefined;
@@ -893,14 +1247,14 @@ function changesPanel(id) {
     } else if (diff) {
       body.replaceChildren(
         el("div", { class: "diff-head" },
-          el("button", { type: "button", class: "ghost small to-files", onclick: () => {
+          el("button", { type: "button", class: "ghost to-files", onclick: () => {
             const was = diff.path;
             diff = null;
             filesKey = "";
             paint();
             body.querySelector(`[data-path="${CSS.escape(was)}"]`)?.focus();
           } }, "‹ All files"),
-          el("h3", { class: "path", text: diff.path })),
+          el("h3", { class: "path", text: diff.path }), next(diff.path)),
         diff.text === null ? el("p", { class: "empty", text: "This file has no changes any more." }) : diffView(diff.text));
     } else if (!files.length) {
       body.replaceChildren(el("p", { class: "empty", text: "No changes." }));
@@ -917,7 +1271,6 @@ function changesPanel(id) {
   }
   return {
     root,
-    focus: () => title.focus({ preventScroll: true }),
     // update follows the session; active says the panel is in sight.
     update(x, active) {
       s = x;
@@ -929,29 +1282,6 @@ function changesPanel(id) {
         if (files === null) paint();
         load();
       }
-    },
-  };
-}
-
-// changesView is the changes of a session as a page of their own, for a
-// screen without room to show them beside it.
-function changesView(id) {
-  const name = el("h1", { class: "name", tabindex: "-1" });
-  const back = el("a", { class: "back", href: `#/s/${encodeURIComponent(id)}` },
-    el("span", { "aria-hidden": "true", text: "‹" }), el("span", { class: "sr-only", text: "Back to the session" }));
-  const stateLine = el("p", { class: "where" });
-  const panel = changesPanel(id);
-  const root = el("div", { class: "changes" },
-    el("header", { class: "head" }, back, el("div", { class: "grow" }, name, stateLine)), panel.root);
-  return {
-    root,
-    focus: name,
-    update() {
-      const s = snap.sessions.find((x) => x.id === id) || null;
-      set(name, s ? s.name : "Not shared any more");
-      // What it needs stays in sight from here.
-      set(stateLine, s ? state(s) : "");
-      if (s) panel.update(s, true);
     },
   };
 }
@@ -969,6 +1299,8 @@ function diffView(text) {
     el("span", { class: "ln", text: la }), el("span", { class: "ln", text: lb }),
     el("code", {}, said ? el("span", { class: "sr-only", text: said }) : null, code || " "));
   for (const l of text.replace(/\n$/, "").split("\n")) {
+    // The names of the file are above the diff already.
+    if (!a && !b && /^(diff --git|index|---|\+\+\+) /.test(l)) continue;
     const hunk = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (hunk) {
       a = +hunk[1];
@@ -991,7 +1323,29 @@ function diffView(text) {
   return el("div", { class: "diff", tabindex: "0", role: "region", "aria-label": "Diff" }, rows);
 }
 
-window.addEventListener("hashchange", render);
+// On a phone the keyboard covers the page: the app takes the room that is
+// left, so that the box stays above it.
+const room = window.visualViewport;
+function fit() {
+  // Zoomed in with two fingers, the page keeps its size.
+  if (room.scale > 1.01) return;
+  document.documentElement.style.setProperty("--room", `${room.height}px`);
+  document.documentElement.style.setProperty("--top", `${room.offsetTop}px`);
+  // A keyboard that covers the page does not change the size styles ask for.
+  document.body.classList.toggle("short", room.height <= 500);
+}
+if (room) {
+  room.addEventListener("resize", fit);
+  room.addEventListener("scroll", fit);
+  fit();
+}
+
+// A new link opened in this tab changes only the hash: the page starts again
+// with its token.
+window.addEventListener("hashchange", () => {
+  if (new URLSearchParams(location.hash.slice(1)).has("t")) location.reload();
+  else render();
+});
 // Times are relative: they move on their own.
 setInterval(update, 30000);
 render();

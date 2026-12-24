@@ -520,6 +520,11 @@ func (m *chat) endBlock() {
 	}
 
 	if b.kind == blockMessage {
+		// A conversation that continues is told again: that is not news.
+		if m.loading == "" {
+			m.report(agent.ACPEvent{Event: agent.ACPSaid, Text: text})
+		}
+
 		m.print(ui.MarkdownRows(text, !m.light, max(m.columns()-markWidth, 1))...)
 	} else {
 		m.print(m.blockLines(text)...)

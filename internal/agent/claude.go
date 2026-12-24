@@ -61,9 +61,11 @@ func (c *Claude) Forks() {}
 // Mention implements Adapter.
 func (c *Claude) Mention(path string) string { return "@" + path + " " }
 
-// claudeHookEvents are the hooks cicoria listens to.
+// claudeHookEvents are the hooks cicoria listens to. MessageDisplay is known
+// since Claude Code 2.1.152; an older one says it ignored it.
 var claudeHookEvents = []string{
 	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPostToolUse, hookNotification, hookStop, hookStopFailure,
+	hookMessageDisplay,
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
@@ -140,6 +142,10 @@ type claudeHook struct {
 	NotificationType string `json:"notification_type"`
 	Message          string `json:"message"`
 	LastMessage      string `json:"last_assistant_message"`
+	// MessageID, Index and Delta are a piece of what the agent says.
+	MessageID string `json:"message_id"`
+	Index     int    `json:"index"`
+	Delta     string `json:"delta"`
 	// Reason is why a turn stopped, as Grok CLI tells.
 	Reason string `json:"reason"`
 	// Cwd is the directory the agent works in.
@@ -282,8 +288,12 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 		return Update{Status: Idle, HasStatus: true}, true
 	case hookUserPromptSubmit:
 		return Update{Status: Working, HasStatus: true, TurnStarted: true, Text: h.PromptText}, true
+	case hookMessageDisplay:
+		return Update{Said: h.Delta, SaidID: h.MessageID, SaidN: h.Index}, true
 	case hookPreToolUse:
-		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput)}, true
+		return Update{
+			Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput), Said: shows(h.ToolName, h.ToolInput),
+		}, true
 	case hookPostToolUse:
 		var input struct {
 			FilePath     string `json:"file_path"`
@@ -315,6 +325,53 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 	}
 
 	return Update{}, false
+}
+
+// shows returns what a tool that asks the user puts in front of them, as
+// Markdown: the plan to approve, or the questions with what each choice
+// means. It is empty for the other tools.
+func shows(tool string, input json.RawMessage) string {
+	var in struct {
+		Plan      string `json:"plan"`
+		Questions []struct {
+			Question string `json:"question"`
+			Options  []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+
+	if json.Unmarshal(input, &in) != nil {
+		return ""
+	}
+
+	switch tool {
+	case "ExitPlanMode":
+		return in.Plan
+	case "AskUserQuestion", "ask_user_question":
+		var b strings.Builder
+
+		for _, q := range in.Questions {
+			b.WriteString("**" + q.Question + "**\n\n")
+
+			for _, o := range q.Options {
+				b.WriteString("- " + o.Label)
+
+				if o.Description != "" {
+					b.WriteString(": " + o.Description)
+				}
+
+				b.WriteString("\n")
+			}
+
+			b.WriteString("\n")
+		}
+
+		return b.String()
+	}
+
+	return ""
 }
 
 // notification interprets a notification of the given type, which Claude
