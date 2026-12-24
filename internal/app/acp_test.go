@@ -194,19 +194,22 @@ func TestWordsAreNotRecorded(t *testing.T) {
 	} {
 		m, s := historyModel(t)
 		m.cfg.Timeline.Text = session.TextNone
+
 		showMenu(t, s, tt.menu)
 
 		if _, err := m.chooseFromWeb(s, tt.choice, tt.label, tt.words); err != nil {
 			t.Fatal(err)
 		}
 
-		var recorded, said []string
+		events, entries := m.history.Events(), s.Thread.Entries()
+		recorded := make([]string, 0, len(events))
+		said := make([]string, 0, len(entries))
 
-		for _, e := range m.history.Events() {
+		for _, e := range events {
 			recorded = append(recorded, e.V+e.X)
 		}
 
-		for _, e := range s.Thread.Entries() {
+		for _, e := range entries {
 			said = append(said, e.Text)
 		}
 
@@ -221,6 +224,7 @@ func TestTerminalAnswerIsRecorded(t *testing.T) {
 	for mode, want := range map[string]string{session.TextNone: "", session.TextPreview: "secret"} {
 		m, s := historyModel(t)
 		m.cfg.Timeline.Text = mode
+
 		showMenu(t, s, `Which?\r\n  1. Blue\r\n❯ 2. secret\r\n`)
 		s.Since = time.Now()
 		m.recordKey(s, keyEnter, time.Now())

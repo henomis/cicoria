@@ -44,8 +44,10 @@ fmt: ## Format the code
 vet: ## Run go vet
 	go vet ./...
 
+# The version is the one in .github/workflows/checks.yml: change them together.
+# It cannot lint with a Go newer than its own, so it runs with the one of go.mod.
 lint: ## Run golangci-lint, as the CI does
-	golangci-lint run ./...
+	GOTOOLCHAIN=go$$(go list -m -f '{{.GoVersion}}') go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run ./...
 
 check: vet test ## Check formatting, vet and test: what to run before a commit
 	@test -z "$$(gofmt -l .)" || { echo "not formatted:"; gofmt -l .; exit 1; }
