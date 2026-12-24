@@ -10,6 +10,14 @@ Say what you found, the version of cicoria (`cicoria -version`), your system, an
 
 Only the latest release gets security fixes. Running the install script again updates cicoria.
 
+## Check a download
+
+Each release file carries a build attestation: it shows the file was built by this repository's release workflow, from the tag of that release. To check one you downloaded, run:
+
+```sh
+gh attestation verify cicoria_Linux_x86_64.tar.gz --repo henomis/cicoria
+```
+
 ## What to know before you use the web cockpit
 
 The web cockpit (`ctrl+a v`) is off until you start it. While it runs:

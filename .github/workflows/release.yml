@@ -7,6 +7,9 @@ on:
 
 permissions:
   contents: write
+  # For the build attestations of the release files.
+  id-token: write
+  attestations: write
 
 jobs:
   goreleaser:
@@ -32,3 +35,12 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Lets anyone check that a download was built here, from this tag:
+      # gh attestation verify <file> --repo henomis/cicoria
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*checksums.txt
