@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command cicoria is a terminal workspace for supervising coding agents.
+// Command cicoria is a cockpit for supervising coding agents.
 package main
 
 import (
@@ -41,7 +41,7 @@ import (
 	"github.com/henomis/cicoria/internal/mcp"
 )
 
-const usage = `cicoria — a terminal workspace for supervising coding agents
+const usage = `cicoria — a cockpit for supervising coding agents
 
 Usage:
   cicoria [flags] [directory]   open the workspace of a project (default: .)

@@ -104,7 +104,7 @@
   <main class="doc" id="main">
     <header>
       <h1>The cicoria guide</h1>
-      <p>cicoria runs coding agents in pseudo-terminals and draws, around the one on screen, its sessions, files, changes and message queue. This guide covers every feature, and how cicoria learns what an agent is doing.</p>
+      <p>cicoria runs your coding agents side by side, shows which one needs you and what each one changed, and helps you keep your attention where it counts. This guide covers every feature, and how cicoria learns what an agent is doing.</p>
     </header>
 
 
@@ -157,7 +157,7 @@ cicoria -keep                        <span class="c"># keep cicoria running when
           <tr><td>Prefix</td><td>The key, <kbd>ctrl+a</kbd> by default, that makes the next key a cicoria command instead of input for the agent.</td></tr>
         </tbody>
       </table></div>
-      <div class="note"><p>cicoria is an interface for you, not an orchestrator. It does not run workflows between agents or keep them running without you. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does.</p></div>
+      <div class="note"><p>cicoria is an interface for you, not an orchestrator. It does not run workflows between agents. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does.</p></div>
     </section>
 
 
@@ -541,8 +541,8 @@ and add a test for it.</pre>
         </tbody>
       </table></div>
       <p>The files an agent changed that you have not read since are there too, and do not move the meter either: a commit takes them out of the changes, read or not. Their rule is raised at 10 and high at 20: reviews of 20 or more changed files get less useful (<a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2015/05/PID3556473.pdf">Czerwonka et al., Microsoft, 2015</a>), measured on one review, not on a backlog. Raised is half of it.</p>
-      <p>Acting counts your keys, mouse clicks and the wheel, and what the history records: prompts, answers, messages you send or queue and cards you start. Reading without any of them looks like a pause. Load comes from how much you supervise, not from the time of day, so no rule knows your working hours: a long day is long whenever it is. The numbers are starting guesses, to be tuned, and may change.</p>
-      <p>A click on the meter, or <kbd>ctrl+a</kbd> <kbd>y</kbd>, opens the <strong>health view</strong>. First, live, the rules of the load, then those of general workload, each with its level (<code>·</code> low, <code>◇</code> near when it is three quarters of the way to raised, <code>▲</code> raised, <code>■</code> high, so colour is not all that tells them apart), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days: the longest stretch without a pause and the breaks you took, your active time and the most of it in one day, how long four or more agents worked at once, and the most switches in one hour. Last, for each session, the files it changed that you have not read.</p>
+      <p>Acting counts your keys, mouse clicks and the wheel, and what the history records: prompts, answers, messages you send or queue and cards you start. Reading without any of them looks like a pause. Load comes from how much you supervise, not from the time of day, so no rule knows your working hours: a long day is long whenever it is. This section says which numbers come from a source and which are guesses. The guesses may change.</p>
+      <p>A click on the meter, or <kbd>ctrl+a</kbd> <kbd>y</kbd>, opens the <strong>health view</strong>. First, live, the rules of the load, then those of general workload, each with its level (<code>·</code> low, <code>◇</code> near when it is three quarters of the way to raised, a guess, <code>▲</code> raised, <code>■</code> high, so colour is not all that tells them apart), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days: the longest stretch without a pause and the breaks you took, your active time and the most of it in one day, how long four or more agents worked at once, and the most switches in one hour. Last, for each session, the files it changed that you have not read.</p>
       <div class="table"><table>
         <thead><tr><th>Key, in the health view</th><th>What it does</th></tr></thead>
         <tbody>
@@ -586,21 +586,21 @@ and add a test for it.</pre>
 
     <section id="keep">
       <h2>Keep alive</h2>
-      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>. <code>cicoria -keep=false</code> turns it off for one run when <code>keep_alive = true</code>. With keep-alive off, cicoria works as before. If a cicoria is kept alive in the same directory, it asks whether to open a second one.</p>
+      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>. <code>cicoria -keep=false</code> turns it off for one run when <code>keep_alive = true</code>. If a cicoria is kept alive in the same directory, it asks whether to open a second one.</p>
       <ul>
         <li>Run <code>cicoria -keep</code> again in the same directory to see it again. Over SSH, <code>ssh -t user@host cicoria -keep /dir</code> does it in one step. With <code>keep_alive = true</code>, plain <code>cicoria</code> does too.</li>
         <li>When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.</li>
         <li><kbd>ctrl+a</kbd> <kbd>D</kbd> detaches: it gives the terminal back and leaves cicoria running.</li>
-        <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits as before, and stops the agents.</li>
+        <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits, and stops the agents.</li>
         <li><code>keep_alive_stop_after = "30m"</code> stops cicoria, and its agents, after 30 minutes with no terminal.</li>
       </ul>
       <p><code>cicoria ls</code> lists the cicorias kept alive on this machine, one line each. Each line shows the directory, and the terminal that has it, or since when no terminal has had it:</p>
       <pre>~/proj    attached: pts/4 on laptop since 14:02
 ~/other   detached since 13:40</pre>
       <p>To open a workspace folder named <code>ls</code>, run <code>cicoria ./ls</code>.</p>
-      <p>What it does not do:</p>
+      <p>Good to know:</p>
       <ul>
-        <li>Queues are not paused while no terminal is attached. Pause a queue before you detach if it should wait.</li>
+        <li>Queued messages still go out while no terminal is attached. Pause a queue before you detach if it should wait.</li>
         <li>cicoria keeps the environment of the first terminal, such as <code>SSH_AUTH_SOCK</code> and <code>DISPLAY</code>.</li>
         <li>After an upgrade, <code>cicoria</code> attaches to the old cicoria still running. Quit it and start again.</li>
         <li>On Linux with systemd, your processes may be killed when you log out. <code>loginctl enable-linger</code> keeps them.</li>
@@ -650,7 +650,7 @@ and add a test for it.</pre>
 
     <section id="acp">
       <h2>ACP agents</h2>
-      <p>The <a href="https://agentclientprotocol.com">Agent Client Protocol</a> (ACP) is a way for a program to talk to a coding agent that has no screen of its own. cicoria can run an agent that speaks version 1 of it, and draws the chat with it in the pane. It is plainer than an agent's own screen.</p>
+      <p>The <a href="https://agentclientprotocol.com">Agent Client Protocol</a> (ACP) is a way for a program to talk to a coding agent that has no screen of its own. cicoria can run an agent that speaks version 1 of it. It draws the chat itself, in the pane, so it looks simpler than an agent's own screen.</p>
       <p>Install the agent and log in with its own command first: cicoria does neither. Then name it in the settings, with <code>acp = true</code>:</p>
       <pre>[agents.opencode]
 command = ["opencode", "acp"]
@@ -669,7 +669,7 @@ acp = true</pre>
       </table></div>
       <p>A question can open while you type a message. Enter and the digits answer it only once you have not typed for a second, so that your message answers nothing by accident. Each key you type before that starts the second again. An answer from the web cockpit does not wait.</p>
       <p>A message of several lines is pasted, or comes from the queue. When the agent asks to use a tool, the chat shows what the tool is given and the lines an edit changes. A long edit is cut, and says how many lines are left out. Once the edit is made, the changes panel has the whole diff.</p>
-      <p>What works: the status, the queue, questions from other sessions, messages to them, the files the agent changes, the conversation after a restart when the agent can continue it, and how full the context is when the agent reports it. What does not: usage limits, forks, images, and the choice of a model or a mode.</p>
+      <p>You get: the status, the queue, questions from other sessions, messages to them, the files the agent changes, the conversation after a restart when the agent can continue it, and how full the context is when the agent reports it. Not supported: usage limits, forks, images, and the choice of a model or a mode.</p>
     </section>
 
     <section id="resume">

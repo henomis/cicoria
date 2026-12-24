@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cicoria: Claude Code, Codex and Copilot CLI side by side in your terminal</title>
-<meta name="description" content="Run Claude Code, Copilot CLI, Codex CLI or any agent side by side in your terminal. See which one needs you, review what each one changed, and send your notes back.">
+<meta name="description" content="The cockpit for AI-first developers. Run Claude Code, Codex, Copilot and more in one terminal, with every agent in view and your attention where it counts.">
 <link rel="canonical" href="https://simonevellei.com/cicoria/">
 <meta property="og:site_name" content="cicoria">
 <meta property="og:title" content="cicoria: Claude Code, Codex and Copilot CLI side by side in your terminal">
-<meta property="og:description" content="Run several coding agents side by side in your terminal. See which one needs you, review what each one changed, and send your notes back.">
+<meta property="og:description" content="The cockpit for AI-first developers. Run Claude Code, Codex, Copilot and more in one terminal, with every agent in view and your attention where it counts.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://simonevellei.com/cicoria/">
 <meta property="og:image" content="https://simonevellei.com/cicoria/demo.jpg">
@@ -17,7 +17,7 @@
 <meta property="og:image:alt" content="cicoria in a terminal: two Claude Code sessions in a split, one at work in its own git worktree, beside the sessions, files and changes panels">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="cicoria: Claude Code, Codex and Copilot CLI side by side in your terminal">
-<meta name="twitter:description" content="Run several coding agents side by side in your terminal. See which one needs you, review what each one changed, and send your notes back.">
+<meta name="twitter:description" content="The cockpit for AI-first developers. Run Claude Code, Codex, Copilot and more in one terminal, with every agent in view and your attention where it counts.">
 <meta name="twitter:image" content="https://simonevellei.com/cicoria/demo.jpg">
 <meta name="twitter:image:alt" content="cicoria in a terminal: two Claude Code sessions in a split, one at work in its own git worktree, beside the sessions, files and changes panels">
 <meta name="theme-color" content="#4f63e8">
@@ -50,8 +50,8 @@
       <a href="https://github.com/henomis/cicoria">GitHub</a>
     </nav>
 
-    <h1><span class="squeeze">Work with several coding agents at once.</span> <span class="spread">Know which one needs you.</span></h1>
-    <p class="lede">cicoria is a terminal workspace for the coding agents you already use. Each one runs in a session of its own. cicoria tells you which one is waiting, shows what each one changed, and sends your review back as one message.</p>
+    <h1><span class="squeeze">Your agents scale.</span> <span class="spread">Your attention doesn't.</span></h1>
+    <p class="lede">cicoria is a cockpit for the coding agents you already use. Each one runs in a session of its own. cicoria shows which one needs you and what each one changed, and helps you keep your attention where it counts.</p>
 
     <div class="install">
       <code id="install">curl -fsSL https://simonevellei.com/cicoria/install.sh | sh</code>
@@ -99,17 +99,19 @@
   <section class="band band-shade" aria-labelledby="run">
     <div class="wrap">
       <div class="intro">
-        <h2 id="run">Run them side by side, each one untouched</h2>
-        <p>An agent in cicoria is the same program you run on its own, in a real terminal. Its interface, its keys and its slash commands all work as they always do.</p>
+        <h2 id="run">Run the agents you already use, side by side</h2>
+        <p>A command-line agent in cicoria is the same program you run on its own, in a real terminal. Its interface, its keys and its slash commands work as they always do. For an agent that speaks the Agent Client Protocol (ACP), cicoria draws the chat.</p>
       </div>
 
       <ul class="agents">
         <li><b>Claude Code</b><span>Status, end of turn and the files it edits, reported through hooks. Its conversation resumes after a restart.</span></li>
         <li><b>GitHub Copilot CLI</b><span>Status and edited files through a plugin cicoria loads only for the sessions it starts.</span></li>
         <li><b>Codex CLI</b><span>Status, answers and patched files through hooks passed on its command line.</span></li>
+        <li><b>Grok CLI</b><span>Status, answers and edited files, reported through hooks.</span></li>
+        <li><b>ACP agents</b><span>Any agent that speaks the <a href="docs.html#acp">Agent Client Protocol</a>, such as OpenCode. cicoria draws the chat, and the agent reports its status, answers and edited files.</span></li>
         <li><b>Anything else</b><span>Any command line, such as aider. Its status is read from the terminal: output, quiet, or the bell.</span></li>
       </ul>
-      <p style="color:var(--soft);margin-top:1.4rem;font-size:0.9375rem">Your own agent settings are never touched. The hooks are given to the processes cicoria launches, and to nothing else.</p>
+      <p style="color:var(--soft);margin-top:1.4rem;font-size:0.9375rem">Your own agent settings are never touched. The hooks are given to the processes cicoria launches, and to nothing else. A <a href="docs.html#usage">usage box</a> takes the place of Claude Code's status line, unless you turn it off.</p>
 
       <div class="ability" style="margin-top:clamp(2rem,5vw,3.5rem)">
         <div>
@@ -167,7 +169,7 @@ this session a worktree of its own?</span> [y/N] y</pre>
       <div class="ability" style="margin-top:clamp(2rem,5vw,3.5rem)">
         <div>
           <h3>Close the terminal, pick up where you left off</h3>
-          <p>Sessions come back with their names, directories, notes and queues, and Claude Code, Copilot CLI and Codex CLI resume their conversation. Queues return paused, so opening cicoria never sends anything by itself. <kbd>ctrl+a</kbd> <kbd>w</kbd> opens another saved workspace.</p>
+          <p>Sessions come back with their names, directories, notes and queues, and Claude Code, Copilot CLI, Codex CLI and Grok CLI resume their conversation. So do ACP agents that can. Queues return paused, so opening cicoria never sends anything by itself. <kbd>ctrl+a</kbd> <kbd>w</kbd> opens another saved workspace.</p>
         </div>
         <div class="term">
           <pre><span class="d">workspace ›</span> <span class="hl">~/src/shop       3 sessions</span>
@@ -198,6 +200,21 @@ this session a worktree of its own?</span> [y/N] y</pre>
       <div class="intro">
         <h2 id="see">See where you stand, and how it went</h2>
         <p>Four screens put every session in one view, so you do not read the agents' consoles one by one to find out.</p>
+      </div>
+
+      <div class="ability">
+        <div>
+          <h3>A load meter, and a hold for a real break</h3>
+          <p>See when you're stretched across too many agents. A meter under the files turns yellow, then red, when you switch between sessions too often or four agents work at once. Supervising many agents tires in a way of its own. <kbd>ctrl+a</kbd> <kbd>y</kbd> shows why the meter is up, with long stretches without a pause, hours active in a day and changes you have not read; <kbd>ctrl+a</kbd> <kbd>z</kbd> hides the agents and pauses everything for a break, and <kbd>enter</kbd> puts it all back.</p>
+        </div>
+        <div class="term">
+          <pre><span class="d">─ load now · live ─────────────────────────────────</span>
+<span class="w">▲ raised</span>  acts in another session, last hour   12
+<span class="g">· low</span>     4+ agents at once, last hour        4m
+<span class="d">─ general workload · not in the load meter ────────</span>
+<span class="w">▲ raised</span>  acting without a 15-minute pause  1h52
+<span class="d">◇ near</span>    changed files not read               8</pre>
+        </div>
       </div>
 
       <div class="ability">
@@ -242,21 +259,6 @@ web  <span class="g">█████████</span><span class="b">█</span
 <span class="d"> 2 ┤</span> <span class="g">███</span>
 <span class="d"> 1 ┤</span> <span class="g">███</span>         <span class="g">███ ███</span>
 <span class="d">     Fri Sat Sun Mon Tue</span></pre>
-        </div>
-      </div>
-
-      <div class="ability">
-        <div>
-          <h3>A load meter, and a hold for a real break</h3>
-          <p>Supervising many agents tires in a way of its own. A meter under the files counts what you do, switching between sessions and four agents at once, and turns yellow or red. <kbd>ctrl+a</kbd> <kbd>y</kbd> shows why, with long stretches without a pause, hours active in a day and changes you have not read; <kbd>ctrl+a</kbd> <kbd>z</kbd> hides the agents and pauses everything for a break, and <kbd>enter</kbd> puts it all back.</p>
-        </div>
-        <div class="term">
-          <pre><span class="d">─ load now · live ─────────────────────────────────</span>
-<span class="w">▲ raised</span>  acts in another session, last hour   12
-<span class="g">· low</span>     4+ agents at once, last hour        4m
-<span class="d">─ general workload · not in the load meter ────────</span>
-<span class="w">▲ raised</span>  acting without a 15-minute pause  1h52
-<span class="d">◇ near</span>    changed files not read               8</pre>
         </div>
       </div>
     </div>
@@ -316,7 +318,7 @@ return an error, the caller ignores nil</pre>
       <div class="ability">
         <div>
           <h3>Ask one session about another's work</h3>
-          <p><kbd>ctrl+a</kbd> <kbd>k</kbd> puts your question to another session. Its answer comes back to the session you asked from, with your question and what to do with it, so you stop copying between panes. You can also tell an agent to do it, as in "ask the session api which port it listens on": cicoria gives the agents it launches the tools to message other sessions, and the agent asks your permission for them as for any other tool.</p>
+          <p><kbd>ctrl+a</kbd> <kbd>k</kbd> puts your question to another session. Its answer comes back to the session you asked from, with your question and what to do with it, so you stop copying between panes. An agent that does not report its answers, such as Copilot CLI, cannot be asked. You can also tell an agent to do it, as in "ask the session api which port it listens on": cicoria gives the agents it launches the tools to message other sessions, and the agent asks your permission for them as for any other tool.</p>
         </div>
         <div class="term">
           <pre><span class="d">I asked the session "api":</span>
@@ -337,7 +339,7 @@ Update the client to handle it.</pre>
       <div class="facts">
         <p><b>Every message is yours.</b> An agent gets what you write or queue, or what another agent sends when you tell it to. No workflow runs between agents.</p>
         <p><b>Agents talk only when you say so.</b> A question goes from one session to another when you ask it, or tell an agent to, and every tool call goes through your agent's own permission prompt.</p>
-        <p><b>Nothing runs without you.</b> The agents stop when cicoria closes, and queues come back paused.</p>
+        <p><b>You decide what keeps running.</b> With <a href="docs.html#keep">keep-alive</a> on, agents carry on when the terminal closes. When you quit, they stop, and queues come back paused.</p>
       </div>
     </div>
   </section>
