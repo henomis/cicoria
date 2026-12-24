@@ -110,9 +110,21 @@ func argv(a agent.Adapter, cfg config.Config) []string {
 	return []string{a.Name()}
 }
 
-// agentPath is where the command of agent a is on PATH, "" when it is not.
-func agentPath(a agent.Adapter, cfg config.Config) string {
-	path, _ := exec.LookPath(argv(a, cfg)[0])
+// agentPath is where the command of agent a is, "" when it is not found. One
+// given as a relative path is in dir, where the agent starts; with dir "" not
+// known yet, it is not looked for.
+func agentPath(a agent.Adapter, cfg config.Config, dir string) string {
+	cmd := argv(a, cfg)[0]
+	if strings.Contains(cmd, "/") && !filepath.IsAbs(cmd) {
+		if dir == "" {
+			return "in the session's folder"
+		}
+
+		cmd = filepath.Join(dir, cmd)
+	}
+
+	path, _ := exec.LookPath(cmd)
+
 	return path
 }
 
@@ -122,7 +134,7 @@ func (m *Model) pickAgent(prompt string, agents []agent.Adapter, value func(agen
 	var items, missing []ui.Item
 
 	for _, a := range agents {
-		if it := (ui.Item{Label: a.Name(), Value: value(a)}); agentPath(a, m.cfg) != "" {
+		if it := (ui.Item{Label: a.Name(), Value: value(a)}); agentPath(a, m.cfg, "") != "" {
 			items = append(items, it)
 		} else {
 			it.Hint = "not found"
@@ -133,12 +145,12 @@ func (m *Model) pickAgent(prompt string, agents []agent.Adapter, value func(agen
 	m.openPalette(prompt, append(items, missing...))
 }
 
-// findAgents looks for the command of each agent on PATH.
+// findAgents looks for the command of each agent.
 func findAgents(adapters []agent.Adapter, cfg config.Config) tea.Cmd {
 	return func() tea.Msg {
 		found := settingsFoundMsg{}
 		for _, a := range adapters {
-			found[a.Name()] = agentPath(a, cfg)
+			found[a.Name()] = agentPath(a, cfg, "")
 		}
 
 		return found

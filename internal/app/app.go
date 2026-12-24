@@ -501,7 +501,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 
 		// One that is not installed could not start: startAll asks for
 		// another.
-		if agentPath(a, cfg) != "" {
+		if agentPath(a, cfg, dir) != "" {
 			s := session.New(session.NewID(), m.newName(a, nil), dir, a)
 			s.Base, _ = git.Head(dir)
 			s.Uncommitted = cfg.Changes != config.ChangesSession

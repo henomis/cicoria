@@ -199,6 +199,7 @@ func TestAgentPickers(t *testing.T) {
 		"worktree":    {func() { m.askSessionIn(dir, false) }, []string{"codex", "grok", "claude not found", "copilot not found"}},
 	} {
 		m.mode = modeWorkspace
+
 		c.open()
 
 		var got []string
@@ -241,5 +242,64 @@ func TestMissingCommandHint(t *testing.T) {
 		if pane := ansi.Strip(strings.Join(m.renderPane(s, r, r, true), "\n")); !strings.Contains(pane, want) {
 			t.Errorf("%s: pane:\n%s", cmd, pane)
 		}
+	}
+}
+
+// A command given as a relative path is looked for where the agent starts, not
+// where cicoria was started, and is not said to be missing before that is known.
+func TestRelativeCommand(t *testing.T) {
+	dir := onPath(t, "codex")
+	cfg := config.Default()
+	cfg.DefaultAgent = "mine"
+	cfg.Agents = map[string]config.AgentConfig{"mine": {Command: []string{"./mine"}}}
+
+	open := func() *Model {
+		m, err := New(cfg, dir, true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { _ = m.Close() })
+
+		return m
+	}
+
+	if m := open(); len(m.sessions) != 0 {
+		t.Error("a session of a command that is not there")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "mine"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	m := open()
+	if len(m.sessions) != 1 {
+		t.Fatal("the default agent is taken as missing")
+	}
+
+	s := m.sessions[0]
+	if err := s.Start(agent.LaunchOpts{}, 80, 20); err != nil {
+		t.Errorf("it does not start: %v", err)
+	}
+
+	m.askNewSession()
+
+	for _, line := range m.palette.View("", 60, 18) {
+		if line = ansi.Strip(line); strings.Contains(line, "mine") && strings.Contains(line, "not found") {
+			t.Errorf("the picker says %q", line)
+		}
+	}
+
+	m.settings.found = m.openSettings()().(settingsFoundMsg)
+	for _, it := range m.agentItems() {
+		if row := ansi.Strip(it.row); strings.Contains(row, "mine") && !strings.Contains(row, "in the session's folder") {
+			t.Errorf("the settings say %q", row)
+		}
+	}
+
+	// Once it cannot start there, it is missing.
+	s.Dir = t.TempDir()
+	if err := s.Start(agent.LaunchOpts{}, 80, 20); err == nil || m.missingCommand(s) != "./mine" {
+		t.Errorf("started elsewhere: %v, missing %q", err, m.missingCommand(s))
 	}
 }

@@ -1035,7 +1035,7 @@ func (m *Model) askNewSession() tea.Cmd {
 
 	prompt := "agent › "
 	// A workspace opens with no session when its default agent is missing.
-	if a := m.adapter(m.cfg.DefaultAgent); len(m.sessions) == 0 && a != nil && agentPath(a, m.cfg) == "" {
+	if a := m.adapter(m.cfg.DefaultAgent); len(m.sessions) == 0 && a != nil && agentPath(a, m.cfg, m.dir) == "" {
 		prompt = a.Name() + " is not found: pick an agent › "
 	}
 

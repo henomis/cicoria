@@ -416,7 +416,7 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 // missingCommand is the command of a session that could not start because it
 // is not installed, or "".
 func (m *Model) missingCommand(s *session.Session) string {
-	if s.Err == nil || agentPath(s.Adapter, m.cfg) != "" {
+	if s.Err == nil || agentPath(s.Adapter, m.cfg, s.Dir) != "" {
 		return ""
 	}
 
