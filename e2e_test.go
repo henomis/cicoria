@@ -799,11 +799,17 @@ func TestOpenWithTheSystem(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "opened")
 
-	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD $1\" >> %q\n", log)
-	for _, name := range []string{"xdg-open", "open"} {
+	// On WSL the path comes as ./main.go, which is the same file.
+	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD ${1#./}\" >> %q\n", log)
+	for _, name := range []string{"xdg-open", "open", "explorer.exe"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// wslpath -w PATH, leaving the path as it is.
+	if err := os.WriteFile(filepath.Join(bin, "wslpath"), []byte("#!/bin/sh\necho \"$2\"\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 
 	w.env = append(w.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
