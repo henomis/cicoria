@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/henomis/cicoria/security/advisories/new
+    about: Report it privately. Only the maintainer sees it.
+  - name: Read the guide
+    url: https://simonevellei.com/cicoria/docs.html
+    about: How each feature works, the keys, and the settings.
