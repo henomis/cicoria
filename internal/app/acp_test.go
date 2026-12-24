@@ -135,3 +135,38 @@ func TestACPUsage(t *testing.T) {
 		t.Errorf("usage = %+v", u)
 	}
 }
+
+// An answer from the web does not wait for what the user types in the chat.
+func TestACPAnswerFromWeb(t *testing.T) {
+	m, s := acpModel(t)
+	s.Status = agent.NeedsInput
+
+	const script = `stty raw -echo; printf 'Allow? x\r\n❯ 1. Yes\r\n  2. No\r\n'; exec cat -v`
+
+	tm, err := term.Start(exec.Command("sh", "-c", script), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = tm.Close() })
+
+	s.Term = tm
+
+	see := func(want string) {
+		t.Helper()
+
+		for end := time.Now().Add(10 * time.Second); !strings.Contains(tm.String(), want); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no %q on the screen:\n%s", want, tm.String())
+			}
+		}
+	}
+
+	see("2. No")
+
+	if err = m.chooseFromWeb(s, 1, "No"); err != nil {
+		t.Fatal(err)
+	}
+
+	see("^[[B^Y")
+}

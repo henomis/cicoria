@@ -29,6 +29,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -1254,4 +1255,93 @@ func TestLateFile(t *testing.T) {
 	p.see("✓ Edit late.txt")
 	p.send("hi") // fails on any other event
 	p.next(agent.ACPEnd)
+}
+
+// TestTypingAnswersNothing checks that a question which opens while the user
+// writes a message is answered only once they stopped.
+func TestTypingAnswersNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newChat(&client{events: newQueue[any]()}, func(agent.ACPEvent) {})
+		m.session, m.working = "conv", true
+
+		var a *ask
+
+		open := func() {
+			a = &ask{reply: make(chan sdk.RequestPermissionOutcome, 1), req: sdk.RequestPermissionRequest{
+				ToolCall: sdk.ToolCallUpdate{ToolCallId: "t", Title: sdk.PatchSet("rm -rf build")},
+				Options:  []sdk.PermissionOption{{OptionId: "once", Name: "Allow once"}, {OptionId: "always", Name: "Always allow"}},
+			}}
+			m.event(a)
+		}
+		press := func(keys ...rune) {
+			for _, k := range keys {
+				msg := tea.KeyPressMsg{Code: k}
+				if k >= ' ' && k <= '~' {
+					msg.Text = string(k)
+				}
+
+				m.Update(msg)
+			}
+		}
+		// answer is the option taken, "cancelled", or "" while it is open.
+		answer := func() string {
+			select {
+			case o := <-a.reply:
+				if o.Selected == nil {
+					return "cancelled"
+				}
+
+				return string(o.Selected.OptionId)
+			default:
+				return ""
+			}
+		}
+		check := func(when, want string) {
+			t.Helper()
+
+			if got := answer(); got != want {
+				t.Errorf("%s: answer %q, want %q", when, got, want)
+			}
+		}
+
+		press('f', 'i')
+		open()
+		press('x', ' ', '1', ' ', 't', tea.KeyEnter)
+		check("typed on", "")
+
+		if m.hint != answerHint {
+			t.Errorf("hint %q", m.hint)
+		}
+
+		// Each key starts the wait again.
+		time.Sleep(typingPause - time.Millisecond)
+		press('1')
+		time.Sleep(typingPause - time.Millisecond)
+		press(tea.KeyEnter)
+		check("before the wait is over", "")
+		time.Sleep(typingPause)
+		press('1')
+		check("after the wait", "once")
+
+		// Who was not typing answers at once.
+		open()
+		press(tea.KeyDown, tea.KeyEnter)
+		check("not typing", "always")
+
+		// A message begun once the question is open answers nothing either.
+		open()
+		press('a', '1')
+		check("begun late", "")
+		press(tea.KeyDown)
+		m.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
+		check("from the web", "always")
+
+		// With no turn to stop: there is no agent here.
+		m.working = false
+
+		press('a')
+		open()
+		press(tea.KeyEscape)
+		check("esc", "cancelled")
+	})
 }

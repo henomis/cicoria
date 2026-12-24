@@ -44,6 +44,8 @@ type chat struct {
 	width, height int
 	input         ui.Input
 	hint          string
+	// typed is when the user last typed a message, or tried to.
+	typed time.Time
 	// usage says to report how full the context is.
 	usage bool
 	// light says the terminal has a light background.
@@ -102,6 +104,15 @@ const keySubmit = "ctrl+j"
 
 // answerHint is for a message, written or pasted, while a question is open.
 const answerHint = "answer first, then send your message"
+
+// keyAnswer takes the choice under the cursor at once: agent.ACPAnswer.
+const keyAnswer = "ctrl+y"
+
+// typingPause is how long after the last key of a message a key can answer a
+// question, which may have opened under the user's fingers.
+// shortcut: a second is a guess, change it if answers feel slow or a pause in
+// typing still picks a choice.
+const typingPause = time.Second
 
 // markWidth is the room of the mark at the start of a row, such as "✓ ".
 const markWidth = 2
@@ -246,10 +257,12 @@ func (m *chat) key(k tea.KeyPressMsg) tea.Cmd {
 			return tea.Quit
 		}
 
+		m.typed = time.Now()
 		m.input.Key(k)
 	case "enter", keySubmit:
 		m.submit()
 	default:
+		m.typed = time.Now()
 		m.input.Key(k)
 	}
 
@@ -359,6 +372,10 @@ func (m *chat) askKey(k tea.KeyPressMsg) {
 	case "down":
 		m.choice = min(m.choice+1, last)
 	case "enter":
+		if !m.typing() {
+			m.choose(m.choice)
+		}
+	case keyAnswer:
 		m.choose(m.choice)
 	case keySubmit:
 		m.hint = answerHint
@@ -371,10 +388,25 @@ func (m *chat) askKey(k tea.KeyPressMsg) {
 		m.refuse()
 		m.report(agent.ACPEvent{Event: agent.ACPReady})
 	default:
-		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' && int(key[0]-'1') <= last {
+		if len(key) != 1 || key[0] < '1' || key[0] > '9' || int(key[0]-'1') > last {
+			// It is no answer, but part of a message.
+			m.typed, m.hint = time.Now(), answerHint
+		} else if !m.typing() {
 			m.choose(int(key[0] - '1'))
 		}
 	}
+}
+
+// typing reports whether a key that would answer belongs to a message the
+// user is writing. Such a key starts the wait again.
+func (m *chat) typing() bool {
+	if time.Since(m.typed) >= typingPause {
+		return false
+	}
+
+	m.typed, m.hint = time.Now(), answerHint
+
+	return true
 }
 
 // choose answers the question on screen with option i. The one after the

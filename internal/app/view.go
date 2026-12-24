@@ -1208,8 +1208,10 @@ func helpACP() []string {
 		"    cicoria draws the chat with an agent that has acp = true in the settings.",
 		"    enter sends · esc stops the agent · ctrl+c stops it or clears the message",
 		"    ctrl+d closes the chat when the message is empty. A question is answered",
-		"    with up/down and enter, or a digit. While an earlier conversation opens,",
-		"    esc starts a new one instead. An ACP agent cannot be forked.",
+		"    with up/down and enter, or a digit. These wait until you have not typed",
+		"    for a second, so that a message you are writing answers nothing. While an",
+		"    earlier conversation opens, esc starts a new one instead. An ACP agent",
+		"    cannot be forked.",
 		"",
 	}
 }

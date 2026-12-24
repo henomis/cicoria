@@ -1856,6 +1856,8 @@ func TestACP(t *testing.T) {
 	// The end of a turn sends it. Before that, the agent asks and edits.
 	w.line("edit")
 	w.see("Allow? Write notes.txt", "❯ 1. Allow once", "acme-1 · acme · needs input")
+	// The chat takes no answer within a second of the last key typed.
+	time.Sleep(1100 * time.Millisecond)
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("✓ Write notes.txt", "acme-1 · acme · working", "? notes.txt")
 	w.see("Written.", "› next", "got next", "acme-1 · acme · idle")

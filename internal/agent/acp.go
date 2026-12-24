@@ -76,6 +76,10 @@ func (a *ACP) Mention(path string) string { return path + " " }
 // is not enter, which would answer a question that opened in the meantime.
 const ACPSubmit = "\n"
 
+// ACPAnswer is the key cicoria types, ctrl+y, to take the choice under the
+// cursor of the chat. Enter waits there while the user is typing.
+const ACPAnswer = "\x19"
+
 // What an ACPEvent can tell.
 const (
 	// ACPReady says the agent waits for a message.

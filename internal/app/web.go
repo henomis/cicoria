@@ -341,7 +341,12 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
 		}
 	}
 
-	s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+	if isACP(s.Adapter) {
+		s.Term.Type(agent.ACPAnswer)
+	} else {
+		s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+	}
+
 	m.answered[s.ID] = s.Since
 	m.record(s, session.Event{K: session.KindAnswer, V: label, Src: session.FromWeb})
 	m.say(fmt.Sprintf("from the web: %q chosen for %s", label, s.Name))
