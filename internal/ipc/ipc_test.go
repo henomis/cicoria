@@ -201,6 +201,7 @@ func TestListenWithoutRuntimeDirUsesPrivateDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
 	t.Setenv("TMPDIR", tmp)
 
