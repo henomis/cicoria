@@ -436,6 +436,9 @@ func TestTurn(t *testing.T) {
 		t.Errorf("answer = %q", e.Text)
 	}
 
+	// Checked now: the next turn can scroll it off the 20 rows.
+	p.see("› one")
+
 	p.send("edit")
 
 	if e := p.next(agent.ACPWork); e.Tool != (agent.Tool{Name: "edit_file", Detail: "Edit a.txt\npath: /p/a.txt"}) {
@@ -454,7 +457,7 @@ func TestTurn(t *testing.T) {
 		t.Errorf("answer = %q", e.Text)
 	}
 
-	p.see("› one", "a thought", "I will edit.", "✓ Edit a.txt", "✕ Read b.txt · failed", "All done.", "enter sends")
+	p.see("a thought", "I will edit.", "✓ Edit a.txt", "✕ Read b.txt · failed", "All done.", "enter sends")
 
 	// What cicoria does not offer is refused, and the agent goes on.
 	p.send("nofs")
