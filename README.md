@@ -27,7 +27,7 @@ The [script](web/install.sh) downloads the latest [release](https://github.com/h
 
 You need:
 
-- Linux. cicoria is developed and tested there. There are macOS builds, but they have not been tried on a Mac yet.
+- Linux or macOS. The tests run on both.
 - `git`.
 - The agents you want to run: `claude` (the default), `codex`, `copilot`, `grok`, or any other command line.
 
