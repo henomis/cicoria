@@ -170,3 +170,46 @@ func TestACPAnswerFromWeb(t *testing.T) {
 
 	see("^[[B^Y")
 }
+
+// showMenu gives a session a terminal that shows a menu and then the keys it
+// is sent, and returns a wait for a text on it.
+func showMenu(t *testing.T, s *session.Session, menu string) (see func(want string)) {
+	t.Helper()
+
+	tm, err := term.Start(exec.Command("sh", "-c", `stty raw -echo; printf "$1"; printf 'ready\r\n'; exec cat -v`, "sh", menu), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = tm.Close() })
+
+	s.Term, s.Status = tm, agent.NeedsInput
+	see = func(want string) {
+		t.Helper()
+
+		for end := time.Now().Add(10 * time.Second); !strings.Contains(tm.String(), want); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no %q on the screen:\n%s", want, tm.String())
+			}
+		}
+	}
+
+	see("ready")
+
+	return see
+}
+
+// An answer given at the terminal follows the settings too.
+func TestTerminalAnswerIsRecorded(t *testing.T) {
+	for mode, want := range map[string]string{session.TextNone: "", session.TextPreview: "secret"} {
+		m, s := historyModel(t)
+		m.cfg.Timeline.Text = mode
+		showMenu(t, s, `Which?\r\n  1. Blue\r\n❯ 2. secret\r\n`)
+		s.Since = time.Now()
+		m.recordKey(s, keyEnter, time.Now())
+
+		if got := eventsOf(m, session.KindAnswer); len(got) != 1 || got[0].V != want {
+			t.Errorf("%s: answers = %+v, want %q", mode, got, want)
+		}
+	}
+}

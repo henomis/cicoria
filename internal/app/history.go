@@ -270,6 +270,16 @@ func (m *Model) applyTouched(msg touchedMsg) {
 	}
 }
 
+// recordAnswer records the answer the user gave to a question. An agent draws
+// the words written in a field as the label of the choice, so that the ledger
+// keeps of any answer only what the settings say.
+func (m *Model) recordAnswer(s *session.Session, answer, src string, now time.Time) {
+	_, kept := session.Clip(answer, m.cfg.Timeline.Text)
+
+	m.answered[s.ID] = s.Since
+	m.record(s, session.Event{T: now, K: session.KindAnswer, V: kept, Src: src})
+}
+
 // recordKey records what a key the user typed into an agent did: the
 // answer to a question it asked, or stopping its turn. The key itself is
 // not kept.
@@ -281,14 +291,12 @@ func (m *Model) recordKey(s *session.Session, key string, now time.Time) {
 			return
 		}
 
-		m.answered[s.ID] = s.Since
-
 		label := ""
 		if menu, ok := agent.ReadMenu(s.Term.String()); ok && menu.Selected >= 0 && menu.Selected < len(menu.Choices) {
 			label = menu.Choices[menu.Selected]
 		}
 
-		m.record(s, session.Event{T: now, K: session.KindAnswer, V: label, Src: session.FromTUI})
+		m.recordAnswer(s, label, session.FromTUI, now)
 	case s.Status == agent.Working && (key == keyEsc || key == "ctrl+c"):
 		m.record(s, session.Event{T: now, K: session.KindInterrupted, Src: session.FromTUI})
 	}

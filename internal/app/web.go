@@ -347,8 +347,7 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
 		s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
 	}
 
-	m.answered[s.ID] = s.Since
-	m.record(s, session.Event{K: session.KindAnswer, V: label, Src: session.FromWeb})
+	m.recordAnswer(s, label, session.FromWeb, time.Now())
 	m.say(fmt.Sprintf("from the web: %q chosen for %s", label, s.Name))
 
 	return nil
