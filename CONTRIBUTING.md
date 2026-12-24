@@ -42,7 +42,7 @@ The website lives in `web/` and is plain HTML, CSS and JavaScript. `make site` s
 - Every `.go` file carries the Apache license header. `make license` adds it; it needs [addlicense](https://github.com/google/addlicense).
 - Use `git` for every git query. Do not add a git library.
 - When a simple solution has a known limit, say so in a comment: `shortcut: <the limit>, <when to upgrade>`.
-- When a key or a behaviour changes, update the README, `web/docs.html` and the in-app help (`ctrl+a ?`) together.
+- When a key or a behaviour changes, change `web/docs.html` and the in-app help (`ctrl+a ?`) together. Change the README only when the pitch, the install, the quick-start keys or the comparison change.
 - Write user-facing text in plain, short English sentences that describe what the user sees and does.
 
 ## Add an agent
