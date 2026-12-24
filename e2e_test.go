@@ -131,7 +131,7 @@ while read -r cmd arg; do
     shutdown) hook Stop '"reason":"shutdown"'
           echo "shut down" ;;
     edit) echo "hello from grok" > "$arg"
-          hook PostToolUse "\"tool_name\":\"write_file\",\"tool_input\":{\"file_path\":\"$PWD/$arg\"}" ;;
+          hook PostToolUse "\"cwd\":\"$PWD\",\"tool_name\":\"write\",\"tool_input\":{\"file_path\":\"$arg\"}" ;;
     *)    echo "got $cmd" ;;
   esac
 done

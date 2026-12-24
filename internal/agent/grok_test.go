@@ -35,9 +35,11 @@ func TestGrokMapEvent(t *testing.T) {
 		{`{"hookEventName":"UserPromptSubmit","hook_event_name":"UserPromptSubmit","prompt":"hi"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Text: "hi"}, true},
 		{`{"hook_event_name":"PreToolUse","tool_name":"run_terminal_command","tool_input":{"command":"ls"}}`, Update{Status: Working, HasStatus: true, Tool: Tool{Name: "run_terminal_command", Detail: "ls"}}, true},
 		{`{"hook_event_name":"PostToolUse","tool_name":"search_replace","tool_input":{"file_path":"/p/a.go"}}`, Update{Status: Working, HasStatus: true, File: "/p/a.go"}, true},
-		{`{"hook_event_name":"PostToolUse","tool_name":"write_file","tool_input":{"path":"/p/b.go"}}`, Update{Status: Working, HasStatus: true, File: "/p/b.go"}, true},
+		{`{"hook_event_name":"PostToolUse","tool_name":"write","tool_input":{"file_path":"/p/b.go"}}`, Update{Status: Working, HasStatus: true, File: "/p/b.go"}, true},
+		// grok sends a relative path as the model wrote it.
+		{`{"hook_event_name":"PostToolUse","cwd":"/p","tool_name":"hashline_edit","tool_input":{"file_path":"d/c.go"}}`, Update{Status: Working, HasStatus: true, File: "/p/d/c.go"}, true},
 		// A file that was only read is not one the agent changed.
-		{`{"hook_event_name":"PostToolUse","tool_name":"read_file","tool_input":{"path":"/p/a.go"}}`, working, true},
+		{`{"hook_event_name":"PostToolUse","tool_name":"read_file","tool_input":{"target_file":"/p/a.go"}}`, working, true},
 		{`{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Allow?"}`, Update{Status: NeedsInput, HasStatus: true, Question: "Allow?"}, true},
 		{`{"hook_event_name":"Notification","notification_type":"idle_prompt"}`, Update{Status: Idle, HasStatus: true}, true},
 		{`{"hook_event_name":"Stop","reason":"end_turn","last_assistant_message":"Done."}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "Done."}, true},

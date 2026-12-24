@@ -141,7 +141,9 @@ type claudeHook struct {
 	Message          string `json:"message"`
 	LastMessage      string `json:"last_assistant_message"`
 	// Reason is why a turn stopped, as Grok CLI tells.
-	Reason   string `json:"reason"`
+	Reason string `json:"reason"`
+	// Cwd is the directory the agent works in.
+	Cwd      string `json:"cwd"`
 	ToolName string `json:"tool_name"`
 	// ToolInput is an object for most tools, but not for all of them.
 	ToolInput json.RawMessage `json:"tool_input"`

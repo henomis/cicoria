@@ -50,13 +50,10 @@ func (g *Grok) Name() string { return NameGrok }
 // ReportsStatus implements Adapter.
 func (g *Grok) ReportsStatus() bool { return true }
 
-// ReportsReady implements Adapter. A session that is quiet on screen is idle:
-// a SessionStart, if grok runs it, makes it idle sooner.
-//
-// unverified(grok): that SessionStart runs when interactive grok starts,
-// before the first message, also in a folder grok does not trust yet; if it
-// does, return true.
-func (g *Grok) ReportsReady() bool { return false }
+// ReportsReady implements Adapter. SessionStart runs before the first message.
+// In a folder grok must ask to trust, it runs once the user says yes; grok
+// quits on a no.
+func (g *Grok) ReportsReady() bool { return true }
 
 // ReportsAnswer implements Adapter.
 func (g *Grok) ReportsAnswer() bool { return true }
@@ -64,11 +61,8 @@ func (g *Grok) ReportsAnswer() bool { return true }
 // Forks implements Forker.
 func (g *Grok) Forks() {}
 
-// Mention implements Adapter. The plain path works whether or not grok reads
-// "@" mentions.
-//
-// unverified(grok): whether grok reads "@path" mentions; if it does, return "@" + path + " " as Claude does.
-func (g *Grok) Mention(path string) string { return path + " " }
+// Mention implements Adapter.
+func (g *Grok) Mention(path string) string { return "@" + path + " " }
 
 // grokStopCancelled is the Grok CLI hook that runs instead of Stop when the
 // user stops a turn.
@@ -81,14 +75,14 @@ var grokHookEvents = []string{
 }
 
 // grokEditTools are the Grok CLI tools that write a file.
-var grokEditTools = []string{"search_replace", "write_file", "hashline_edit"}
+var grokEditTools = []string{"search_replace", "write", "hashline_edit"}
 
 // grokAgentFile returns an agent file whose frontmatter runs command on every
 // hook cicoria listens to and, when the session has it, starts cicoria's MCP
 // server. JSON is valid YAML, so the frontmatter is written as JSON.
 //
-// unverified(grok): that a file with no body keeps grok's default system
-// prompt, and that grok reads the frontmatter as JSON (only block YAML was tried).
+// With no body the agent keeps grok's default system prompt, except its
+// section on checking web apps in a browser (seen with grok 1.0.116).
 func grokAgentFile(command string, o LaunchOpts) []byte {
 	type server struct {
 		Name    string   `json:"name"`
@@ -156,8 +150,6 @@ func (g *Grok) Command(o LaunchOpts) *exec.Cmd {
 
 	// It takes the place of any agent the user picked in grok's own
 	// settings. Without it the agent still runs, though it reports nothing.
-	//
-	// unverified(grok): that hooks from the agent file run in interactive grok in a folder it does not trust yet.
 	if o.Self != "" && o.Socket != "" && o.SessionID != "" {
 		if path, err := grokAgent(o); err == nil {
 			argv = append(argv, "--agent", path)
@@ -192,18 +184,16 @@ func (g *Grok) MapEvent(ev ipc.Event) (Update, bool) {
 		u = Update{Status: Working, HasStatus: true}
 
 		if slices.Contains(grokEditTools, h.ToolName) {
-			// unverified(grok): the field of tool_input that holds the path for
-			// search_replace, write_file and hashline_edit, and whether it is absolute.
 			var input struct {
 				FilePath string `json:"file_path"`
-				Path     string `json:"path"`
 			}
 
 			_ = json.Unmarshal(h.ToolInput, &input)
 
+			// The path is as the model wrote it: absolute, or relative to cwd.
 			u.File = input.FilePath
-			if u.File == "" {
-				u.File = input.Path
+			if u.File != "" && !filepath.IsAbs(u.File) {
+				u.File = filepath.Join(h.Cwd, u.File)
 			}
 		}
 	default:
