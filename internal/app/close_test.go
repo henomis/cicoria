@@ -88,3 +88,15 @@ func TestNotesOfSetupKeepSession(t *testing.T) {
 		t.Errorf("asked %+v with %d sessions left", m.confirm, len(m.sessions))
 	}
 }
+
+// Quitting asks before it stops work left in the background.
+func TestQuitWithBackground(t *testing.T) {
+	m, s := historyModel(t)
+	s.Status, s.Background = agent.Idle, 1
+
+	m.askQuit()
+
+	if m.confirm == nil || m.confirm.question != "1 session(s) still working will be stopped. quit?" {
+		t.Errorf("asked %+v", m.confirm)
+	}
+}

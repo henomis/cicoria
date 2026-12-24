@@ -186,7 +186,7 @@ Each row also shows for how long the session has been in its status. The termina
 
 When Claude Code ends a turn while subagents or workflows still run in the background, its session reads `idle · 1 in background`. It gets no `✓` and no `done` notice, and stays under Working on the board, until Claude Code has heard back from them and ends its last turn. Queued messages still go out at the first end of a turn. A command left running in the background, such as a dev server, does not count.
 
-A session closes when its agent or shell exits. It is kept, marked `✕`, when the agent exits within three seconds of starting, so that its error can be read, when it has queued messages or notes not sent, and when a file, the palette or a question is open at that moment. `close_on_exit = false` in the settings keeps every session. Closing one by hand asks first when its agent still runs, or when queued messages or notes would be lost.
+A session closes when its agent or shell exits. It is kept, marked `✕`, when the agent exits within three seconds of starting, so that its error can be read, when it has queued messages or notes not sent, and when a file, the palette or a question is open at that moment. `close_on_exit = false` in the settings keeps every session. Closing one by hand asks first when its agent still runs, or when queued messages or notes would be lost. Quitting asks when an agent that reports its status is still working, or has work left in the background.
 
 ### Usage
 

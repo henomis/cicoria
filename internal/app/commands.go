@@ -1307,7 +1307,7 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 	working := 0
 
 	for _, s := range m.sessions {
-		if s.Status == agent.Working && s.Adapter.ReportsStatus() {
+		if (s.Status == agent.Working || s.InBackground() != "") && s.Adapter.ReportsStatus() {
 			working++
 		}
 	}
