@@ -3049,6 +3049,30 @@ func TestWorktreeSetup(t *testing.T) {
 	w.quit()
 }
 
+// quietPorts returns the first of n free ports below those Linux and macOS
+// hand out by themselves, which another program could be given meanwhile.
+func quietPorts(t *testing.T, n int) int {
+	t.Helper()
+
+next:
+	for base := 21000; base+n <= 32768; base += n {
+		for p := base; p < base+n; p++ {
+			l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
+			if err != nil {
+				continue next
+			}
+
+			_ = l.Close()
+		}
+
+		return base
+	}
+
+	t.Fatalf("no %d free ports in a row", n)
+
+	return 0
+}
+
 // Each session has ports of its own, kept across restarts, which the setup
 // of its worktree shares. The teardown runs before a worktree is removed,
 // and one that fails keeps it. A setup that failed closes with its session.
@@ -3056,17 +3080,7 @@ func TestWorktreePorts(t *testing.T) {
 	w := newWorkspace(t)
 	home := filepath.Dir(w.dir)
 
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	base := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-
-	if base+10 > 65535 {
-		base -= 10
-	}
+	base := quietPorts(t, 4)
 
 	w.set(fmt.Sprintf("port_base = %d\nports_per_session = 2", base))
 	// Out of the worktree, which a file it does not ignore would keep.
