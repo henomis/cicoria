@@ -116,7 +116,8 @@ p code, li code, td code { background: var(--shade); border-radius: 4px; padding
 }
 .ws-sessions button:hover { background: var(--t-hi); }
 .ws-sessions button:focus-visible { outline: 1px solid var(--t-blue); }
-.ws-sessions [aria-current="true"] { background: var(--t-hi); font-weight: 600; }
+.ws-sessions [aria-current="true"] { box-shadow: -3px 0 #73c7c8; }
+.ws-sessions [aria-current="true"] .nm { color: #73c7c8; font-weight: 700; }
 .ws-sessions .n, .ws-sessions .age { color: var(--t-dim); font-weight: 400; }
 .ws-sessions .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-working { color: var(--t-green); } .s-input { color: var(--t-amber); } .s-done { color: var(--t-green); }
@@ -138,10 +139,17 @@ p code, li code, td code { background: var(--shade); border-radius: 4px; padding
 .ws-files li { display: grid; grid-template-columns: 1.6ch minmax(0, 1fr) auto; gap: 0.6ch; }
 .ws-files .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-files .add { color: var(--t-green); } .ws-files .del { color: var(--t-red); }
-.ws-files .M { color: var(--t-amber); } .ws-files .A { color: var(--t-green); } .ws-files .Q { color: var(--t-green); }
-.ws-queue li { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-files .M { color: var(--t-amber); } .ws-files .A { color: var(--t-green); } .ws-files .Q { color: #73c7c8; }
+.ws-files li.clean { display: block; white-space: pre; color: var(--t-dim); }
+.ws-files.ws-rows li { grid-template-columns: minmax(0, 1fr) auto; }
+.ws-rows .nm { white-space: pre; } .ws-rows .dir { color: var(--t-blue); }
+.ws-load, .ws-load span:first-child { color: var(--t-dim); } .ws .tp[hidden] { display: none; }
+.ws-queue li { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .ws-status { display: flex; justify-content: space-between; gap: 1rem; min-height: 1.55em; padding: 0.45rem 0.25rem 0; color: var(--t-dim); }
-.ws-status .need { color: var(--t-amber); }
+.ws-status .on { color: var(--t-blue); }
+.ws-status .need { color: var(--t-amber); } .ws-status .need.said { color: var(--term); }
+.ws-status .need:not(:empty)::before { content: " · "; color: var(--t-dim); }
+.ws.armed .ws-status .on::after { content: " ctrl+a "; margin-left: 1ch; background: var(--term); color: var(--night); }
 .ws-status .keys { white-space: nowrap; }
 .ws-hint { color: var(--on-petal-soft); font-size: 0.9375rem; margin: 1rem 0 0; max-width: 44rem; }
 .ws-hint kbd { background: transparent; border-color: rgb(255 255 255 / 0.45); color: var(--on-petal); }
@@ -181,6 +189,19 @@ p code, li code, td code { background: var(--shade); border-radius: 4px; padding
 .term pre { margin: 0; font-size: inherit; font-stretch: inherit; }
 .term .d { color: var(--t-dim); } .term .b { color: var(--t-blue); } .term .g { color: var(--t-green); }
 .term .w { color: var(--t-amber); } .term .r { color: var(--t-red); } .term .hl { background: var(--t-hi); display: inline-block; min-width: 100%; }
+/* What cicoria draws, copied from the app: its colours, and its blocks as boxes of n cells, h eighths high. */
+.term > pre, .term .tp pre { white-space: pre; line-height: 1.25rem; }
+.term pre.wrap-ok { white-space: pre-wrap; }
+.term .tp { min-width: max-content; }
+.term.fit { justify-self: start; max-width: 100%; }
+.term .a { color: #73c7c8; } .term .bo { font-weight: 700; }
+.term .rv, .term .qr { display: inline-block; vertical-align: top; height: 1.25rem; }
+.term .snug { justify-self: start; }
+.term .rv { background: var(--term); color: var(--night); } .term .qr { background: #fff; color: #000; }
+.k { display: inline-block; vertical-align: top; width: calc(var(--n, 1) * 1ch); height: 1.25rem; background: linear-gradient(currentColor, currentColor) 0 100% / 100% calc(var(--h, 8) * 12.5%) no-repeat; }
+.k.up { background-position: 0 0; background-size: 100% 50%; } .k.lh { background-size: 50% 100%; }
+.k.hr { background-position: 0 50%; background-size: 100% 1px; }
+.k.s1 { opacity: 0.25; } .k.s2 { opacity: 0.5; } .k.s3 { opacity: 0.75; }
 .term-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 34rem) { .term-split { grid-template-columns: minmax(0, 1fr); } }
 
