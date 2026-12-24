@@ -1,0 +1,70 @@
+// Copyright 2026 Simone Vellei
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package app
+
+import (
+	"testing"
+
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/session"
+)
+
+// A session whose agent exits is not closed over notes that were not sent.
+func TestNotesKeepSession(t *testing.T) {
+	m, s := historyModel(t)
+
+	for _, setup := range []bool{false, true} {
+		s.Setup, s.Notes = setup, nil
+		if !m.closesOnExit(s) {
+			t.Errorf("setup %v: kept with nothing to lose", setup)
+		}
+
+		s.Notes = []session.Note{{Path: "a.go", From: 1, To: 1, Text: "why?"}}
+		if m.closesOnExit(s) {
+			t.Errorf("setup %v: closed over a note", setup)
+		}
+	}
+}
+
+// Closing by hand says what is lost, whether the agent runs or not.
+func TestCloseAsksAboutNotes(t *testing.T) {
+	notes, queue := make([]session.Note, 3), make([]session.Message, 2)
+
+	for _, c := range []struct {
+		status agent.Status
+		notes  []session.Note
+		queue  []session.Message
+		want   string
+	}{
+		{agent.Idle, nil, nil, "close api and stop its agent?"},
+		{agent.Idle, notes, nil, "close api, stop its agent and drop 3 note(s)?"},
+		{agent.Idle, notes, queue, "close api, stop its agent and drop 2 queued message(s) and 3 note(s)?"},
+		{agent.Exited, notes, nil, "close api and drop 3 note(s)?"},
+		{agent.Exited, nil, queue, "close api and drop 2 queued message(s)?"},
+	} {
+		m, s := historyModel(t)
+		s.Status, s.Notes, s.Queue = c.status, c.notes, c.queue
+
+		m.askClose()
+
+		if m.confirm == nil || m.confirm.question != c.want {
+			t.Errorf("asked %+v, want %q", m.confirm, c.want)
+		}
+
+		if len(m.sessions) != 1 {
+			t.Errorf("%q: closed before the answer", c.want)
+		}
+	}
+}

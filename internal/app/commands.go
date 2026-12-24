@@ -1188,7 +1188,7 @@ func (m *Model) askClose() tea.Cmd {
 
 		return nil
 	}
-	if s.Status == agent.Exited && len(s.Queue) == 0 {
+	if s.Status == agent.Exited && len(s.Queue) == 0 && len(s.Notes) == 0 {
 		return closeIt()
 	}
 	// What keeps its worktree, if anything, is asked about once its agent
@@ -1202,9 +1202,24 @@ func (m *Model) askClose() tea.Cmd {
 		stop += " and the setup of its worktree"
 	}
 
-	question := fmt.Sprintf("close %s and stop %s?", s.Name, stop)
+	var lost []string
 	if n := len(s.Queue); n > 0 {
-		question = fmt.Sprintf("close %s, stop %s and drop %d queued message(s)?", s.Name, stop, n)
+		lost = append(lost, fmt.Sprintf("%d queued message(s)", n))
+	}
+
+	if n := len(s.Notes); n > 0 {
+		lost = append(lost, fmt.Sprintf("%d note(s)", n))
+	}
+
+	drop := strings.Join(lost, " and ")
+
+	question := fmt.Sprintf("close %s, stop %s and drop %s?", s.Name, stop, drop)
+
+	switch {
+	case drop == "":
+		question = fmt.Sprintf("close %s and stop %s?", s.Name, stop)
+	case s.Status == agent.Exited:
+		question = fmt.Sprintf("close %s and drop %s?", s.Name, drop)
 	}
 
 	m.confirm = &confirm{question: question, yes: closeIt}

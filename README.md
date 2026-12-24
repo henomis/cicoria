@@ -182,7 +182,7 @@ Each session has 10 ports of its own, so that the dev servers of two worktrees d
 
 Each row also shows for how long the session has been in its status. The terminal's window title names the session on screen and its status, such as `api · working · cicoria`, after a `▲ name` for each other session that needs input, so a tab or a window in the background tells you too. The title the terminal had is put back when cicoria quits, where the terminal keeps a stack of titles, as xterm and GNOME Terminal do. A Claude Code, Copilot CLI, Codex CLI, Grok CLI or ACP agent session that says it is working but has given no sign of life for 30 seconds reads `working?`, as after an interrupted turn.
 
-A session closes when its agent or shell exits. It is kept, marked `✕`, when the agent exits within three seconds of starting, so that its error can be read, when it has queued messages, and when a file, the palette or a question is open at that moment. `close_on_exit = false` in the settings keeps every session.
+A session closes when its agent or shell exits. It is kept, marked `✕`, when the agent exits within three seconds of starting, so that its error can be read, when it has queued messages or notes not sent, and when a file, the palette or a question is open at that moment. `close_on_exit = false` in the settings keeps every session. Closing one by hand asks first when its agent still runs, or when queued messages or notes would be lost.
 
 ### Usage
 

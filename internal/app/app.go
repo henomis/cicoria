@@ -749,13 +749,13 @@ func (m *Model) Close() error {
 // closesOnExit reports whether a session whose agent just ended is closed
 // rather than left to be restarted. It is left when closing it would lose
 // something: an agent that ended as soon as it started has an error to
-// read, a queue has messages, and what is open on top of the workspace may
-// be about this session.
+// read, a queue has messages, notes were not sent, and what is open on top
+// of the workspace may be about this session.
 func (m *Model) closesOnExit(s *session.Session) bool {
 	// The setup of a worktree that fails stays as a shell: one that ends
 	// has done its work.
 	return (s.Setup || m.cfg.CloseOnExit && time.Since(s.Started) >= startupGrace) &&
-		len(s.Queue) == 0 &&
+		len(s.Queue) == 0 && len(s.Notes) == 0 &&
 		m.mode == modeWorkspace && m.prompt == nil && m.confirm == nil
 }
 

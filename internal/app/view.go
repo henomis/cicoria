@@ -1248,6 +1248,7 @@ func helpPanels(p string) []string {
 		"    a note is a remark on one or more lines of a file or diff. They wait,",
 		"    marked with * in the margin, until you send them: together, as one",
 		"    message with the file, the lines and their text, at once or through the",
-		"    queue.",
+		"    queue. A session with notes not sent stays when its agent exits, and",
+		"    closing it by hand asks first.",
 	}
 }
