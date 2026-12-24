@@ -1173,6 +1173,26 @@ func (m *Model) restart() tea.Cmd {
 	return m.start(s)
 }
 
+// unsent says how many queued messages and notes the sessions hold, or ""
+// when they hold none.
+func unsent(sessions []*session.Session) string {
+	queued, notes := 0, 0
+	for _, s := range sessions {
+		queued, notes = queued+len(s.Queue), notes+len(s.Notes)
+	}
+
+	var held []string
+	if queued > 0 {
+		held = append(held, fmt.Sprintf("%d queued message(s)", queued))
+	}
+
+	if notes > 0 {
+		held = append(held, fmt.Sprintf("%d note(s)", notes))
+	}
+
+	return strings.Join(held, " and ")
+}
+
 func (m *Model) askClose() tea.Cmd {
 	s := m.target()
 	if s == nil {
@@ -1189,7 +1209,9 @@ func (m *Model) askClose() tea.Cmd {
 
 		return nil
 	}
-	if s.Status == agent.Exited && len(s.Queue) == 0 && len(s.Notes) == 0 {
+
+	drop := unsent(append(m.setupsOf(s), s))
+	if s.Status == agent.Exited && drop == "" {
 		return closeIt()
 	}
 	// What keeps its worktree, if anything, is asked about once its agent
@@ -1202,17 +1224,6 @@ func (m *Model) askClose() tea.Cmd {
 	if len(m.setupsOf(s)) > 0 {
 		stop += " and the setup of its worktree"
 	}
-
-	var lost []string
-	if n := len(s.Queue); n > 0 {
-		lost = append(lost, fmt.Sprintf("%d queued message(s)", n))
-	}
-
-	if n := len(s.Notes); n > 0 {
-		lost = append(lost, fmt.Sprintf("%d note(s)", n))
-	}
-
-	drop := strings.Join(lost, " and ")
 
 	question := fmt.Sprintf("close %s, stop %s and drop %s?", s.Name, stop, drop)
 

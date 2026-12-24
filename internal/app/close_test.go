@@ -68,3 +68,23 @@ func TestCloseAsksAboutNotes(t *testing.T) {
 		}
 	}
 }
+
+// The setup of a worktree closes with its session: its notes count too.
+func TestNotesOfSetupKeepSession(t *testing.T) {
+	m, s := historyModel(t)
+	s.Worktree = s.Dir
+	setup := session.New("s2", "api-setup", s.Dir, agent.NewGeneric("shell", []string{"sh"}))
+	setup.Setup, setup.Notes = true, make([]session.Note, 1)
+	m.sessions = append(m.sessions, setup)
+
+	if m.closesOnExit(s) {
+		t.Error("closed over a note of its setup")
+	}
+
+	s.Status = agent.Exited
+	m.askClose()
+
+	if m.confirm == nil || m.confirm.question != "close api and drop 1 note(s)?" || len(m.sessions) != 2 {
+		t.Errorf("asked %+v with %d sessions left", m.confirm, len(m.sessions))
+	}
+}
