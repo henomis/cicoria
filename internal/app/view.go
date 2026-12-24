@@ -869,6 +869,7 @@ func (m *Model) renderHelp() []string {
 		"",
 	)
 	lines = append(lines, helpSessions(p)...)
+	lines = append(lines, helpScreen(p)...)
 	lines = append(lines, helpACP()...)
 	lines = append(lines, helpPanels(p)...)
 	// The text scrolls when it is longer than the screen.
@@ -1178,6 +1179,13 @@ func helpSessions(p string) []string {
 		"    usage, so its sessions have no box. An ACP agent has a box with its",
 		"    context alone, when it reports it.",
 		"",
+	}
+}
+
+// helpScreen is the part of help about workspaces, updates and what is on
+// screen.
+func helpScreen(p string) []string {
+	return []string{
 		ui.Bold.Render("  Workspaces"),
 		"    sessions are saved for the directory cicoria was opened on, wherever they",
 		"    work, and only come back when it is opened on that directory again.",

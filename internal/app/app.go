@@ -462,31 +462,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 		m.conversationsFromHistory(st.Sessions)
 	}
 
-	for _, saved := range st.Sessions {
-		if a := m.adapter(saved.Agent); a != nil {
-			sdir := saved.Dir
-			if sdir == "" {
-				sdir = dir
-			}
-
-			s := session.New(saved.ID, saved.Name, sdir, a)
-			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
-			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
-			// A session keeps its ports, unless the settings changed since.
-			if m.ownPorts(saved.Port) {
-				s.Port = saved.Port
-			}
-
-			s.Uncommitted = cfg.Changes != config.ChangesSession
-			// A queue left from last time waits for a go: opening cicoria
-			// must not send messages by itself.
-			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
-			m.sessions = append(m.sessions, s)
-		} else {
-			m.unknown = append(m.unknown, saved)
-		}
-	}
-
+	m.restore(st.Sessions)
 	m.sayUnknown()
 
 	if len(m.sessions) == 0 {
@@ -529,6 +505,35 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	m.runHistory = st.Runs
 
 	return m, nil
+}
+
+// restore brings back the saved sessions. Those of an agent that is not in
+// the settings are kept aside, to be saved again.
+func (m *Model) restore(sessions []session.Saved) {
+	for _, saved := range sessions {
+		if a := m.adapter(saved.Agent); a != nil {
+			sdir := saved.Dir
+			if sdir == "" {
+				sdir = m.dir
+			}
+
+			s := session.New(saved.ID, saved.Name, sdir, a)
+			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
+			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
+			// A session keeps its ports, unless the settings changed since.
+			if m.ownPorts(saved.Port) {
+				s.Port = saved.Port
+			}
+
+			s.Uncommitted = m.cfg.Changes != config.ChangesSession
+			// A queue left from last time waits for a go: opening cicoria
+			// must not send messages by itself.
+			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
+			m.sessions = append(m.sessions, s)
+		} else {
+			m.unknown = append(m.unknown, saved)
+		}
+	}
 }
 
 // adapter returns the agent with the given name, or nil.

@@ -82,6 +82,7 @@ func TestNotesOfSetupKeepSession(t *testing.T) {
 	}
 
 	s.Status = agent.Exited
+
 	m.askClose()
 
 	if m.confirm == nil || m.confirm.question != "close api and drop 1 note(s)?" || len(m.sessions) != 2 {
@@ -118,6 +119,7 @@ func TestQuitWithNotesOfSetup(t *testing.T) {
 		agent.Working: "1 session(s) still working will be stopped. 2 note(s) of a worktree setup will be lost. quit?",
 	} {
 		s.Status = status
+
 		if m.askQuit(); m.confirm == nil || m.confirm.question != want {
 			t.Errorf("asked %+v, want %q", m.confirm, want)
 		}
