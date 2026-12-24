@@ -83,6 +83,17 @@ func (p *Palette) filter() {
 	}
 }
 
+// SetItems replaces the items, as when what they list changes while the
+// palette is open. What the user typed stays, and so does the cursor where
+// it can.
+func (p *Palette) SetItems(items []Item) {
+	cursor, top := p.Cursor, p.top
+	p.items = items
+	p.filter()
+	p.Cursor = min(cursor, max(len(p.matches)-1, 0))
+	p.top = min(top, p.Cursor)
+}
+
 // Key applies a key press. It returns the chosen item when the user picked
 // one.
 func (p *Palette) Key(k tea.KeyPressMsg) (Item, bool) {

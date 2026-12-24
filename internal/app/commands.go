@@ -1062,7 +1062,17 @@ func (m *Model) askCommand() tea.Cmd {
 	return nil
 }
 
+// filePrompt heads the file palette.
+const filePrompt = "file › "
+
 func (m *Model) askFile() tea.Cmd {
+	m.openPalette(filePrompt, m.fileItems())
+
+	return nil
+}
+
+// fileItems lists the files of the project for the file palette.
+func (m *Model) fileItems() []ui.Item {
 	var items []ui.Item
 
 	for _, f := range slices.Concat(m.files, m.ignored) {
@@ -1071,9 +1081,7 @@ func (m *Model) askFile() tea.Cmd {
 		}
 	}
 
-	m.openPalette("file › ", items)
-
-	return nil
+	return items
 }
 
 func (m *Model) openPalette(prompt string, items []ui.Item) {

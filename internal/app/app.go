@@ -1498,6 +1498,11 @@ func (m *Model) applyRefresh(msg refreshMsg) {
 	m.loading = false
 	m.files, m.filesMore, m.ignored = msg.files, msg.more, msg.ignored
 	m.tree().SetFiles(msg.files, msg.ignored)
+	// A file palette opened before the files were read lists them now.
+	if m.palette != nil && m.palette.Input.Prompt == filePrompt {
+		m.palette.SetItems(m.fileItems())
+	}
+
 	m.repo = msg.repo
 
 	m.changesBase, m.commits, m.branch = msg.base, msg.commits, msg.branch

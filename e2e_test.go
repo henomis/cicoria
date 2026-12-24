@@ -3076,7 +3076,9 @@ func TestWorktreePorts(t *testing.T) {
 	closeIt("second")
 	w.see("open a shell in the worktree second? it is kept: its teardown failed: exit status 4: containers still up")
 	w.typeText("n")
-	w.see("worktree kept at", "its teardown failed: exit status 4: containers still up")
+	// The end of the reason can go past the status line when the path is
+	// long, as under macOS's /private/tmp.
+	w.see("worktree kept at", "its teardown failed: exit status 4")
 
 	if _, err = os.Stat(tree); err != nil {
 		t.Error(err)

@@ -43,7 +43,7 @@ jobs:
           RUN: ${{ inputs.run }}
           COUNT: ${{ inputs.count }}
         run: |
-          RUN=${RUN:-TestOutputReachesScreen|TestOutputBeforeALateExit|TestPrefixInView|TestFilePaletteOnceFilesShow|TestWorktreePorts|TestBoardCardForQuietAgent}
+          RUN=${RUN:-TestOutputReachesScreen|TestOutputBeforeALateExit|TestPrefixInView|TestFilePaletteOnceFilesShow|TestWorktreePorts|TestBoardCardForQuietAgent|TestOtherWorkspaces}
           COUNT=${COUNT:-20}
           case "$COUNT" in
           '' | *[!0-9]*) echo "count must be a number" >&2; exit 1 ;;
