@@ -2659,7 +2659,8 @@ func TestFilePaletteOnceFilesShow(t *testing.T) {
 func TestPrefixInView(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
-	w.see("claude-1 · claude · idle")
+	// enter picks a file only once the palette lists it.
+	w.see("claude-1 · claude · idle", "main.go")
 	w.prefix('/')
 	w.see("file ›")
 	w.typeText("main")
