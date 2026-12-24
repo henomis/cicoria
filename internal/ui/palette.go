@@ -84,12 +84,20 @@ func (p *Palette) filter() {
 }
 
 // SetItems replaces the items, as when what they list changes while the
-// palette is open. What the user typed stays, and so does the cursor where
-// it can.
+// palette is open. What the user typed stays, and so does the item under the
+// cursor; when it is gone, the cursor stays on its row where it can.
 func (p *Palette) SetItems(items []Item) {
-	cursor, top := p.Cursor, p.top
+	cursor, top, before := p.Cursor, p.top, p.matches
 	p.items = items
 	p.filter()
+
+	if cursor < len(before) {
+		same := func(it Item) bool { return it.Label == before[cursor].Label }
+		if i := slices.IndexFunc(p.matches, same); i >= 0 {
+			cursor = i
+		}
+	}
+
 	p.Cursor = min(cursor, max(len(p.matches)-1, 0))
 	p.top = min(top, p.Cursor)
 }

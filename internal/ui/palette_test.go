@@ -41,4 +41,11 @@ func TestPaletteSetItemsKeepsTheQuery(t *testing.T) {
 	if p.Cursor != 1 {
 		t.Errorf("cursor = %d, want 1, the last item", p.Cursor)
 	}
+
+	// It follows its item when another one comes before it.
+	p.SetItems([]Item{{Label: "0"}, {Label: "a"}, {Label: "b"}})
+
+	if p.Cursor != 2 {
+		t.Errorf("cursor = %d, want 2, where b is now", p.Cursor)
+	}
 }
