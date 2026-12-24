@@ -47,6 +47,19 @@ func waitFor(t *testing.T, tm *Terminal, want string) {
 	}
 }
 
+// TestOutputBeforeALateExit prints what TestOutputReachesScreen prints, then
+// waits before it exits. If this passes where that fails, as on macOS, the
+// output is lost only when the program exits at once.
+func TestOutputBeforeALateExit(t *testing.T) {
+	tm, err := Start(exec.Command("sh", "-c", `printf 'hello \033[31mred\033[0m'; sleep 0.5`), 40, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tm.Close() }()
+
+	waitFor(t, tm, "hello red")
+}
+
 func TestOutputReachesScreen(t *testing.T) {
 	tm, err := Start(exec.Command("printf", `hello \033[31mred\033[0m`), 40, 5)
 	if err != nil {

@@ -296,10 +296,18 @@ func (w *workspace) see(wants ...string) {
 	w.t.Helper()
 
 	deadline := time.After(10 * time.Second)
+	// The status lines seen while waiting, so a failure shows a message
+	// that came and went, not only the last screen.
+	var status []string
 
 	for {
 		screen := plain(w.tm.String())
 		missing := ""
+
+		lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+		if last := strings.TrimSpace(lines[len(lines)-1]); len(status) == 0 || status[len(status)-1] != last {
+			status = append(status, last)
+		}
 
 		for _, want := range wants {
 			if !strings.Contains(screen, plain(want)) {
@@ -316,7 +324,8 @@ func (w *workspace) see(wants ...string) {
 		case <-w.tm.Updates():
 		case <-time.After(50 * time.Millisecond):
 		case <-deadline:
-			w.t.Fatalf("screen never showed %q; got:\n%s", missing, screen)
+			w.t.Fatalf("screen never showed %q; status lines seen, oldest first:\n  %s\ngot:\n%s",
+				missing, strings.Join(status, "\n  "), screen)
 		}
 	}
 }
@@ -2626,6 +2635,21 @@ func TestKeptCommandsInView(t *testing.T) {
 	w.see("got later")
 	w.line("stop")
 	w.see("claude-1 · claude · idle")
+	w.quit()
+}
+
+// TestFilePaletteOnceFilesShow opens the file palette only once the files
+// panel lists the project. If this passes where TestPrefixInView fails, as on
+// macOS, the palette opened before the files were read.
+func TestFilePaletteOnceFilesShow(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "main.go")
+	w.prefix('/')
+	w.see("file ›")
+	w.typeText("main")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("file  main.go")
 	w.quit()
 }
 
