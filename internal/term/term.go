@@ -86,23 +86,8 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 	}
 
 	if err = pty.Setsize(f, winsize(width, height)); err == nil {
-		if cmd.Stdin == nil {
-			cmd.Stdin = tty
-		}
-
-		if cmd.Stdout == nil {
-			cmd.Stdout = tty
-		}
-
-		if cmd.Stderr == nil {
-			cmd.Stderr = tty
-		}
-
-		if cmd.SysProcAttr == nil {
-			cmd.SysProcAttr = &syscall.SysProcAttr{}
-		}
-
-		cmd.SysProcAttr.Setsid, cmd.SysProcAttr.Setctty = true, true
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 		err = cmd.Start()
 	}
 
