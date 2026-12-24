@@ -1324,7 +1324,17 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 	}
 
 	running := len(m.runs) + len(m.leftBehind)
-	if working == 0 && running == 0 {
+	// The setup of a worktree is not saved, nor is what it holds.
+	var setups []*session.Session
+
+	for _, s := range m.sessions {
+		if s.Setup {
+			setups = append(setups, s)
+		}
+	}
+
+	lost := unsent(setups)
+	if working == 0 && running == 0 && lost == "" {
 		return quit()
 	}
 
@@ -1337,10 +1347,16 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 		stopped = append(stopped, fmt.Sprintf("%d command(s) still running", running))
 	}
 
-	m.confirm = &confirm{
-		question: fmt.Sprintf("%s will be stopped. %s", strings.Join(stopped, " and "), question),
-		yes:      quit,
+	var warnings []string
+	if len(stopped) > 0 {
+		warnings = append(warnings, strings.Join(stopped, " and ")+" will be stopped.")
 	}
+
+	if lost != "" {
+		warnings = append(warnings, lost+" of a worktree setup will be lost.")
+	}
+
+	m.confirm = &confirm{question: strings.Join(append(warnings, question), " "), yes: quit}
 
 	return nil
 }

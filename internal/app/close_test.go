@@ -100,3 +100,26 @@ func TestQuitWithBackground(t *testing.T) {
 		t.Errorf("asked %+v", m.confirm)
 	}
 }
+
+// Quitting says what is lost with a setup session, which is not saved. The
+// notes of any other session come back.
+func TestQuitWithNotesOfSetup(t *testing.T) {
+	m, s := historyModel(t)
+	s.Notes = make([]session.Note, 2)
+
+	if m.askQuit(); m.confirm != nil {
+		t.Fatalf("asked %q about notes that are saved", m.confirm.question)
+	}
+
+	s.Setup = true
+
+	for status, want := range map[agent.Status]string{
+		agent.Exited:  "2 note(s) of a worktree setup will be lost. quit?",
+		agent.Working: "1 session(s) still working will be stopped. 2 note(s) of a worktree setup will be lost. quit?",
+	} {
+		s.Status = status
+		if m.askQuit(); m.confirm == nil || m.confirm.question != want {
+			t.Errorf("asked %+v, want %q", m.confirm, want)
+		}
+	}
+}
