@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"time"
 )
 
 // Saved is what is remembered of a session between runs.
@@ -113,6 +114,13 @@ func LoadState(path string) (State, error) {
 	}
 
 	return st, nil
+}
+
+// SetAside renames a saved workspace that cannot be read, so that the next
+// save does not replace it, and returns its new path.
+func SetAside(path string) (string, error) {
+	bad := path + ".bad-" + time.Now().Format("20060102-150405.000")
+	return bad, os.Rename(path, bad)
 }
 
 // SaveState writes a workspace, replacing the file in one step.

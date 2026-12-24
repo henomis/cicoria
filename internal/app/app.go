@@ -442,7 +442,18 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 
 	st, err := session.LoadState(session.StatePath(dir))
 	if err != nil {
-		m.say("could not read saved sessions: " + err.Error())
+		bad, asideErr := session.SetAside(session.StatePath(dir))
+		if asideErr != nil {
+			m.unlock()
+
+			_ = srv.Close()
+
+			// Going on, the next save would replace the file.
+			return nil, fmt.Errorf("could not read the saved sessions (%w), nor set the file aside: %w", err, asideErr)
+		}
+
+		m.say("the saved sessions could not be read: the file is kept as " + tilde(bad))
+		m.messageAt = m.messageAt.Add(hintFor - messageFor)
 	} else if len(st.Sessions) == 0 {
 		m.hintWorkspaces()
 	}

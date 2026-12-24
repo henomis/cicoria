@@ -752,7 +752,7 @@ teardown = ["docker", "compose", "down"]</pre>
           <tr><td>&lt;dir&gt;.worktrees/&lt;session&gt;</td><td>Worktrees cicoria creates, on no branch</td></tr>
         </tbody>
       </table></div>
-      <p>A session belongs to the workspace it was created in, wherever it works: one created from <code>~/src/app</code> to work in <code>~/src/lib</code> comes back with <code>~/src/app</code>. <kbd>ctrl+a</kbd> <kbd>w</kbd> lists the other saved workspaces, which of their sessions work in this directory, and whether another cicoria has them open. Opened on a directory with nothing saved, cicoria says in the status bar where other sessions are.</p>
+      <p>A session belongs to the workspace it was created in, wherever it works: one created from <code>~/src/app</code> to work in <code>~/src/lib</code> comes back with <code>~/src/app</code>. <kbd>ctrl+a</kbd> <kbd>w</kbd> lists the other saved workspaces, which of their sessions work in this directory, and whether another cicoria has them open. Opened on a directory with nothing saved, cicoria says in the status bar where other sessions are. When <code>sessions.json</code> cannot be read, cicoria starts afresh and keeps the damaged file next to the new one, as <code>sessions.json.bad-&lt;time&gt;</code>.</p>
       <h3>Environment given to agents</h3>
       <div class="table"><table>
         <thead><tr><th>Variable</th><th>Value</th></tr></thead>
