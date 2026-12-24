@@ -40,7 +40,7 @@ jobs:
       # One failing system must not hide the other's result.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Fetch Repository
