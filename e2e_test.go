@@ -760,6 +760,63 @@ func TestNotifyOn(t *testing.T) {
 	}
 }
 
+// TestDoneAfterBackground checks that a turn that ends with a subagent still
+// at work is not notified as done, and that the one Claude Code ends once the
+// subagent has reported back is.
+func TestDoneAfterBackground(t *testing.T) {
+	w := newWorkspace(t)
+	out := filepath.Join(filepath.Dir(w.dir), "notified")
+	w.set(fmt.Sprintf(`notify_command = ["sh", "-c", "echo $CICORIA_EVENT >> \"$0\"", %q]`, out))
+	w.set(`notify_on = ["done"]`)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.newShell()
+	w.prefix('1')
+	w.see("claude-1 · claude · idle")
+
+	runs := func() string {
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.line(`after {"hook_event_name":"Stop","background_tasks":[{"id":"a","type":"subagent","status":"running"}]}`)
+	w.prefix('2')
+	w.see("○ claude-1", "1 in background")
+	// Longer than a status must hold to be notified.
+	time.Sleep(2 * time.Second)
+
+	if r := runs(); r != "" {
+		t.Fatalf("notified with a subagent at work: %q", r)
+	}
+
+	w.prefix('0')
+	w.see("Working (1)", "idle · 1 in background")
+	w.prefix('0')
+
+	// The subagent is done: Claude Code starts a turn by itself, and ends it.
+	w.prefix('1')
+	w.see("claude-1 · claude · idle · 1 in background")
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.line(`after {"hook_event_name":"Stop","background_tasks":[]}`)
+	w.prefix('2')
+	w.see("✓ claude-1")
+	w.gone("in background")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for runs() == "" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if r := runs(); r != "done\n" {
+		t.Errorf("notified %q, want one done", r)
+	}
+
+	w.quit()
+}
+
 func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)

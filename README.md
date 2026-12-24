@@ -179,10 +179,12 @@ Each session has 10 ports of its own, so that the dev servers of two worktrees d
 | `●` | Working |
 | `▲` | Needs input: the agent asks a question or a permission |
 | `✓` | Finished its turn while you were looking elsewhere |
-| `○` | Idle |
+| `○` | Idle. `1 in background` next to it says Claude Code left a subagent running: it is not done yet |
 | `✕` | The agent's process has exited and the session was kept; `ctrl+a r` restarts it |
 
 Each row also shows for how long the session has been in its status. The terminal's window title names the session on screen and its status, such as `api · working · cicoria`, after a `▲ name` for each other session that needs input, so a tab or a window in the background tells you too. The title the terminal had is put back when cicoria quits, where the terminal keeps a stack of titles, as xterm and GNOME Terminal do. A Claude Code, Copilot CLI, Codex CLI, Grok CLI or ACP agent session that says it is working but has given no sign of life for 30 seconds reads `working?`, as after an interrupted turn.
+
+When Claude Code ends a turn while subagents or workflows still run in the background, its session reads `idle · 1 in background`. It gets no `✓` and no `done` notice, and stays under Working on the board, until Claude Code has heard back from them and ends its last turn. Queued messages still go out at the first end of a turn. A command left running in the background, such as a dev server, does not count.
 
 A session closes when its agent or shell exits. It is kept, marked `✕`, when the agent exits within three seconds of starting, so that its error can be read, when it has queued messages or notes not sent, and when a file, the palette or a question is open at that moment. `close_on_exit = false` in the settings keeps every session. Closing one by hand asks first when its agent still runs, or when queued messages or notes would be lost.
 

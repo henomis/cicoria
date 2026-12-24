@@ -166,7 +166,8 @@ func (m *Model) publish() {
 		ws := web.Session{
 			ID: s.ID, Name: s.Name, Agent: s.Adapter.Name(), Project: filepath.Base(s.Dir), Path: tilde(s.Dir),
 			Status: s.Status.String(), Since: s.Since, Stalled: s.Stalled(now),
-			Queue: []string{}, Paused: s.Paused, Answer: s.Answer, Dir: s.Dir,
+			Background: s.Background,
+			Queue:      []string{}, Paused: s.Paused, Answer: s.Answer, Dir: s.Dir,
 			Running: s.Term != nil && s.Status != agent.Exited,
 			Control: !s.WebWatch, Touched: len(s.Touched),
 		}
@@ -373,7 +374,7 @@ func (m *Model) renderWeb(maxW, maxH int) []string {
 			check = ui.Info.Render("[x]")
 		}
 
-		rows = append(rows, fmt.Sprintf(" %s %s %s %s ", check, badge(s), s.Name, ui.Dim.Render(s.Status.String())))
+		rows = append(rows, fmt.Sprintf(" %s %s %s %s ", check, badge(s), s.Name, ui.Dim.Render(s.StatusText())))
 	}
 
 	hint := ui.Dim.Render(" space share ⇄ stop sharing · w watch only ⇄ control · x stop the cockpit · esc close")

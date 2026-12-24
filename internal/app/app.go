@@ -1369,7 +1369,9 @@ func noticeEvent(now, before agent.Status, u agent.Update) string {
 		return config.EventNeedsInput
 	case u.Failed:
 		return config.EventFailed
-	case u.TurnEnded:
+	// With work left in the background, the agent goes on by itself: it is
+	// done at a later stop.
+	case u.TurnEnded && u.Background == 0:
 		return config.EventDone
 	}
 

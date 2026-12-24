@@ -106,6 +106,7 @@ func TestNoticeEvent(t *testing.T) {
 		{agent.NeedsInput, agent.NeedsInput, agent.Update{}, ""},
 		{agent.Idle, agent.Working, agent.Update{Failed: true}, "failed"},
 		{agent.Idle, agent.Working, agent.Update{TurnEnded: true}, "done"},
+		{agent.Idle, agent.Working, agent.Update{TurnEnded: true, Background: 1}, ""},
 		{agent.Idle, agent.Idle, agent.Update{TurnEnded: true}, ""},
 		{agent.Idle, agent.Working, agent.Update{Interrupted: true}, ""},
 		{agent.Working, agent.Idle, agent.Update{}, ""},

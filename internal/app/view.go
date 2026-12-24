@@ -396,7 +396,7 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		return ui.Block(lines, inner.w, inner.h)
 	}
 
-	status := s.Status.String()
+	status := s.StatusText()
 	if s.Stalled(time.Now()) {
 		status += "?"
 	}
@@ -564,7 +564,13 @@ func (m *Model) renderSessions(r rect) []string {
 		}
 		// How long it has been so and its project go at the right edge, as
 		// far as there is room: the time first.
-		for _, tail := range []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)} {
+		tails := []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)}
+		if b := s.InBackground(); b != "" {
+			// The mark says idle where there is no room for the word.
+			tails = append([]string{s.StatusText(), b}, tails...)
+		}
+
+		for _, tail := range tails {
 			if tail != "" && ansi.StringWidth(row)+ansi.StringWidth(tail)+1 < r.w-3 {
 				row = ui.Fit(row, r.w-3-ansi.StringWidth(tail)) + ui.Dim.Render(tail)
 				break
@@ -1099,6 +1105,11 @@ func helpSessions(p string) []string {
 		"    Changes not committed, commits on no branch or files you cannot delete",
 		"    keep it: once its agent has ended, y removes it anyway when that loses",
 		"    changes or commits, and opens a shell there otherwise, to fix it.",
+		"",
+		ui.Bold.Render("  Background work"),
+		"    \"idle · 1 in background\" says Claude Code ended its turn with a subagent",
+		"    or a workflow still running. It counts as done, with a ✓ and a notice,",
+		"    only once they have reported back and its last turn ends.",
 		"",
 		ui.Bold.Render("  Run a command"),
 		"    " + p + " ! runs a command in the directory of the session on screen.",

@@ -145,6 +145,29 @@ type claudeHook struct {
 	ToolName string `json:"tool_name"`
 	// ToolInput is an object for most tools, but not for all of them.
 	ToolInput json.RawMessage `json:"tool_input"`
+	// Tasks are what still runs in the background when a turn stops. Read
+	// apart, so that another shape of it does not lose the stop.
+	Tasks json.RawMessage `json:"background_tasks"`
+}
+
+// inBackground counts the subagents and workflows among the background
+// tasks. A shell does not count: a dev server may never end.
+func inBackground(tasks json.RawMessage) int {
+	var list []struct {
+		Type string `json:"type"`
+	}
+
+	_ = json.Unmarshal(tasks, &list)
+
+	n := 0
+
+	for _, t := range list {
+		if t.Type == "subagent" || t.Type == "workflow" {
+			n++
+		}
+	}
+
+	return n
 }
 
 // StatusLineEvent names the event "cicoria hook" reports when Claude Code
@@ -241,6 +264,10 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 	u, ok := c.mapHook(h)
 	if ok {
 		u.Conversation, u.Prompt = h.SessionID, h.PromptID
+		// Here and not in mapHook, which Grok CLI's hooks go through too.
+		if u.TurnEnded {
+			u.Background = inBackground(h.Tasks)
+		}
 	}
 
 	return u, ok

@@ -777,6 +777,9 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 	}
 
 	var stats []string
+	if s.InBackground() != "" {
+		stats = append(stats, s.StatusText())
+	}
 
 	if !isShell(s.Adapter) {
 		if w.files > 0 {
