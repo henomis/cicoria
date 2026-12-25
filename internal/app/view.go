@@ -848,6 +848,7 @@ func (m *Model) renderHelp() []string {
 		"",
 	)
 	lines = append(lines, helpSessions(p)...)
+	lines = append(lines, helpServers(p)...)
 	lines = append(lines, helpACP()...)
 	lines = append(lines, helpPanels(p)...)
 	// The text scrolls when it is longer than the screen.
@@ -1167,6 +1168,22 @@ func helpSessions(p string) []string {
 		"    " + p + " - shows another session below the one on screen; again, and",
 		"    there is one pane. " + p + " tab or a click moves the keys between the",
 		"    panes. Going to a session puts it in the pane that has the keys.",
+		"",
+	}
+}
+
+// helpServers is the part of help about the sessions of a server.
+func helpServers(p string) []string {
+	return []string{
+		ui.Bold.Render("  Servers"),
+		"    a [[remote]] in the settings, with a name and a command such as ssh,",
+		"    shows the sessions of a \"cicoria server\" as a group of the panel. They go",
+		"    on when you quit, and wait for you on any PC. " + p + " c asks where to run",
+		"    a new session. Offline, what you type is not sent; a message or a note",
+		"    not taken is kept: ask to write it again. One PC at a time is connected:",
+		"    " + p + " space, \"Connect again to a server\", takes it back.",
+		"    Not on a server: run a command, editor, open, fork, " + p + " k, the",
+		"    timeline, the stats and the web cockpit. A hold does not pause its queues.",
 		"",
 	}
 }

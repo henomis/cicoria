@@ -54,6 +54,9 @@ type far struct {
 	// knows: the next PC does not show it as news.
 	seen time.Time
 	told bool
+	// missed is when a key was last refused: the server was offline, or the screen
+	// not here yet.
+	missed time.Time
 	// over says the agent its terminal shows was heard to have ended: once the
 	// terminal is done too, an agent that runs is another one.
 	over bool
@@ -221,13 +224,28 @@ func (m *Model) cutOff(s *session.Session) bool {
 }
 
 // unheard says so when what is typed at a session does not get to its server.
+// Once the server is back it takes no more of a text whose start it missed: that
+// ends when the user pauses.
 func (m *Model) unheard(s *session.Session) bool {
 	f := m.far[s]
-	if f == nil || !f.offline && !s.Term.Offline() {
+	if f == nil {
 		return false
 	}
 
-	m.say(s.Remote + " is offline: nothing was sent")
+	now := time.Now()
+
+	switch {
+	case f.offline || f.link.Snapshot().Offline:
+		m.say(s.Remote + " is offline: nothing was sent")
+	case s.Term.Offline():
+		m.say("the screen of " + s.Name + " is not here yet: nothing was sent")
+	case now.Sub(f.missed) < askAfter:
+		m.say(s.Remote + " missed what you typed: pause, then type it again")
+	default:
+		return false
+	}
+
+	f.missed = now
 
 	return true
 }
@@ -468,7 +486,7 @@ func (m *Model) follow(i int, event string) tea.Cmd {
 	f.over = f.over || s.Status == agent.Exited
 
 	switch {
-	case f.offline:
+	case f.offline || f.link.Snapshot().Offline:
 	case s.Err != nil:
 		// There is no terminal there: the pane says why.
 		s.Close()

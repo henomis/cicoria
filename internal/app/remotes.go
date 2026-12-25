@@ -78,6 +78,11 @@ func (m *Model) tellLinks(now time.Time) {
 		case remote.Connecting:
 			m.Say(name + ": connecting")
 		case remote.Connected:
+			// Until its sessions are here, they are shown and refuse as offline.
+			if l.Snapshot().Offline {
+				continue
+			}
+
 			m.Say(name + ": connected")
 		case remote.Offline:
 			m.Say(name + ": offline: " + st.Why)

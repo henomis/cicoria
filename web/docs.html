@@ -67,6 +67,7 @@
           <li><a href="#health">Health</a></li>
           <li><a href="#web">Web cockpit</a></li>
           <li><a href="#keep">Keep alive</a></li>
+          <li><a href="#servers">Servers</a></li>
         </ol>
       </div>
       <div>
@@ -141,7 +142,7 @@ cicoria -keep                        <span class="c"># keep cicoria running when
           <tr><td>Prefix</td><td>The key, <kbd>ctrl+a</kbd> by default, that makes the next key a cicoria command instead of input for the agent.</td></tr>
         </tbody>
       </table></div>
-      <div class="note"><p>cicoria is an interface for you, not an orchestrator. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does.</p></div>
+      <div class="note"><p>cicoria is an interface for you, not an orchestrator. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to. The agents stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does, and on a <a href="#servers">server</a> the agents work on while your PC is off.</p></div>
     </section>
 
 
@@ -584,6 +585,66 @@ and add a test for it.</pre>
       </ul>
     </section>
 
+    <section id="servers">
+      <h2>Servers</h2>
+      <p>Start an agent from one PC, close cicoria, and go on from another PC. The agent runs on a server of yours, such as a machine you reach with SSH or a container, and it works on while no PC is connected. So does its queue. The sessions of the server are in the same panel as those of your PC.</p>
+      <p>On the server, install cicoria, <code>git</code> and the agents, and log the agents in there. Use the same version of cicoria on both sides: when the two cannot talk, cicoria says which one to update. Then run:</p>
+      <pre>cicoria server ~/src   <span class="c"># ~/src holds the projects</span></pre>
+      <p>It has no screen and runs until <kbd>ctrl+c</kbd> or SIGTERM. It uses the settings of the server: its agents, <code>worktree_dir</code>, <code>[[worktree]]</code> and <code>notify_command</code>, which can tell you that an agent waits while no PC is connected.</p>
+      <p>On each PC, name the server in the settings, with the command that reaches it:</p>
+      <pre>[[remote]]
+name = "box"
+command = ["ssh", "-o", "BatchMode=yes", "me@box", "~/.local/bin/cicoria", "server", "connect", "~/src"]
+
+[[remote]]
+name = "docker"
+command = ["docker", "exec", "-i", "cicoria", "cicoria", "server", "connect"]
+
+[[remote]]
+name = "pod"
+command = ["kubectl", "--context", "home", "exec", "-i", "cicoria-0", "--", "cicoria", "server", "connect"]</pre>
+      <p><code>cicoria server connect</code> takes the same directory as <code>cicoria server</code>, or else the one it is run in. SSH must log in with a key. cicoria cannot show a password prompt, and with <code>BatchMode=yes</code> ssh fails at once and says why. Run <code>ssh me@box</code> by hand once first, to accept the key of the host. With <code>docker</code> and <code>kubectl</code>, use <code>-i</code> and not <code>-t</code>.</p>
+      <h3>Work on a server</h3>
+      <ul>
+        <li>Each server is a group in the sessions panel, and its groups follow it. <kbd>ctrl+a</kbd> <kbd>c</kbd> asks where to run the new session.</li>
+        <li>The same keys work: type, queue, quote, answer, rename, describe, group, restart and close, read files, changes and commits, and write notes. Notes and queues are kept on the server, so the next PC has them.</li>
+        <li>A worktree is made and removed on the server. The server checks that no work is lost, and looks again when you answer.</li>
+        <li><kbd>ctrl+a</kbd> <kbd>q</kbd> only disconnects. The agents go on.</li>
+        <li>When the link is lost, the server reads <code>offline</code> and cicoria connects again by itself. You see the last screen, and what you type is not sent. A link that goes silent can take 30 seconds to be noticed: what you type until then may be lost. If the link comes back while you type, pause, then type it again.</li>
+        <li>A message, a note or an edit that the server did not take is kept while cicoria stays open on this workspace and the session is there. Ask to write it again, and the text is there.</li>
+        <li>One PC at a time is connected. A second one asks before it takes over. The first one then stays offline: press <kbd>ctrl+a</kbd> <kbd>space</kbd> and pick "Connect again to a server" to take it back.</li>
+      </ul>
+      <p>What does not work on a server: running a command (<kbd>ctrl+a</kbd> <kbd>!</kbd>), opening a file in your editor or with the system, forking, and <kbd>ctrl+a</kbd> <kbd>k</kbd>. Its sessions are not in the timeline, the turn view, the stats or the web cockpit of your PC, and a card of the backlog starts on your PC. Agents on one server can message each other, but not those of your PC. You see such a message in the queue and on the screen of the agent that gets it; the status line of your PC does not tell of it. The ports of a session are on the server: cicoria does not forward them.</p>
+      <h3>Good to know</h3>
+      <ul>
+        <li>An agent that asks for a permission waits until you answer, and its queue waits too.</li>
+        <li>When the server stops, its agents stop. When it starts again, the sessions come back, queues are paused, and conversations go on where the agent supports it.</li>
+        <li>A server keeps a session whose agent has exited, whatever <code>close_on_exit</code> says.</li>
+        <li>A <a href="#health">hold</a> does not pause the queues of a server.</li>
+        <li>cicoria opens no network port for this. The server listens on a Unix socket that only your user can open (mode 0600). Whoever can run commands as that user, over SSH or in the container, can act as you.</li>
+        <li>A server does not start on a directory that another cicoria has open.</li>
+      </ul>
+      <h3>Keep it running</h3>
+      <p>With systemd, write <code>~/.config/systemd/user/cicoria.service</code> on the server. <code>PATH</code> must lead to your agents:</p>
+      <pre>[Unit]
+Description=cicoria server
+
+[Service]
+ExecStart=%h/.local/bin/cicoria server %h/src
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+
+[Install]
+WantedBy=default.target</pre>
+      <pre>systemctl --user enable --now cicoria
+loginctl enable-linger   <span class="c"># else it stops when you log out</span></pre>
+      <p><a href="https://github.com/henomis/cicoria/tree/main/examples/container"><code>examples/container</code></a> has a container image with Claude Code and a Kubernetes manifest. The home directory is on a volume: it holds the projects, the login of the agent and what cicoria remembers.</p>
+      <pre>docker build -f examples/container/Dockerfile -t cicoria .
+docker run -d --name cicoria -v cicoria-home:/home/node cicoria
+docker exec -it cicoria claude   <span class="c"># log in once</span></pre>
+      <p>In Kubernetes, push the image, put its name in <code>kubernetes.yaml</code> and apply it. Then log in with <code>kubectl exec -it cicoria-0 -- claude</code>. There is one pod, never two at once, with no Service and no port.</p>
+    </section>
+
     <section id="hooks">
       <h2>How status is known</h2>
       <p>cicoria never scrapes an integrated agent's screen for its status. It gives the agent process hooks, and the hooks report back:</p>
@@ -649,7 +710,7 @@ acp = true</pre>
 
     <section id="resume">
       <h2>Conversations</h2>
-      <p>Agent processes stop with cicoria, but with <a href="#keep">keep-alive</a> on, closing the terminal does not close cicoria. When cicoria closes, each is told its terminal is gone, as when a terminal window closes, and killed if it is still there two seconds later. The next time, each integrated agent continues its conversation:</p>
+      <p>Agent processes stop with cicoria, but with <a href="#keep">keep-alive</a> on, closing the terminal does not close cicoria, and those on a <a href="#servers">server</a> go on. When cicoria closes, each is told its terminal is gone, as when a terminal window closes, and killed if it is still there two seconds later. The next time, each integrated agent continues its conversation:</p>
       <div class="table"><table>
         <thead><tr><th>Agent</th><th>How it resumes</th></tr></thead>
         <tbody>
@@ -727,7 +788,13 @@ command = ["ollama", "launch", "codex", "--model", "gemma4:cloud", "--"]
 [[worktree]]
 repo = "~/src/app"
 setup = ["npm", "ci"]
-teardown = ["docker", "compose", "down"]</pre>
+teardown = ["docker", "compose", "down"]
+
+<span class="c"># A cicoria server whose sessions are shown next to those</span>
+<span class="c"># of this PC: see Servers.</span>
+[[remote]]
+name = "box"
+command = ["ssh", "-o", "BatchMode=yes", "me@box", "~/.local/bin/cicoria", "server", "connect", "~/src"]</pre>
       <h3 id="notify-command">Notifications</h3>
       <p>A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. <code>notify_on</code> says what it is for: <code>needs-input</code> (the default), <code>failed</code> (a turn ended on an error) and <code>done</code> (a turn ended). Claude Code, Codex CLI, Copilot CLI, Grok CLI and ACP agents report when a turn ends; Claude Code, Copilot CLI and ACP agents report when it fails. A shell or another command of yours reports neither, so it gives no notice.</p>
       <p><code>notify_via</code> says how the notice of <code>notify</code> comes. <code>desktop</code> raises a desktop notification. <code>terminal</code> asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs <code>set -g allow-passthrough on</code>. <code>bell</code> rings the terminal's bell. With <code>notify = false</code> no notice comes, whatever <code>notify_via</code> says.</p>
@@ -746,6 +813,7 @@ teardown = ["docker", "compose", "down"]</pre>
           <tr><td>~/.local/state/cicoria/&lt;hash&gt;/sessions.json</td><td>One workspace: its directory, and each session's name, description, agent, directory, base, worktree, ports, conversation, notes and queue. Under <code>$XDG_STATE_HOME</code> when set. The hash is the first 8 bytes of the SHA-256 of the workspace directory</td></tr>
           <tr><td>…/&lt;hash&gt;/events.jsonl</td><td>The history the <a href="#timeline">timeline</a> draws: what each session did and what you did, one event a line</td></tr>
           <tr><td>…/&lt;hash&gt;/lock</td><td>Held while a cicoria has the workspace open, so a second one asks before running the same agents twice</td></tr>
+          <tr><td>…/&lt;hash&gt;/server.sock</td><td>The socket of a <a href="#servers">cicoria server</a>, while one runs on the workspace</td></tr>
           <tr><td>$XDG_RUNTIME_DIR/cicoria-&lt;pid&gt;.sock</td><td>The socket hook events arrive on</td></tr>
           <tr><td>&lt;cache&gt;/cicoria/copilot</td><td>The plugin that gives Copilot CLI its hooks</td></tr>
           <tr><td>&lt;cache&gt;/cicoria/grok</td><td>One agent file per session, which gives Grok CLI its hooks and the MCP server</td></tr>

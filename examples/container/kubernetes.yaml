@@ -1,0 +1,61 @@
+# A cicoria server in a pod, from the image of the Dockerfile next to this file.
+# No port is open and there is no Service: a PC gets in with "kubectl exec".
+#
+# Log the agent in once, by hand; the login stays on the volume:
+#
+#   kubectl exec -it cicoria-0 -- claude
+apiVersion: apps/v1
+# A StatefulSet never runs two pods of one name at once, on the same volume.
+kind: StatefulSet
+metadata:
+  name: cicoria
+spec:
+  # The field is required. No Service of that name is needed.
+  serviceName: cicoria
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cicoria
+  template:
+    metadata:
+      labels:
+        app: cicoria
+    spec:
+      # The agents get no access to the cluster.
+      automountServiceAccountToken: false
+      # On SIGTERM cicoria saves and stops the agents, which takes seconds.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        # Else each start opens every file to the group, and ssh refuses such keys.
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cicoria
+          image: registry.example.com/cicoria:latest # yours
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 4Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/node
+  volumeClaimTemplates:
+    - metadata:
+        name: home
+      spec:
+        # One that takes Unix sockets and file locks: a block volume does, NFS may not.
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi

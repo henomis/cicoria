@@ -5,7 +5,7 @@ Rules for any coding agent that works on cicoria. Read them before you change ci
 ## What cicoria is
 
 - cicoria is an interface for the user, not an orchestrator. An agent gets only what the user writes or queues, or what the user tells another agent to send.
-- cicoria is a cockpit, not a toolbox. Do not rebuild work an agent can be asked to do, such as commits, checkpoints, undo, merges or reviews. A feature helps the user direct the agents, oversee them, and know where to look. cicoria is not a terminal multiplexer: do not present it as one. Keep-alive keeps one cicoria alive when its terminal goes away; nothing a multiplexer does, such as panes, windows, scrollback or copy mode, may be added to it.
+- cicoria is a cockpit, not a toolbox. Do not rebuild work an agent can be asked to do, such as commits, checkpoints, undo, merges or reviews. A feature helps the user direct the agents, oversee them, and know where to look. cicoria is not a terminal multiplexer: do not present it as one. Keep-alive keeps one cicoria alive when its terminal goes away, and a server runs the agents with no terminal at all; nothing else a multiplexer does, such as panes, windows, scrollback or copy mode, may be added to it.
 
 ## Learn about an agent only through what it offers
 
@@ -31,6 +31,14 @@ Why: the files an agent keeps are its own. Their place and format change between
 
 - A worktree is not removed while it has changes that are not committed, commits on no branch, files that cannot be deleted, or a session working in it. The user is told why it is kept.
 - The event ledger is append-only. Only compaction shortens it.
+
+## Servers
+
+- cicoria opens no network port for a server. It listens on a Unix socket of mode 0600, and the user's own command, such as `ssh`, carries the connection.
+- One PC is connected at a time. Nothing that a PC sent is begun after another took its place.
+- The directory of a session of a server is no path of this PC: it never reaches git, `os` or `exec` here. The server reads and changes its own files.
+- Every check before a worktree is removed runs on the server, and again when the user has answered. Of the work git knows of, only what the user was shown may be lost.
+- Nobody is at a server: nothing there waits for an answer. What would ask is refused, or its answer comes with the request.
 
 ## Web cockpit
 

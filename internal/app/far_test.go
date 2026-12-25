@@ -727,3 +727,56 @@ func TestFarStillThere(t *testing.T) {
 	b.heard(`"kind":"untree","session":"1","dir":"` + local.Dir + `"`)
 	b.heard(`"sum":"A"`)
 }
+
+// A server that comes back while the user types gets no text without its start.
+// It is told as connected only once its sessions are here.
+func TestFarBack(t *testing.T) {
+	b, _ := newBox(t)
+	m := b.m
+
+	b.until("the connection", func() bool { return m.links[0].Status().State == remote.Connected })
+	m.tellLinks(time.Now())
+
+	if m.message != "" {
+		t.Errorf("before its sessions came: %q", m.message)
+	}
+
+	b.say(remote.Session{ID: "1", Name: "one", Agent: "claude", Reports: true, Since: time.Now()})
+	m.tellLinks(time.Now())
+
+	if m.message != "box: connected" {
+		t.Errorf("once its sessions came: %q", m.message)
+	}
+
+	m.switchTo(1)
+
+	s := m.current()
+	sent := 0
+	s.Term = term.NewRemote(80, 24, func(in term.Input) {
+		if in.Kind == term.InputKey {
+			sent++
+		}
+	}, func() {})
+	key := func() { m.handleKey(tea.KeyPressMsg{Code: 'x', Text: "x"}) }
+
+	key()
+
+	if m.message != "the screen of one is not here yet: nothing was sent" {
+		t.Errorf("before its screen came: %q", m.message)
+	}
+
+	s.Term.Show(term.Screen{}, false)
+	key()
+
+	if sent != 0 || !strings.Contains(m.message, "missed what you typed") {
+		t.Errorf("typed on as it came back: %d keys sent, %q", sent, m.message)
+	}
+
+	m.far[s].missed = m.far[s].missed.Add(-askAfter)
+
+	key()
+
+	if sent != 1 {
+		t.Errorf("after a pause: %d keys sent", sent)
+	}
+}
