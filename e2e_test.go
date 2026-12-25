@@ -4829,29 +4829,20 @@ func TestRemoteSessions(t *testing.T) {
 	}
 }
 
-// The sessions of a server are in the panel of a PC, and work as those there.
-// They go on without it; nothing is done on this machine in their directory,
-// though it is there too.
-func TestRemotePanel(t *testing.T) {
-	w := newWorkspace(t)
+// newBox returns a PC whose settings have the server srv, by the name of box.
+// It serves a directory with a clone of the project of the PC in repo.
+func newBox(t *testing.T) (w, srv *workspace) {
+	t.Helper()
+
+	w = newWorkspace(t)
 	home := filepath.Dir(w.dir)
 
-	srv, second := *w, *w
-	srv.dir, second.dir = filepath.Join(home, "other"), filepath.Join(home, "second")
-	repo := filepath.Join(srv.dir, "repo")
+	there := *w
+	srv = &there
+	srv.dir = filepath.Join(home, "other")
 
-	if out, err := exec.Command("git", "clone", "-q", w.dir, repo).CombinedOutput(); err != nil {
+	if out, err := exec.Command("git", "clone", "-q", w.dir, filepath.Join(srv.dir, "repo")).CombinedOutput(); err != nil {
 		t.Fatalf("git clone: %v\n%s", err, out)
-	}
-
-	// The git of the PC writes down where it is run.
-	git, err := exec.LookPath("git")
-	bin, asked := filepath.Join(home, "bin"), filepath.Join(home, "git.log")
-	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD $*\" >>%q\nexec %q \"$@\"\n", asked, git)
-
-	if err = errors.Join(err, os.Mkdir(second.dir, 0o755), os.Mkdir(bin, 0o755),
-		os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755)); err != nil {
-		t.Fatal(err)
 	}
 
 	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
@@ -4864,34 +4855,75 @@ func TestRemotePanel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stop := srv.serve()
+	return w, srv
+}
+
+// git has the workspace do something in a shell before each git it runs.
+func (w *workspace) git(before string) {
+	w.t.Helper()
+
+	bin := w.t.TempDir()
+
+	git, err := exec.LookPath("git")
+	if err == nil {
+		script := fmt.Sprintf("#!/bin/sh\n%s\nexec %q \"$@\"\n", before, git)
+		err = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755)
+	}
+
+	if err != nil {
+		w.t.Fatal(err)
+	}
 
 	w.env = append(slices.Clone(w.env), "PATH="+bin+":"+os.Getenv("PATH"))
+}
+
+// create creates a session on box in the repo that dir is completed to, with a
+// worktree of its own when tree is y.
+func (w *workspace) create(dir, name, tree string) {
+	w.t.Helper()
+	w.prefix('c')
+	w.see("new session on ›", "This PC")
+	w.line("box")
+	w.see("agent on box ›")
+	w.line("claude")
+	w.see("claude in directory on box: ")
+	w.tm.SendKey(uv.Key{Code: 'u', Mod: uv.ModCtrl})
+	w.typeText(dir)
+	w.tm.SendKey(uv.Key{Code: uv.KeyTab})
+	w.see("/repo/")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("a git worktree of its own?")
+	w.typeText(tree)
+	w.see("session name (empty: box picks one")
+	w.line(name)
+	w.see(name+" · claude · idle", "box:", "main.go")
+}
+
+// The sessions of a server are in the panel of a PC, and work as those there.
+// They go on without it; nothing is done on this machine in their directory,
+// though it is there too.
+func TestRemotePanel(t *testing.T) {
+	w, srv := newBox(t)
+	home := filepath.Dir(w.dir)
+	repo := filepath.Join(srv.dir, "repo")
+
+	stop := srv.serve()
+
+	// The git of the PC writes down where it is run.
+	asked := filepath.Join(home, "git.log")
+	w.git(fmt.Sprintf("echo \"$PWD $*\" >>%q", asked))
+
+	second := *w
+
+	second.dir = filepath.Join(home, "second")
+	if err := os.Mkdir(second.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	w.launch(170, 40)
 	w.see("box: connected", "▾ box", "claude-1 · claude · idle")
 
-	enter := func() { w.tm.SendKey(uv.Key{Code: uv.KeyEnter}) }
-	create := func(name, tree string) {
-		t.Helper()
-		w.prefix('c')
-		w.see("new session on ›", "This PC")
-		w.line("box")
-		w.see("agent on box ›")
-		w.line("claude")
-		w.see("claude in directory on box: ")
-		w.tm.SendKey(uv.Key{Code: 'u', Mod: uv.ModCtrl})
-		w.typeText(srv.dir + "/re")
-		w.tm.SendKey(uv.Key{Code: uv.KeyTab})
-		w.see("other/repo/")
-		enter()
-		w.see("a git worktree of its own?")
-		w.typeText(tree)
-		w.see("session name (empty: box picks one")
-		w.line(name)
-		w.see(name+" · claude · idle", "box:", "on a server: not shown")
-	}
-
-	create("far", "n")
+	w.create(srv.dir+"/re", "far", "n")
 	w.line("pwd")
 	w.see("in " + repo)
 
@@ -4985,7 +5017,7 @@ func TestRemotePanel(t *testing.T) {
 	w.see("faraway · claude · idle")
 	second.see("box: taken over by ")
 
-	create("tree", "y")
+	w.create(srv.dir+"/re", "tree", "y")
 	w.prefix('x')
 	w.see("close tree on box and stop its agent?")
 	w.typeText("y")
@@ -5005,5 +5037,160 @@ func TestRemotePanel(t *testing.T) {
 	st, err := session.LoadState(session.StatePath(w.dir))
 	if err != nil || len(st.Sessions) != 1 {
 		t.Errorf("saved on the PC: %+v, %v", st.Sessions, err)
+	}
+}
+
+// The files and the git state of a session of a server are shown as those of one
+// here, and are the server's though this PC has the same directory.
+func TestRemoteFiles(t *testing.T) {
+	w, srv := newBox(t)
+	home := filepath.Dir(w.dir)
+	repo := filepath.Join(srv.dir, "repo")
+	block, asked := filepath.Join(home, "block"), filepath.Join(home, "git.log")
+
+	write := func(path, text string) {
+		t.Helper()
+
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// ~/other/repo is one directory there and another here.
+	here := filepath.Join(home, "pc")
+	write(filepath.Join(here, "other", "repo", "main.go"), "package local\n")
+	write(filepath.Join(home, "secret"), "do not read\n")
+	write(filepath.Join(repo, "blob"), "a\x00b")
+
+	if err := os.Symlink(filepath.Join(home, "secret"), filepath.Join(repo, "leaves")); err != nil {
+		t.Fatal(err)
+	}
+
+	commit := func(subject string) {
+		t.Helper()
+
+		for _, args := range [][]string{
+			{"add", "-A"},
+			{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", subject},
+		} {
+			if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+	}
+	commit("before")
+
+	// While block is there, the server does not get to the end of a diff.
+	srv.git(fmt.Sprintf("case \"$*\" in *' diff '*notes.txt) while [ -e %q ]; do sleep 0.05; done;; esac", block))
+	t.Cleanup(func() { _ = os.Remove(block) })
+
+	srv.env = append(srv.env, "HOME="+home)
+	stop := srv.serve()
+
+	w.set(`changes = "session"`)
+	w.git(fmt.Sprintf("echo \"$PWD $*\" >>%q", asked))
+	w.env = append(w.env, "HOME="+here)
+	w.launch(170, 40)
+	w.see("box: connected")
+	w.create("~/other/re", "far", "n")
+	w.see("box:~/other/repo", "Files · repo", "working tree clean")
+
+	find := func(name string) {
+		t.Helper()
+		w.prefix('/')
+		w.see("file ›")
+		w.line(name)
+	}
+
+	find("main.go")
+	w.see("file  main.go", "package main", "func main() {}")
+	w.gone("package local")
+	w.typeText("q")
+	find("blob")
+	w.see("binary file, 3 bytes")
+	w.typeText("q")
+	find("leaves")
+	w.see("this file is outside the directory of the session")
+	w.gone("do not read")
+	w.typeText("q")
+
+	// The agent changes a file.
+	w.line("edit notes.txt")
+	w.see("Changes (1) · 1 unread", "?•notes.txt")
+	w.line("stop")
+	w.see("far · claude · idle")
+	w.prefix('g')
+	w.typeText("d")
+	w.see("diff  notes.txt", "+hello from the agent", "why   the agent changed it")
+	w.typeText("d")
+	w.see("file  notes.txt", "1 hello from the agent")
+	w.typeText("e")
+	w.see("far is on box: this does not work there yet")
+	w.typeText("@")
+	w.line("")
+	w.see("got @notes.txt")
+
+	commit("write the notes")
+	w.line("edit later.txt")
+	w.see("? later.txt", "Commits (1)")
+	w.line("stop")
+	commit("write later")
+	w.see("Changes (2) · 2 commits", "Commits (2)")
+	w.prefix('l')
+	w.typeText("j")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("Changes (1) · ", "A notes.txt")
+	w.gone("A later.txt")
+	w.prefix('l')
+	w.typeText("d")
+	w.see("write the notes", "+++ b/notes.txt", "+hello from the agent")
+	w.typeText("q")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("Changes (2) · 2 commits")
+
+	open := func() {
+		t.Helper()
+		write(block, "")
+		w.prefix('g')
+		w.typeText("jd")
+		w.see("diff  notes.txt", "reading it on box…")
+	}
+
+	// The server goes in the middle of one: what was read stays.
+	open()
+	stop(syscall.SIGTERM)
+	w.see("box: the connection was lost before the answer")
+	w.typeText("q")
+	w.see("far · claude · offline", "Changes (2) · 2 commits", "main.go")
+	w.prefix('g')
+	w.typeText("d")
+	w.see("box is offline: nothing was done", "Changes (2)")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
+	}
+
+	stop = srv.serve()
+
+	w.see("far · claude · idle", "agent ready")
+
+	// The session goes in the middle of one.
+	open()
+	w.prefix('x')
+	w.see("close far on box and stop its agent?")
+	w.typeText("y")
+	w.see("far closed on box", "claude-1 · claude · idle", "Files · project", "working tree clean")
+	w.gone("reading it on box")
+	w.quit()
+
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
+	}
+
+	stop(syscall.SIGTERM)
+
+	if log, _ := os.ReadFile(asked); len(log) == 0 || strings.Contains(string(log), "other/repo") {
+		t.Errorf("git was run here for a session there:\n%s", log)
 	}
 }

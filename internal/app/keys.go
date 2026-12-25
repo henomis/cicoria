@@ -260,21 +260,14 @@ func (m *Model) panelKey(key string) bool {
 	case keyTab:
 		// Only the panels on screen take part in the round.
 		l := m.layout()
-		s := m.current()
-		remote := s != nil && s.Remote != ""
 
 		var round []focus
 		if l.left {
-			round = append(round, focusSessions)
-			if !remote {
-				round = append(round, focusFiles)
-			}
+			round = append(round, focusSessions, focusFiles)
 		}
 
 		if l.right {
-			if !remote {
-				round = append(round, focusChanges)
-			}
+			round = append(round, focusChanges)
 
 			if l.log.h > 0 {
 				round = append(round, focusCommits)
@@ -397,11 +390,11 @@ func (m *Model) filesKey(key string) tea.Cmd {
 				return m.refreshNow()
 			}
 		} else if row.Path != "" {
-			m.showFile(row.Path)
+			return m.showFile(row.Path)
 		}
 	case "d":
 		if c, ok := m.change(row.Path); ok {
-			m.openDiff(c)
+			return m.openDiff(c)
 		} else if row.Path != "" {
 			m.say(row.Path + " has no changes")
 		}
@@ -414,6 +407,10 @@ func (m *Model) filesKey(key string) tea.Cmd {
 	case "@":
 		m.mention(row.Path)
 	case "i":
+		if s := m.current(); s != nil && m.cutOff(s) {
+			return nil
+		}
+
 		m.showIgnored = !m.showIgnored
 		if m.showIgnored {
 			m.say("ignored files shown")
@@ -444,11 +441,11 @@ func (m *Model) changesKey(key string) tea.Cmd {
 		m.changeCursor = max(m.changeCursor-1, 0)
 	case keyEnter, "l", keyRight, "d":
 		if path != "" {
-			m.openDiff(m.changes[m.changeCursor])
+			return m.openDiff(m.changes[m.changeCursor])
 		}
 	case "v":
 		if path != "" {
-			m.openFile(path)
+			return m.openFile(path)
 		}
 	case "e":
 		return m.edit(path)
@@ -459,6 +456,10 @@ func (m *Model) changesKey(key string) tea.Cmd {
 	case "s":
 		// Everything since the session started, or what is not committed.
 		if s := m.current(); s != nil && s.Base != "" {
+			if m.cutOff(s) {
+				return nil
+			}
+
 			s.Uncommitted = !s.Uncommitted
 
 			m.commit = ""
@@ -494,7 +495,7 @@ func (m *Model) logKey(key string) tea.Cmd {
 	case "k", keyUp:
 		m.logCursor = max(m.logCursor-1, 0)
 	case keyEnter, "l", keyRight:
-		if c.Hash == "" {
+		if s := m.current(); c.Hash == "" || s != nil && m.cutOff(s) {
 			return nil
 		}
 		// The commit already narrowed to gives all the changes back.
@@ -509,10 +510,10 @@ func (m *Model) logKey(key string) tea.Cmd {
 		return m.narrow(c.Hash)
 	case "d":
 		if c.Hash != "" {
-			m.openCommit(c)
+			return m.openCommit(c)
 		}
 	case "@":
-		if s := m.current(); c.Hash != "" && s != nil && s.Term != nil && s.Status != agent.Exited {
+		if s := m.current(); c.Hash != "" && s != nil && s.Term != nil && s.Status != agent.Exited && !m.unheard(s) {
 			s.Term.Type(c.Short + " ")
 
 			m.focus = focusAgent

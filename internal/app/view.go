@@ -669,9 +669,6 @@ func (m *Model) renderFiles(r rect) []string {
 
 	if len(rows) == 0 && !m.loading {
 		lines = []string{ui.Dim.Render(" no files")}
-		if s := m.current(); s != nil && s.Remote != "" {
-			lines = []string{ui.Dim.Render(notShown)}
-		}
 	}
 
 	return ui.Box("Files · "+filepath.Base(m.project()), lines, r.w, r.h, focused)
@@ -716,14 +713,12 @@ func (m *Model) renderChanges(r rect) []string {
 	switch {
 	case m.loading:
 		lines = nil
-	case m.current() != nil && m.current().Remote != "":
-		lines = []string{ui.Dim.Render(notShown)}
 	case !m.repo:
 		lines = []string{ui.Dim.Render(" not a git repository")}
 	case len(m.changes) == 0:
 		lines = []string{ui.Dim.Render(" working tree clean")}
 	default:
-		title = fmt.Sprintf("Changes (%d)", len(m.changes))
+		title = fmt.Sprintf("Changes (%d%s)", len(m.changes), map[bool]string{true: "+"}[m.changesMore])
 	}
 	// How many commits the changes span, when they are counted from where
 	// the session started, or the one commit they are narrowed to.

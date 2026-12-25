@@ -81,16 +81,16 @@ func init() {
 		{"S", "Settings: what is set, and what can be", (*Model).openSettings, false},
 		{"v", "Web cockpit: share sessions with a phone or a browser…", (*Model).askWeb, false},
 		{"s", "Focus sessions", func(m *Model) tea.Cmd { return m.setFocus(focusSessions) }, false},
-		{"f", "Focus files", here(func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }), false},
-		{"g", "Focus changes", here(func(m *Model) tea.Cmd { return m.setFocus(focusChanges) }), false},
-		{"l", "Focus commits", here(func(m *Model) tea.Cmd { return m.setFocus(focusCommits) }), false},
+		{"f", "Focus files", func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }, false},
+		{"g", "Focus changes", func(m *Model) tea.Cmd { return m.setFocus(focusChanges) }, false},
+		{"l", "Focus commits", func(m *Model) tea.Cmd { return m.setFocus(focusCommits) }, false},
 		{"m", "Queue a message for the agent", (*Model).askQueue, true},
 		{"k", "Send a message to another session, or ask it", (*Model).askSession, false},
 		{"u", "Focus queue", func(m *Model) tea.Cmd { return m.setFocus(focusQueue) }, false},
 		{"d", "Review changes", here((*Model).review), true},
 		{"t", "Send review notes to the agent", here((*Model).askSendNotes), true},
 		{"h", "Review from here: count changes from the last commit", here((*Model).rebase), false},
-		{"/", "Find a file by name…", here((*Model).askFile), true},
+		{"/", "Find a file by name…", (*Model).askFile, true},
 		{"!", "Run a command in the session's directory…", here((*Model).askRun), true},
 		{".", "Show the output of the last command run", (*Model).openOutput, true},
 		{"b", "Show or hide side panels", (*Model).togglePanels, false},
@@ -191,6 +191,8 @@ func (m *Model) runCommand(keepsView bool, run func(m *Model) tea.Cmd) tea.Cmd {
 
 // closeView goes back from the full-screen view to the workspace.
 func (m *Model) closeView() {
+	m.dropView()
+
 	m.mode, m.view.back = modeWorkspace, modeWorkspace
 	m.seen()
 }
@@ -308,10 +310,14 @@ func (m *Model) showProject() tea.Cmd {
 	if m.project() != m.shown {
 		m.shown = m.project()
 		m.files, m.filesMore, m.changes, m.repo = nil, false, nil, false
-		// Those of a server are not looked at.
-		m.loading = m.current() == nil || m.current().Remote == ""
+		m.loading = true
 		m.branch = ""
 		m.changeCursor, m.changeTop = 0, 0
+
+		// What was read last of a session of a server, which may be offline.
+		if f := m.far[m.current()]; f != nil && f.last != nil && f.last.base == m.reviewBase() {
+			m.applyRefresh(*f.last)
+		}
 	}
 
 	return m.refresh()
@@ -1201,7 +1207,7 @@ func (m *Model) choose(it ui.Item) tea.Cmd {
 		return m.connectAgain(int(v))
 	case string:
 		m.tree().Reveal(v)
-		m.showFile(v)
+		return m.showFile(v)
 	}
 
 	return nil
@@ -1461,9 +1467,8 @@ func (m *Model) review() tea.Cmd {
 	}
 
 	m.changeCursor = max(min(m.changeCursor, len(m.changes)-1), 0)
-	m.openDiff(m.changes[m.changeCursor])
 
-	return nil
+	return m.openDiff(m.changes[m.changeCursor])
 }
 
 // rebase makes the last commit the one the changes of the session on screen
@@ -1492,7 +1497,7 @@ func (m *Model) rebase() tea.Cmd {
 // mention types a reference to a file at the prompt of the agent on screen.
 func (m *Model) mention(path string) {
 	s := m.current()
-	if path == "" || s == nil || s.Term == nil || s.Status == agent.Exited {
+	if path == "" || s == nil || s.Term == nil || s.Status == agent.Exited || m.unheard(s) {
 		return
 	}
 
@@ -1504,6 +1509,11 @@ func (m *Model) mention(path string) {
 // edit opens a file in the user's editor, which takes over the terminal
 // until it is closed.
 func (m *Model) edit(path string) tea.Cmd {
+	if s := m.current(); s != nil && s.Remote != "" {
+		m.notThere(s)
+		return nil
+	}
+
 	if path == "" {
 		return nil
 	}
@@ -1533,6 +1543,11 @@ func (m *Model) editor(path string) *exec.Cmd {
 // open hands a file to the program the system opens it with, such as the
 // image viewer or the browser, and leaves it running next to cicoria.
 func (m *Model) open(path string) tea.Cmd {
+	if s := m.current(); s != nil && s.Remote != "" {
+		m.notThere(s)
+		return nil
+	}
+
 	if path == "" {
 		return nil
 	}

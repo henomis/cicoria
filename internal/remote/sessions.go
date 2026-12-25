@@ -77,6 +77,10 @@ type Session struct {
 	Dir            string `json:"dir"`
 	Worktree       string `json:"worktree,omitempty"`
 	Port           int    `json:"port,omitempty"`
+	// Base is the commit its changes are counted from, and Mention what its
+	// agent wants before the path of a file at its prompt.
+	Base    string `json:"base,omitempty"`
+	Mention string `json:"mention,omitempty"`
 
 	Status agent.Status `json:"status"`
 	Since  time.Time    `json:"since"`
@@ -134,9 +138,13 @@ type Message struct {
 // sides do it, and doing it again changes nothing.
 func (s *Session) tidy() {
 	for _, line := range []*string{
-		&s.Name, &s.Group, &s.Agent, &s.Err, &s.News, &s.Prompt, &s.Tool.Name, &s.Branch, &s.Last,
+		&s.Name, &s.Group, &s.Agent, &s.Err, &s.News, &s.Prompt, &s.Tool.Name, &s.Branch, &s.Last, &s.Mention,
 	} {
 		*line = clean(*line)
+	}
+
+	if !isHash(s.Base) {
+		s.Base = ""
 	}
 
 	s.Dir, _ = Show(s.Dir, MaxPath)

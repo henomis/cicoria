@@ -50,6 +50,12 @@ const (
 	frameState byte = 10 // server to PC: stateMsg
 	frameAsk   byte = 11 // PC to server: askMsg
 	frameReply byte = 12 // server to PC: replyMsg, one for each askMsg
+
+	// Of files: see Query.
+	frameQuery byte = 13 // PC to server: queryMsg, in JSON
+	frameDrop  byte = 14 // PC to server: leaveMsg, in JSON: nobody waits for the answer to that query
+	framePart  byte = 15 // server to PC: a part of the answer to a query, see sendParts
+	frameTook  byte = 16 // PC to server: a part was taken; empty
 )
 
 // Why a server refuses a hello.
@@ -74,6 +80,10 @@ const (
 	maxViews = 256
 	// maxFrame is the largest payload that keep.ReadFrame takes.
 	maxFrame = 1 << 20
+	// partSize is the bytes of an answer in a frame, and maxParts how many of
+	// those may be on their way to a PC: a screen waits for no more than them.
+	partSize = 16 << 10
+	maxParts = 2
 	// gather is how long changes are gathered before a screen is sent.
 	gather = 8 * time.Millisecond
 )

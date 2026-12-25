@@ -38,11 +38,9 @@ import (
 // what the user does to it goes to its server, and what it is comes back in the
 // next snapshot. What works on this machine alone goes over Model.local.
 
-// offline is what is shown of a server that cannot be reached, and notShown in
-// place of the files of a session of one.
+// offline is what is shown of a server that cannot be reached.
 const (
 	offline  = "offline"
-	notShown = " on a server: not shown"
 	wentAway = "the session you were typing at is gone: nothing was sent"
 )
 
@@ -63,6 +61,27 @@ type far struct {
 	// first, and described the file of a description it did not take.
 	kept      []*draft
 	described string
+	// had is what the last look at its files brought, which the server does not
+	// send again, and last that look, unless it was narrowed to a commit: it is
+	// shown until another one comes.
+	had  remote.Answer
+	last *refreshMsg
+}
+
+// keep fills a look with what the server did not send again.
+func (f *far) keep(msg *refreshMsg) {
+	if msg.found.List == nil {
+		msg.found.List = f.had.List
+	}
+
+	if msg.found.Work == nil {
+		msg.found.Work = f.had.Work
+	}
+
+	f.had = msg.found
+	if msg.commit == "" {
+		f.last = msg
+	}
 }
 
 // draft is a text the user wrote at a prompt: of a new message when at is empty,
@@ -89,6 +108,7 @@ func (f *far) tell() {
 type farAdapter struct {
 	name    string
 	reports bool
+	mention string // what goes before the path of a file
 }
 
 func (a farAdapter) Name() string                            { return a.name }
@@ -96,7 +116,7 @@ func (a farAdapter) Command(agent.LaunchOpts) *exec.Cmd      { return nil }
 func (a farAdapter) ReportsStatus() bool                     { return a.reports }
 func (a farAdapter) ReportsReady() bool                      { return true }
 func (a farAdapter) ReportsAnswer() bool                     { return false }
-func (a farAdapter) Mention(string) string                   { return "" }
+func (a farAdapter) Mention(path string) string              { return a.mention + path + " " }
 func (a farAdapter) MapEvent(ipc.Event) (agent.Update, bool) { return agent.Update{}, false }
 
 // farGroup is the group of the Sessions panel for a group of a server, or for
@@ -241,7 +261,7 @@ func (m *Model) mirror(l *remote.Link) tea.Cmd {
 		s, _ := m.byID(farID(server, r.ID))
 		if s == nil {
 			s = session.New(farID(server, r.ID), "", "", nil)
-			s.Remote = server
+			s.Remote, s.Uncommitted = server, m.cfg.Changes != config.ChangesSession
 			m.far[s] = &far{link: l}
 		}
 
@@ -366,13 +386,18 @@ func (m *Model) heard(s *session.Session, r remote.Session, isOffline bool) (eve
 		}
 	}
 
+	// One that was found to be gone does not come back: see refreshed.
+	if r.Base != f.Base {
+		s.Base = r.Base
+	}
+
 	f.Session, f.offline = r, isOffline
 	if isOffline {
 		f.told = false
 	}
 
 	s.Name, s.Description, s.Group = r.Name, r.Description, farGroup(s.Remote, r.Group)
-	s.Adapter = farAdapter{r.Agent, r.Reports}
+	s.Adapter = farAdapter{r.Agent, r.Reports, r.Mention}
 	s.Status, s.Since, s.Stuck, s.Paused = r.Status, r.Since, r.Stalled, r.Paused
 	s.Tool, s.Question, s.Usage = r.Tool, r.Question, r.Usage
 
@@ -498,6 +523,9 @@ func (m *Model) askText(s *session.Session, a remote.Action, d draft) tea.Cmd {
 			f.kept = append(f.kept, &d)
 
 			m.say(notTaken(s, r.Err))
+		} else if a.Kind == remote.ActQueue && m.mode == modeView {
+			// The queue is not on screen.
+			m.say("queued for " + s.Name)
 		}
 
 		return nil

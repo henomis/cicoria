@@ -31,6 +31,7 @@ import (
 	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/git"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -419,13 +420,15 @@ func TestUnreadSettles(t *testing.T) {
 	s.Touched["api.go"], s.Touched["done.go"] = now, now
 	m.shown, m.trees = m.project(), map[string]*ui.Tree{}
 	// A look that failed lists nothing: no file is taken to have left.
-	m.applyRefresh(refreshMsg{dir: m.project()})
+	m.applyRefresh(refreshMsg{dir: m.project(), found: remote.Answer{List: &remote.List{}, Work: &remote.Work{}}})
 
 	if !s.Unread("api.go") || !s.Unread("done.go") {
 		t.Error("a failed look cleared the unread files")
 	}
 
-	m.applyRefresh(refreshMsg{dir: m.project(), repo: true, changes: []git.Change{{Path: "api.go"}}})
+	m.applyRefresh(refreshMsg{dir: m.project(), found: remote.Answer{
+		List: &remote.List{}, Work: &remote.Work{Repo: true, Changes: []git.Change{{Path: "api.go"}}},
+	}})
 
 	if !s.Unread("api.go") || s.Unread("done.go") {
 		t.Errorf("unread: api.go %v, committed done.go %v", s.Unread("api.go"), s.Unread("done.go"))

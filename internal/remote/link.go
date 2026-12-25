@@ -92,7 +92,7 @@ type Link struct {
 	// are offline without it, and until the first screen it sends of each.
 	peer  *peer
 	views map[uint32]*mirror
-	last  uint32 // the number of the last of them, or of asked
+	last  uint32 // the number of the last of them, or of asked or queries
 	// snap is the sessions of the server as last heard, fresh once this
 	// connection brought them, and known those it was sent, by ID.
 	snap  Snapshot
@@ -100,6 +100,8 @@ type Link struct {
 	known map[string]Session
 	// asked are the actions sent and not answered yet.
 	asked map[uint32]chan<- Result
+	// queries are those sent and not answered in full yet.
+	queries map[uint32]*waiting
 	// tooLarge says a paste was not sent: see TakeTooLarge.
 	tooLarge bool
 }
@@ -246,6 +248,7 @@ func (l *Link) attach(p *peer) {
 
 	l.status, l.peer = Status{State: Connected}, p
 	l.known, l.asked = map[string]Session{}, map[uint32]chan<- Result{}
+	l.queries = map[uint32]*waiting{}
 
 	for n, v := range l.views {
 		l.subscribe(n, v)
@@ -265,6 +268,12 @@ func (l *Link) detach() {
 		delete(l.asked, n)
 
 		done <- Result{Err: ErrUnknown}
+	}
+
+	for n, q := range l.queries {
+		delete(l.queries, n)
+
+		q.done <- received{err: errLost}
 	}
 
 	for _, v := range l.views {
@@ -532,7 +541,8 @@ func (l *Link) talk(ctx context.Context, p *peer, out io.Reader, quiet *time.Tim
 		case t == frameTaken:
 			return Status{Taken, clean(cmp.Or(string(payload), "another PC"))}, since
 		case t == frameScreen && l.show(payload) == nil, t == frameEnd && l.end(payload) == nil,
-			t == frameState && l.learn(payload) == nil, t == frameReply && l.replied(payload) == nil:
+			t == frameState && l.learn(payload) == nil, t == frameReply && l.replied(payload) == nil,
+			t == framePart && l.take(payload) == nil:
 		case t != framePong || len(payload) > 0:
 			return Status{Offline, "the server sent what this cicoria does not understand"}, since
 		}

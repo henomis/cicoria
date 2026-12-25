@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -51,6 +52,8 @@ type Change struct {
 const (
 	head    = "HEAD"
 	cmdDiff = "diff"
+	// literal has git take a path as it is, not as a pattern of paths.
+	literal = ":(literal)"
 )
 
 // Untracked reports whether the file is new and not yet added.
@@ -92,6 +95,59 @@ func run(dir string, args ...string) ([]byte, error) {
 	}
 
 	return out, nil
+}
+
+// runner runs git as run does.
+type runner func(dir string, args ...string) ([]byte, error)
+
+// upTo returns a runner that ends git once ctx does, or once it printed more than
+// most bytes: what it returns is then one byte longer, and the rest is not read.
+func upTo(ctx context.Context, most int) runner {
+	return func(dir string, args ...string) ([]byte, error) {
+		ends, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		cmd := exec.CommandContext(ends, "git", append([]string{"-C", dir}, args...)...)
+		// Asked to stop, git removes its locks.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = hookWait
+
+		var stderr bytes.Buffer
+
+		cmd.Stderr = &stderr
+
+		stdout, err := cmd.StdoutPipe()
+		if err == nil {
+			err = cmd.Start()
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("git %s: %w", args[0], err)
+		}
+
+		// Something git started may hold the other end.
+		defer context.AfterFunc(ends, func() { _ = stdout.Close() })()
+
+		// What a read that fails leaves out, Wait says.
+		out, _ := io.ReadAll(io.LimitReader(stdout, int64(most)+1))
+		if len(out) > most {
+			cancel()
+
+			_ = cmd.Wait()
+
+			return out, nil
+		}
+
+		if err = cmd.Wait(); err != nil {
+			if msg := strings.TrimSpace(stderr.String()); msg != "" {
+				return out, fmt.Errorf("git %s: %s", args[0], msg)
+			}
+
+			return out, fmt.Errorf("git %s: %w", args[0], err)
+		}
+
+		return out, nil
+	}
 }
 
 // Root returns the top of the work tree containing dir, and whether dir is
@@ -245,7 +301,33 @@ func CommitStatus(dir, hash string) ([]Change, error) {
 // CommitDiff returns the unified diff of a commit, or of the files of it
 // that are named.
 func CommitDiff(dir, hash string, paths ...string) (string, error) {
+	return commitDiff(run, dir, hash, paths)
+}
+
+// CommitDiffUpTo is CommitDiff until ctx ends, and for the first bytes: more than
+// most says that it goes on.
+func CommitDiffUpTo(ctx context.Context, most int, dir, hash string, paths ...string) (string, error) {
+	return commitDiff(upTo(ctx, most), dir, hash, paths)
+}
+
+// CommitElsewhere reports whether a commit changed files that are not in dir, in
+// the same repository.
+func CommitElsewhere(dir, hash string) bool {
+	_, err := run(dir, cmdDiff, "--quiet", parent(dir, hash), hash, "--", ":/", ":(exclude,literal).")
+
+	var exit *exec.ExitError
+
+	return errors.As(err, &exit) && exit.ExitCode() == 1
+}
+
+func commitDiff(run runner, dir, hash string, paths []string) (string, error) {
+	paths = slices.Clone(paths)
+	for i := range paths {
+		paths[i] = literal + paths[i]
+	}
+
 	out, err := run(dir, append([]string{cmdDiff, parent(dir, hash), hash, "--"}, paths...)...)
+
 	return string(out), err
 }
 
@@ -377,11 +459,11 @@ func parseNumstat(out []byte) map[string][2]int {
 	return stats
 }
 
-// countLines counts the lines of a file, giving 0 when it cannot be read or
-// is too large to be worth it.
+// countLines counts the lines of a file, giving 0 when it cannot be read, is too
+// large to be worth it, or may have no end, as a pipe.
 func countLines(path string) int {
 	st, err := os.Stat(path)
-	if err != nil || st.IsDir() || st.Size() > 1<<20 {
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
 		return 0
 	}
 
@@ -400,7 +482,14 @@ func countLines(path string) int {
 
 // Diff returns the unified diff of a change reported by Status for the same
 // dir and base.
-func Diff(dir string, c Change, base string) (string, error) {
+func Diff(dir string, c Change, base string) (string, error) { return diff(run, dir, c, base) }
+
+// DiffUpTo is to Diff what CommitDiffUpTo is to CommitDiff.
+func DiffUpTo(ctx context.Context, most int, dir string, c Change, base string) (string, error) {
+	return diff(upTo(ctx, most), dir, c, base)
+}
+
+func diff(run runner, dir string, c Change, base string) (string, error) {
 	if c.Untracked() {
 		// Comparing against nothing shows the whole file as added. git exits
 		// with 1 when the two sides differ, which here is always.
@@ -419,7 +508,7 @@ func Diff(dir string, c Change, base string) (string, error) {
 		}
 	}
 
-	out, err := run(dir, cmdDiff, base, "--", c.Path)
+	out, err := run(dir, cmdDiff, base, "--", literal+c.Path)
 
 	return string(out), err
 }

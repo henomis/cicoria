@@ -15,9 +15,8 @@
 package app
 
 import (
+	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -27,12 +26,13 @@ import (
 
 	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/git"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
 
 // maxFile is the most of a file that the viewer loads.
-const maxFile = 2 << 20
+const maxFile = remote.MaxText
 
 // fullView is the full-screen view of one file or of its diff.
 type fullView struct {
@@ -73,6 +73,13 @@ type fullView struct {
 	readID, readPath string
 	readAt           time.Time
 	readTop          int
+	// readTouch is when the agent of a session of a server had last written that
+	// file when the diff was read, by the clock there: it is read up to then.
+	readTouch time.Time
+	// opened counts the times the view was opened or closed. While it waits for
+	// a server, drop gives that up, and placed is to be done once it answered.
+	opened       int
+	drop, placed func()
 }
 
 // readFor is how long a diff stays on screen to count as read: opened and
@@ -82,44 +89,152 @@ const readFor = 5 * time.Second
 // viewHeight is the number of text rows of the full-screen view.
 func (m *Model) viewHeight() int { return max(m.height-2, 1) }
 
-// openDiff shows the diff of a changed file on the whole screen.
-func (m *Model) openDiff(c git.Change) {
-	m.view.dir, m.view.path, m.view.diff, m.view.commit = m.project(), c.Path, true, nil
+// openView puts a file or a diff on the whole screen, and a commit when it is
+// the diff of one. fill shows what its host answers to q: this machine at once,
+// a server later.
+func (m *Model) openView(
+	path string, diff bool, commit *git.Commit, q remote.Query, fill func(remote.Answer),
+) tea.Cmd {
+	s := m.current()
+	if s != nil && m.cutOff(s) {
+		return nil
+	}
+
+	m.dropView()
+
+	m.view.dir, m.view.path, m.view.diff, m.view.commit = m.project(), path, diff, commit
 	m.view.output = nil
 	m.view.plain, m.view.refs = nil, nil
 	m.view.rendered, m.view.spans = false, nil
-	m.view.pager.Title, m.view.pager.Wrap = c.Path, m.view.wrap
+	m.view.pager.Title, m.view.pager.Wrap, m.view.pager.Noted = path, m.view.wrap, nil
 	m.mode = modeView
 
-	diff, err := git.Diff(m.view.dir, c, m.changesBase)
-	if m.commit != "" {
-		diff, err = git.CommitDiff(m.view.dir, m.commit, c.Path)
+	if commit != nil {
+		m.view.pager.Title = commit.Short
 	}
 
-	switch {
-	case err != nil:
-		m.view.pager.SetContent([]string{ui.Bad.Render(err.Error())}, nil)
-	case diff == "":
-		m.view.pager.SetContent([]string{ui.Dim.Render("no textual differences")}, nil)
-	default:
-		// The turn that changed the file heads its diff; its lines show no
-		// line of the file, so they take no notes.
-		if s := m.current(); s != nil && m.commit == "" {
-			diff = strings.Join(m.fileIntent(s.ID, c.Path, s.Touched[c.Path]), "") + diff
+	f := m.far[s]
+	if f == nil {
+		fill(m.reader(s, m.view.dir, q, false)(context.Background()))
+		return nil
+	}
+
+	m.view.pager.SetContent([]string{ui.Dim.Render("reading it on " + s.Remote + "…")}, nil)
+
+	q.Session = f.ID
+	wait, drop := f.link.Query(q)
+	m.view.drop = drop
+	n := m.view.opened
+
+	return func() tea.Msg {
+		a, err := wait()
+		return viewMsg{n, s.Remote, a, err, fill}
+	}
+}
+
+// viewMsg brings what a server answered for the full-screen view, as it was
+// opened the nth time.
+type viewMsg struct {
+	n      int
+	server string
+	a      remote.Answer
+	err    error
+	fill   func(remote.Answer)
+}
+
+// viewCame shows what a server answered, if that is still what is on screen.
+func (m *Model) viewCame(msg viewMsg) {
+	if msg.n != m.view.opened {
+		return
+	}
+
+	placed := m.view.placed
+	m.view.drop, m.view.placed = nil, nil
+
+	if msg.err != nil {
+		m.view.pager.SetContent([]string{ui.Bad.Render(msg.server + ": " + msg.err.Error())}, nil)
+		return
+	}
+
+	msg.fill(msg.a)
+
+	if placed != nil {
+		placed()
+	}
+}
+
+// dropView gives up what the view waits for, if anything.
+func (m *Model) dropView() {
+	if m.view.drop != nil {
+		m.view.drop()
+	}
+
+	m.view.opened++
+	m.view.drop, m.view.placed = nil, nil
+}
+
+// whenShown does what needs the text of the view, once it is there.
+func (m *Model) whenShown(do func()) {
+	if m.view.drop != nil {
+		m.view.placed = do
+	} else {
+		do()
+	}
+}
+
+// openDiff shows the diff of a changed file on the whole screen.
+func (m *Model) openDiff(c git.Change) tea.Cmd {
+	s := m.current()
+	q := remote.Query{
+		Kind: remote.QueryDiff, Path: c.Path, Commit: m.commit, Base: m.changesBase, Untracked: c.Untracked(),
+	}
+
+	return m.openView(c.Path, true, nil, q, func(a remote.Answer) {
+		if m.showDiff(a) {
+			m.view.refs = ui.DiffRefs(a.Text)
+		}
+		// shortcut: a diff on screen readFor counts as read, scrolled to its
+		// end or not; the diff of a commit marks nothing. A reload of the same
+		// diff keeps the time it came on screen.
+		if s != nil && q.Commit == "" &&
+			(m.view.readID != s.ID || m.view.readPath != c.Path || !m.view.readTouch.Equal(a.Touched)) {
+			m.view.readID, m.view.readPath, m.view.readAt, m.view.readTop = s.ID, c.Path, time.Now(), m.view.pager.Top
+			m.view.readTouch = a.Touched
 		}
 
-		m.view.pager.SetContent(ui.DiffLines(diff))
-		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
-		m.view.refs = ui.DiffRefs(diff)
-	}
-	// shortcut: a diff on screen readFor counts as read, scrolled to its
-	// end or not; the diff of a commit marks nothing. A reload of the same
-	// diff keeps the time it came on screen.
-	if s := m.current(); s != nil && m.commit == "" && (m.view.readID != s.ID || m.view.readPath != c.Path) {
-		m.view.readID, m.view.readPath, m.view.readAt, m.view.readTop = s.ID, c.Path, time.Now(), m.view.pager.Top
+		m.markNotes()
+	})
+}
+
+// showDiff puts a diff in the view, and reports whether there is any.
+func (m *Model) showDiff(a remote.Answer) bool {
+	switch {
+	case a.Problem != "":
+		m.view.pager.SetContent([]string{ui.Bad.Render(a.Problem)}, nil)
+	case a.Text == "":
+		lines := []string{ui.Dim.Render("no textual differences")}
+		if a.Outside {
+			lines = append(lines, elsewhere)
+		}
+
+		m.view.pager.SetContent(lines, nil)
+	default:
+		lines, hunks := ui.DiffLines(a.Text)
+		if a.Cut {
+			lines = append(lines, cutHere)
+		}
+
+		if a.Outside {
+			lines = append(lines, elsewhere)
+		}
+
+		m.view.pager.SetContent(lines, hunks)
+		m.view.plain = strings.Split(strings.TrimSuffix(a.Text, "\n"), "\n")
+
+		return true
 	}
 
-	m.markNotes()
+	return false
 }
 
 // checkRead marks the diff on screen read once it was there readFor, or was
@@ -136,7 +251,12 @@ func (m *Model) checkRead(now time.Time) {
 	}
 
 	if now.Sub(m.view.readAt) >= readFor || m.view.pager.Top != m.view.readTop {
-		s.MarkRead(m.view.readPath, m.view.readAt)
+		at := m.view.readAt
+		if s.Remote != "" {
+			at = m.view.readTouch
+		}
+
+		s.MarkRead(m.view.readPath, at)
 		m.view.readID = ""
 	}
 }
@@ -144,24 +264,9 @@ func (m *Model) checkRead(now time.Time) {
 // openCommit shows the whole diff of a commit on the screen, every file of
 // it one after the other. Its lines belong to no one file, so they take no
 // notes.
-func (m *Model) openCommit(c git.Commit) {
-	m.view.dir, m.view.path, m.view.diff, m.view.commit = m.project(), "", true, &c
-	m.view.output = nil
-	m.view.rendered, m.view.spans = false, nil
-	m.view.plain, m.view.refs = nil, nil
-	m.view.pager.Title, m.view.pager.Wrap = c.Short, m.view.wrap
-	m.mode = modeView
-
-	diff, err := git.CommitDiff(m.view.dir, c.Hash)
-	switch {
-	case err != nil:
-		m.view.pager.SetContent([]string{ui.Bad.Render(err.Error())}, nil)
-	case diff == "":
-		m.view.pager.SetContent([]string{ui.Dim.Render("no textual differences")}, nil)
-	default:
-		m.view.pager.SetContent(ui.DiffLines(diff))
-		m.view.plain = strings.Split(strings.TrimSuffix(diff, "\n"), "\n")
-	}
+func (m *Model) openCommit(c git.Commit) tea.Cmd {
+	q := remote.Query{Kind: remote.QueryDiff, Commit: c.Hash}
+	return m.openView("", true, &c, q, func(a remote.Answer) { m.showDiff(a) })
 }
 
 // stepCommitFile moves the cursor to the next or previous file of the
@@ -192,7 +297,7 @@ func (m *Model) commitViewKey(key string) bool {
 		c := m.view.commit
 		m.closeView()
 
-		if s := m.current(); s != nil && s.Term != nil && s.Status != agent.Exited {
+		if s := m.current(); s != nil && s.Term != nil && s.Status != agent.Exited && !m.unheard(s) {
 			s.Term.Type(c.Short + " ")
 		}
 	case "c", "d", "m", "e", "o":
@@ -206,48 +311,43 @@ func (m *Model) commitViewKey(key string) bool {
 
 // showFile shows a file the way it reads best: a Markdown one rendered,
 // unless the user asked for its text.
-func (m *Model) showFile(path string) {
+func (m *Model) showFile(path string) tea.Cmd {
 	if ui.IsMarkdown(path) && !m.view.raw {
-		m.openRendered(path)
-	} else {
-		m.openFile(path)
+		return m.openRendered(path)
 	}
+
+	return m.openFile(path)
 }
 
 // openRendered shows a Markdown file as the document it describes. One
 // that cannot be read whole is shown as text.
-func (m *Model) openRendered(path string) {
-	m.view.dir = m.project()
+func (m *Model) openRendered(path string) tea.Cmd {
+	return m.openView(path, false, nil, remote.Query{Kind: remote.QueryFile, Path: path}, func(a remote.Answer) {
+		if m.fileProblem(a) != "" || a.Size > maxFile {
+			m.fillFile(path, a)
+			return
+		}
 
-	text, size, problem := m.fileText(path)
-	if problem != "" || size > maxFile {
-		m.openFile(path)
-		return
-	}
+		m.view.rendered = true
 
-	m.view.path, m.view.diff, m.view.rendered, m.view.commit = path, false, true, nil
-	m.view.output = nil
-	m.view.plain, m.view.refs = nil, nil
-	m.mode = modeView
-
-	doc := ui.Markdown(text, m.dark)
-	m.view.spans = doc.Spans
-	m.view.pager.SetContent(doc.Lines, doc.Heads)
-	// A paragraph is one line, which only reads wrapped.
-	// Tables and code keep their shape and scroll sideways.
-	m.view.pager.Title, m.view.pager.Wrap, m.view.pager.Hang, m.view.pager.Keep = path, true, doc.Hang, doc.Keep
-	m.markNotes()
+		doc := ui.Markdown(a.Text, m.dark)
+		m.view.spans = doc.Spans
+		m.view.pager.SetContent(doc.Lines, doc.Heads)
+		// A paragraph is one line, which only reads wrapped.
+		// Tables and code keep their shape and scroll sideways.
+		m.view.pager.Wrap, m.view.pager.Hang, m.view.pager.Keep = true, doc.Hang, doc.Keep
+		m.markNotes()
+	})
 }
 
 // openFile shows the text of a file on the whole screen.
-func (m *Model) openFile(path string) {
-	m.view.dir, m.view.path, m.view.diff, m.view.commit = m.project(), path, false, nil
-	m.view.output = nil
-	m.view.rendered, m.view.spans = false, nil
-	m.view.pager.Title, m.view.pager.Wrap = path, m.view.wrap
-	m.mode = modeView
+func (m *Model) openFile(path string) tea.Cmd {
+	return m.openView(path, false, nil, remote.Query{Kind: remote.QueryFile, Path: path},
+		func(a remote.Answer) { m.fillFile(path, a) })
+}
 
-	lines, source := m.fileLines(path)
+func (m *Model) fillFile(path string, a remote.Answer) {
+	lines, source := m.fileLines(path, a)
 	m.view.pager.SetContent(lines, nil)
 
 	if source != nil {
@@ -263,58 +363,50 @@ func (m *Model) openFile(path string) {
 	m.markNotes()
 }
 
+// cutHere ends a file or a diff that is not shown whole.
+var cutHere = ui.Warn.Render(fmt.Sprintf("… only the first %d MB are shown", maxFile>>20))
+
+// elsewhere ends the diff of a commit that a server does not show whole.
+var elsewhere = ui.Warn.Render("… the rest of this commit is outside the directory of the session")
+
 // fileLines returns a file as the lines to show and, when it is text, the
 // lines of the file they show.
-func (m *Model) fileLines(path string) (lines, source []string) {
-	text, size, problem := m.fileText(path)
-	if problem != "" {
+func (m *Model) fileLines(path string, a remote.Answer) (lines, source []string) {
+	if problem := m.fileProblem(a); problem != "" {
 		return []string{problem}, nil
 	}
 
-	lines = ui.FileLines(path, text, m.dark)
+	lines = ui.FileLines(path, a.Text, m.dark)
 
-	source = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	source = strings.Split(strings.TrimSuffix(a.Text, "\n"), "\n")
 	if len(source) != len(lines) {
 		source = nil
 	}
 
-	if size > maxFile {
-		lines = append(lines, ui.Warn.Render(fmt.Sprintf("… only the first %d MB are shown", maxFile>>20)))
+	if a.Size > maxFile {
+		lines = append(lines, cutHere)
 	}
 
 	return lines, source
 }
 
-// fileText returns the start of a file, which is all of a file no larger
-// than maxFile, and its size. A file that is not text has a problem, which
-// is the line to show in its place.
-func (m *Model) fileText(path string) (text string, size int64, problem string) {
-	full := filepath.Join(m.view.dir, path)
+// fileProblem is the line to show in place of a file that is not text.
+func (m *Model) fileProblem(a remote.Answer) string {
+	switch {
+	case a.Problem != "":
+		return ui.Bad.Render(a.Problem)
+	case a.Dir:
+		return ui.Dim.Render("a directory")
+	case a.Binary:
+		text := fmt.Sprintf("binary file, %d bytes", a.Size)
+		if s := m.current(); s == nil || s.Remote == "" {
+			text += ": o opens it outside cicoria"
+		}
 
-	st, err := os.Stat(full)
-	if err != nil {
-		return "", 0, ui.Bad.Render(err.Error())
+		return ui.Dim.Render(text)
 	}
 
-	if st.IsDir() {
-		return "", 0, ui.Dim.Render("a directory")
-	}
-
-	f, err := os.Open(full)
-	if err != nil {
-		return "", 0, ui.Bad.Render(err.Error())
-	}
-	defer func() { _ = f.Close() }()
-
-	data := make([]byte, min(st.Size(), maxFile))
-	n, _ := f.Read(data)
-	data = data[:n]
-
-	if ui.IsBinary(data) {
-		return "", 0, ui.Dim.Render(fmt.Sprintf("binary file, %d bytes: o opens it outside cicoria", st.Size()))
-	}
-
-	return string(data), st.Size(), ""
+	return ""
 }
 
 // maxQuote is the most lines a note quotes of what it is about.
@@ -562,76 +654,92 @@ func (m *Model) sendReview(queue bool) tea.Cmd {
 }
 
 // reloadView reads again what the full-screen view shows, keeping its place.
-func (m *Model) reloadView() {
+func (m *Model) reloadView() tea.Cmd {
 	top, cursor, wrap, left := m.view.pager.Top, m.view.pager.Cursor, m.view.pager.Wrap, m.view.pager.Left
 	if r := m.view.output; r != nil {
 		m.showOutput(r)
-		return
+		return nil
 	}
 
+	var cmd tea.Cmd
 	if c := m.view.commit; c != nil {
-		m.openCommit(*c)
+		cmd = m.openCommit(*c)
 	} else if c, ok := m.change(m.view.path); m.view.diff && ok {
-		m.openDiff(c)
+		cmd = m.openDiff(c)
 	} else if m.view.rendered {
-		m.openRendered(m.view.path)
+		cmd = m.openRendered(m.view.path)
 	} else {
-		m.openFile(m.view.path)
+		cmd = m.openFile(m.view.path)
 	}
 
-	m.view.pager.Top, m.view.pager.Wrap = top, wrap
-	m.view.pager.Slide(left)
-	m.view.pager.SetCursor(cursor, m.viewHeight())
-	// The scroll put back is not the user scrolling the diff.
-	m.view.readTop = m.view.pager.Top
+	m.whenShown(func() {
+		m.view.pager.Top, m.view.pager.Wrap = top, wrap
+		m.view.pager.Slide(left)
+		m.view.pager.SetCursor(cursor, m.viewHeight())
+		// The scroll put back is not the user scrolling the diff.
+		m.view.readTop = m.view.pager.Top
+	})
+
+	return cmd
 }
 
 // toggleView switches between a file and its diff.
-func (m *Model) toggleView() {
+func (m *Model) toggleView() tea.Cmd {
 	if m.view.diff {
-		m.openFile(m.view.path)
-		return
+		return m.openFile(m.view.path)
 	}
 
 	if c, ok := m.change(m.view.path); ok {
-		m.openDiff(c)
-	} else {
-		m.say(m.view.path + " has no changes")
+		return m.openDiff(c)
 	}
+
+	m.say(m.view.path + " has no changes")
+
+	return nil
 }
 
 // toggleRendered switches between a Markdown file as a document and its
 // text, staying on the same part of it.
-func (m *Model) toggleRendered() {
+func (m *Model) toggleRendered() tea.Cmd {
 	if !ui.IsMarkdown(m.view.path) {
 		m.say(m.view.path + " is not a Markdown file")
-		return
+		return nil
+	}
+
+	if s := m.current(); s != nil && m.cutOff(s) {
+		return nil
 	}
 
 	line := m.fileLine()
 
 	m.view.raw = m.view.rendered
+
+	open := m.openRendered
 	if m.view.rendered {
-		m.openFile(m.view.path)
-	} else {
-		m.openRendered(m.view.path)
+		open = m.openFile
 	}
 
-	at := line - 1
-	if m.view.rendered {
-		at = 0
+	cmd := open(m.view.path)
 
-		for i, span := range m.view.spans {
-			if span.From > 0 && span.From <= line {
-				at = i
+	m.whenShown(func() {
+		at := line - 1
+		if m.view.rendered {
+			at = 0
+
+			for i, span := range m.view.spans {
+				if span.From > 0 && span.From <= line {
+					at = i
+				}
 			}
 		}
-	}
 
-	if line > 0 {
-		m.view.pager.Top = at
-		m.view.pager.SetCursor(at, m.viewHeight())
-	}
+		if line > 0 {
+			m.view.pager.Top = at
+			m.view.pager.SetCursor(at, m.viewHeight())
+		}
+	})
+
+	return cmd
 }
 
 // fileLine returns the line of the file the cursor is on, or the one
@@ -651,9 +759,9 @@ func (m *Model) fileLine() int {
 }
 
 // stepView moves to the next or previous changed file.
-func (m *Model) stepView(dir int) {
+func (m *Model) stepView(dir int) tea.Cmd {
 	if len(m.changes) == 0 {
-		return
+		return nil
 	}
 
 	i := -1
@@ -667,15 +775,15 @@ func (m *Model) stepView(dir int) {
 	i += dir
 	if i < 0 || i >= len(m.changes) {
 		m.say("no more changed files")
-		return
+		return nil
 	}
 
 	m.changeCursor = i
 	if m.view.diff {
-		m.openDiff(m.changes[i])
-	} else {
-		m.openFile(m.changes[i].Path)
+		return m.openDiff(m.changes[i])
 	}
+
+	return m.openFile(m.changes[i].Path)
 }
 
 // slideStep is how far a line that is cut scrolls sideways at a time: half
@@ -693,7 +801,10 @@ func (m *Model) leaveView(esc bool) {
 	}
 
 	if m.view.back == modeTimeline {
+		m.dropView()
+
 		m.view.back, m.mode = modeWorkspace, modeTimeline
+
 		return
 	}
 
@@ -795,6 +906,11 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
+	if s := m.current(); s != nil && s.Remote != "" && slices.Contains([]string{"c", "x", "t"}, k.String()) {
+		m.notThere(s)
+		return nil
+	}
+
 	switch k.String() {
 	case keyEsc, "q":
 		m.leaveView(k.String() == keyEsc)
@@ -813,13 +929,13 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		m.view.search = &ui.Input{Prompt: "/"}
 	case keyTab:
-		m.stepView(1)
+		return m.stepView(1)
 	case keyShiftTab:
-		m.stepView(-1)
+		return m.stepView(-1)
 	case "d":
-		m.toggleView()
+		return m.toggleView()
 	case "m":
-		m.toggleRendered()
+		return m.toggleRendered()
 	case "w":
 		m.toggleWrap()
 	case "e":

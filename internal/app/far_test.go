@@ -315,7 +315,7 @@ func TestFarFilesLeftAlone(t *testing.T) {
 
 	far := m.current()
 
-	for _, key := range []string{"C", "f", "g", "l", "d", "t", "h", "/", "!", "o"} {
+	for _, key := range []string{"C", "d", "t", "h", "!", "o"} {
 		m.message = ""
 
 		cmd := m.runPrefix(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
@@ -324,15 +324,13 @@ func TestFarFilesLeftAlone(t *testing.T) {
 		}
 	}
 
-	// A click on a panel leads there too.
-	m.focus = focusChanges
-	m.Update(nil)
-
-	if m.focus != focusAgent {
-		t.Error("the changes took the keys")
+	for name, cmd := range map[string]tea.Cmd{"edit": m.edit("a"), "view": m.open("a")} {
+		if cmd != nil {
+			t.Errorf("%s of a file there runs here", name)
+		}
 	}
 
-	if m.refresh() != nil || m.workingIn(m.dir, local) != nil || m.sharing(m.dir) == far || m.mixed(far.Adapter, "/x") != "" {
+	if m.workingIn(m.dir, local) != nil || m.sharing(m.dir) == far || m.mixed(far.Adapter, "/x") != "" {
 		t.Error("its directory was taken for one here")
 	}
 

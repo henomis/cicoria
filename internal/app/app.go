@@ -157,6 +157,8 @@ type Model struct {
 	files         []string
 	// filesMore says files or ignored stopped at the cap of git.
 	filesMore bool
+	// changesMore says there are more changes than a server sends.
+	changesMore bool
 	// ignored are the files git ignores, listed when showIgnored is set.
 	ignored     []string
 	showIgnored bool
@@ -181,6 +183,11 @@ type Model struct {
 	// began before something it depends on changed.
 	refreshing bool
 	stale      bool
+	// looks counts the looks. dropLook gives up the one under way at looking, a
+	// session of a server, which may take long: it is nil for one of this PC.
+	looks    int
+	looking  *far
+	dropLook func()
 
 	// anim is the animation playing, if any; animating says its frames are
 	// being asked for.
@@ -365,23 +372,18 @@ type (
 	tickMsg time.Time
 	// refreshMsg carries a fresh look at the work tree.
 	refreshMsg struct {
+		// n tells the look from those before it.
+		n   int
 		dir string
-		// base is the commit the changes were to be counted from; lost says
-		// it is no longer there, and they are counted from the last commit.
-		base    string
-		lost    bool
-		files   []string
-		more    bool
-		ignored []string
-		changes []git.Change
-		commits int
-		// log is the commits since the session started, from since in both
-		// views, and commit the one the changes were narrowed to.
-		since  string
-		log    []git.Commit
-		commit string
-		branch string
-		repo   bool
+		// f is the session of a server it is of, and err why it did not answer.
+		f   *far
+		err error
+		// base is the commit the changes were to be counted from, since the
+		// one the session started from, in both views, and commit the one the
+		// changes were narrowed to.
+		base, since, commit string
+		// found has a List and a Work, but for what far keeps.
+		found remote.Answer
 	}
 	// submitMsg is the time to press enter on a message that was pasted to
 	// an agent.
@@ -901,53 +903,51 @@ func (m *Model) refreshNow() tea.Cmd {
 
 // refresh looks at the project on screen, if there is one, in the background.
 func (m *Model) refresh() tea.Cmd {
-	if s := m.current(); m.refreshing || m.headless || s != nil && s.Remote != "" {
+	if m.headless {
+		return nil
+	}
+
+	s := m.current()
+	f := m.far[s]
+	// The project on screen does not wait for that of a slow server.
+	if m.refreshing && m.dropLook != nil && m.looking != f {
+		m.dropLook()
+		m.refreshing, m.dropLook = false, nil
+	}
+
+	if m.refreshing || f != nil && f.offline {
 		return nil
 	}
 
 	m.refreshing = true
-	dir, base, since, commit := m.project(), m.reviewBase(), m.sessionBase(), m.commit
+	m.looks++
+
+	msg := refreshMsg{
+		n: m.looks, dir: m.project(), f: f, base: m.reviewBase(), since: m.sessionBase(), commit: m.commit,
+	}
 	// What an ignored directory, or one outside a repository, holds is only
 	// read while it is open.
-	ignored, open := m.showIgnored, m.tree().Open()
+	q := remote.Query{
+		Kind: remote.QueryLook, Base: msg.base, Since: msg.since, Commit: msg.commit,
+		Ignored: m.showIgnored, Open: m.tree().Open(),
+	}
+
+	if f != nil {
+		q.Session, q.HaveList, q.HaveWork = f.ID, f.had.ListSum, f.had.WorkSum
+
+		wait, drop := f.link.Query(q)
+		m.looking, m.dropLook = f, drop
+
+		return func() tea.Msg {
+			msg.found, msg.err = wait()
+			return msg
+		}
+	}
+
+	read := m.reader(s, msg.dir, q, false)
 
 	return func() tea.Msg {
-		msg := refreshMsg{dir: dir, base: base, since: since, commit: commit}
-
-		msg.files, msg.more, _ = git.Files(dir, open)
-		if ignored {
-			var more bool
-
-			msg.ignored, more = git.Ignored(dir, open)
-			msg.more = msg.more || more
-		}
-
-		if base != "" && !git.Exists(dir, base) {
-			base, msg.lost = "", true
-		}
-
-		if base != "" {
-			msg.commits = git.Commits(dir, base)
-		}
-
-		if since != "" && git.Exists(dir, since) {
-			msg.log, _ = git.Log(dir, since)
-		}
-		// A commit that is no longer since base is not narrowed to.
-		if commit != "" && !slices.ContainsFunc(msg.log, func(c git.Commit) bool { return c.Hash == commit }) {
-			commit = ""
-		}
-
-		changes, err := git.Status(dir, base)
-		if commit != "" {
-			changes, err = git.CommitStatus(dir, commit)
-		}
-
-		if err == nil {
-			msg.changes, msg.repo = changes, true
-			msg.branch = git.Branch(dir)
-		}
-
+		msg.found = read(context.Background())
 		return msg
 	}
 }
@@ -967,6 +967,9 @@ func (m *Model) startAll() tea.Cmd {
 		m.server.Start()
 
 		cmds = append(cmds, waitAsk(m.server))
+		for range readers {
+			cmds = append(cmds, waitLookup(m.server))
+		}
 	}
 
 	for _, l := range m.links {
@@ -1026,13 +1029,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.focus = focusAgent
 	}
 
-	// Nor do the panels of the files take the keys for a session of a server.
-	if s := m.current(); s != nil && s.Remote != "" &&
-		(m.focus == focusFiles || m.focus == focusChanges || m.focus == focusCommits) {
-		m.focus = focusAgent
-		m.notThere(s)
-	}
-
 	if m.anim != nil && !m.animating {
 		m.animating = true
 		cmd = tea.Batch(cmd, frame())
@@ -1085,6 +1081,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case *remote.Ask:
 		return tea.Batch(m.asked(msg), waitAsk(m.server))
+
+	case *remote.Lookup:
+		return m.lookup(msg)
 
 	case tickMsg:
 		return tea.Batch(m.handleTick(time.Time(msg)), tick())
@@ -1150,6 +1149,9 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 	case refreshMsg:
 		return m.refreshed(msg)
 
+	case viewMsg:
+		m.viewCame(msg)
+
 	case openedMsg:
 		m.say(msg.err.Error())
 
@@ -1180,7 +1182,7 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 		}
 
 		if m.mode == modeView {
-			m.reloadView()
+			return tea.Batch(m.reloadView(), m.refresh())
 		}
 
 		return m.refresh()
@@ -1326,16 +1328,36 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 
 // refreshed takes a look at the project, unless it is of no use.
 func (m *Model) refreshed(msg refreshMsg) tea.Cmd {
-	m.refreshing = false
+	if msg.n != m.looks {
+		return nil
+	}
+
+	m.refreshing, m.dropLook = false, nil
+
+	s := m.current()
 	// A look at a project that is no longer on screen is of no use, and
 	// the one that is on screen has not been looked at yet.
-	if msg.dir != m.project() || msg.base != m.reviewBase() || msg.since != m.sessionBase() ||
+	if msg.f != m.far[s] || msg.dir != m.project() || msg.base != m.reviewBase() || msg.since != m.sessionBase() ||
 		msg.commit != m.commit || m.stale {
 		m.stale = false
 		return m.refresh()
 	}
 
-	if s := m.current(); msg.lost && s != nil {
+	if msg.err != nil {
+		// What is on screen stays, and the next tick asks again.
+		if m.loading && !msg.f.offline {
+			m.say(s.Remote + ": " + msg.err.Error())
+		}
+
+		return nil
+	}
+
+	if msg.f != nil {
+		msg.f.keep(&msg)
+		s.Touched = msg.found.Work.Touched
+	}
+
+	if msg.found.Work.Lost && s != nil {
 		// A history that was rewritten took the starting point with it.
 		s.Base = ""
 
@@ -1642,16 +1664,17 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 
 func (m *Model) applyRefresh(msg refreshMsg) {
 	m.loading = false
-	m.files, m.filesMore, m.ignored = msg.files, msg.more, msg.ignored
-	m.tree().SetFiles(msg.files, msg.ignored)
-	m.repo = msg.repo
+	list, work := msg.found.List, msg.found.Work
+	m.files, m.filesMore, m.ignored = list.Files, list.More, list.Ignored
+	m.tree().SetFiles(list.Files, list.Ignored)
+	m.repo = work.Repo
 
-	m.changesBase, m.commits, m.branch = msg.base, msg.commits, msg.branch
-	if msg.lost {
+	m.changesBase, m.commits, m.branch = msg.base, work.Commits, work.Branch
+	if work.Lost {
 		m.changesBase = ""
 	}
 
-	m.applyLog(msg.log)
+	m.applyLog(work.Log)
 
 	// Keep the cursor on the same file while the list changes around it,
 	// unless this is another project altogether.
@@ -1663,7 +1686,7 @@ func (m *Model) applyRefresh(msg refreshMsg) {
 		selected = m.changes[m.changeCursor].Path
 	}
 
-	m.changes = msg.changes
+	m.changes, m.changesMore = work.Changes, work.More
 	for i, c := range m.changes {
 		if c.Path == selected {
 			m.changeCursor = i
@@ -1681,9 +1704,9 @@ func (m *Model) applyRefresh(msg refreshMsg) {
 			changed[c.Path] = true
 		}
 
-		for path := range s.Touched {
+		for path, at := range s.Touched {
 			if !changed[path] && s.Unread(path) {
-				s.MarkRead(path, time.Now())
+				s.MarkRead(path, at)
 			}
 		}
 	}
@@ -1719,7 +1742,12 @@ func (m *Model) applyLog(log []git.Commit) {
 // is empty. A commit is part of everything since the session started, so
 // that is the view it is shown in.
 func (m *Model) narrow(hash string) tea.Cmd {
-	if s := m.current(); hash != "" && s != nil {
+	s := m.current()
+	if s != nil && m.cutOff(s) {
+		return nil
+	}
+
+	if hash != "" && s != nil {
 		s.Uncommitted = false
 	}
 

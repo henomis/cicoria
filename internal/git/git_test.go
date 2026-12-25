@@ -15,6 +15,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -136,6 +138,101 @@ func TestStatusAndDiff(t *testing.T) {
 
 	if !strings.Contains(diff, "+a\n+b\n") {
 		t.Errorf("untracked diff:\n%s", diff)
+	}
+}
+
+// A name that is a pattern to git stands for that file alone.
+func TestDiffOfOddName(t *testing.T) {
+	dir := repo(t)
+	for _, name := range []string{"a[1].txt", "a1.txt"} {
+		writeFile(t, dir, name, "old\n")
+	}
+
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "both")
+
+	of := func(diff string, err error) {
+		t.Helper()
+
+		if err != nil || !strings.Contains(diff, "a[1].txt") || strings.Contains(diff, "a1.txt") {
+			t.Errorf("the diff of a[1].txt: %v\n%s", err, diff)
+		}
+	}
+
+	hash, _ := Head(dir)
+	of(CommitDiff(dir, hash, "a[1].txt"))
+
+	for _, name := range []string{"a[1].txt", "a1.txt"} {
+		writeFile(t, dir, name, "new\n")
+	}
+
+	of(Diff(dir, Change{Path: "a[1].txt", Code: " M"}, ""))
+}
+
+// A pipe has no end to read up to.
+func TestPipeIsNotRead(t *testing.T) {
+	dir := repo(t)
+
+	pipe := filepath.Join(dir, "pipe")
+	if err := errors.Join(syscall.Mkfifo(pipe, 0o600), os.Symlink("pipe", filepath.Join(dir, "link"))); err != nil {
+		t.Fatal(err)
+	}
+	// One that reads it all the same is let go.
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(pipe, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+		}
+	})
+
+	done := make(chan []Change, 1)
+
+	go func() {
+		changes, _ := Status(dir, "")
+		done <- changes
+	}()
+
+	select {
+	case changes := <-done:
+		if len(changes) != 1 || changes[0].Path != "link" || changes[0].Added != 0 {
+			t.Errorf("the changes are %+v", changes)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the status waits for a pipe")
+	}
+
+	// A git that waits for one ends when it is told to.
+	ctx, stop := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, stop)
+
+	begun := time.Now()
+	_, err := DiffUpTo(ctx, 1000, dir, Change{Path: "pipe", Code: "??"}, "")
+
+	if took := time.Since(begun); err == nil || took > 5*time.Second {
+		t.Errorf("a git that was stopped took %s: %v", took, err)
+	}
+}
+
+func TestDiffUpTo(t *testing.T) {
+	dir := repo(t)
+	writeFile(t, dir, "kept.txt", strings.Repeat("line\n", 100000))
+
+	c := Change{Path: "kept.txt", Code: " M"}
+
+	whole, err := Diff(dir, c, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, cutErr := DiffUpTo(t.Context(), 1000, dir, c, ""); cutErr != nil || got != whole[:1001] {
+		t.Errorf("up to 1000 bytes it has %d: %v", len(got), cutErr)
+	}
+
+	if got, allErr := DiffUpTo(t.Context(), len(whole), dir, c, ""); allErr != nil || got != whole {
+		t.Errorf("up to its end it has %d of %d bytes: %v", len(got), len(whole), allErr)
+	}
+
+	if _, err = DiffUpTo(t.Context(), 1000, dir, c, "nowhere"); err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Errorf("against no commit: %v", err)
 	}
 }
 

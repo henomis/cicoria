@@ -298,9 +298,9 @@ func (m *Model) turnKey(key string) tea.Cmd {
 		// Notes written in what opens are for this session.
 		cmd := m.switchTo(i)
 		if tv.cursor < len(tv.files) {
-			m.openTurnFile(s, tv.files[tv.cursor], key != "v")
+			cmd = tea.Batch(cmd, m.openTurnFile(s, tv.files[tv.cursor], key != "v"))
 		} else {
-			m.openCommit(tv.commits[tv.cursor-len(tv.files)])
+			cmd = tea.Batch(cmd, m.openCommit(tv.commits[tv.cursor-len(tv.files)]))
 		}
 
 		m.view.back = modeTimeline
@@ -312,12 +312,14 @@ func (m *Model) turnKey(key string) tea.Cmd {
 }
 
 // openTurnFile shows a file a turn changed: its diff since the session
-// started, or the file itself.
-func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
+// started, or the file itself. The timeline, which leads here, has no session of
+// a server.
+func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) tea.Cmd {
 	if !asDiff {
-		m.showFile(path)
-		return
+		return m.showFile(path)
 	}
+
+	m.dropView()
 
 	m.view.dir, m.view.path, m.view.diff, m.view.commit = s.Dir, path, true, nil
 	m.view.output = nil
@@ -350,6 +352,8 @@ func (m *Model) openTurnFile(s *session.Session, path string, asDiff bool) {
 	}
 
 	m.markNotes()
+
+	return nil
 }
 
 // renderTurn draws the turn shown over the timeline in a box of width,

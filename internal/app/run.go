@@ -277,6 +277,8 @@ func (m *Model) openOutput() tea.Cmd {
 		return nil
 	}
 
+	m.dropView()
+
 	m.view.dir, m.view.path, m.view.diff, m.view.commit = r.dir, "", false, nil
 	m.view.output = r
 	m.view.rendered, m.view.spans = false, nil

@@ -70,6 +70,14 @@ type Server struct {
 	asked chan *Ask
 	begun int
 	idle  *sync.Cond
+
+	// queries are those not begun, wanted all those the PC connected waits for,
+	// by number, answers what is left to send it, and parts how many it did not
+	// say it took.
+	queries chan *Lookup
+	wanted  map[uint32]*Lookup
+	answers []outgoing
+	parts   int
 }
 
 // Listen opens the socket of the server on dir. The caller holds the lock of
@@ -102,7 +110,7 @@ func listen(dir string, timeout time.Duration) (*Server, error) {
 	}
 
 	s := &Server{
-		ln: ln, timeout: timeout, asked: make(chan *Ask, maxAsked),
+		ln: ln, timeout: timeout, asked: make(chan *Ask, maxAsked), queries: make(chan *Lookup, maxAsked),
 		terms: map[string]*term.Terminal{}, wake: make(chan struct{}, 1), stop: make(chan struct{}),
 	}
 	s.idle = sync.NewCond(&s.mu)
@@ -262,7 +270,7 @@ func (s *Server) obey(p *peer, t byte, payload []byte) bool {
 		return true
 	}
 
-	return false
+	return s.obeyQuery(t, payload)
 }
 
 // subscribe starts a view, with s.mu held. It reports false when the PC uses
@@ -356,6 +364,10 @@ func (s *Server) sendScreens() {
 			}
 			s.mu.Unlock()
 		}
+
+		s.mu.Lock()
+		s.sendParts()
+		s.mu.Unlock()
 	}
 }
 
@@ -429,6 +441,7 @@ func (s *Server) take(p *peer, hi hello) bool {
 			}
 
 			s.client, s.views, s.unacked = nil, nil, nil
+			s.dropAll()
 		}
 
 		if s.begun == 0 {
@@ -441,6 +454,7 @@ func (s *Server) take(p *peer, hi hello) bool {
 
 	s.client, s.hi, s.since = p, hi, time.Now()
 	s.views, s.unacked = map[uint32]*view{}, nil
+	s.wanted, s.answers, s.parts = map[uint32]*Lookup{}, nil, 0
 	s.state, s.sent, s.sentOrder = nil, map[string]json.RawMessage{}, nil
 
 	p.queue(jsonLine(reply{V: Version, OK: true}))
@@ -462,6 +476,7 @@ func (s *Server) leave(p *peer) {
 
 	if s.client == p {
 		s.client, s.views, s.unacked = nil, nil, nil
+		s.dropAll()
 	}
 }
 

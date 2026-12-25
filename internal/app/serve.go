@@ -81,6 +81,7 @@ func (m *Model) describe(s *session.Session, now time.Time) remote.Session {
 	r := remote.Session{
 		ID: s.ID, Name: s.Name, Description: s.Description, Group: s.Group, Agent: s.Adapter.Name(),
 		Dir: tilde(s.Dir), Worktree: tilde(s.Worktree), Port: s.Port,
+		Base: s.Base, Mention: strings.TrimSpace(s.Adapter.Mention("")),
 		Status: s.Status, Since: s.Since, Unseen: s.Unseen, Stalled: s.Stalled(now),
 		Reports: s.Adapter.ReportsStatus(), Resumes: s.Conversation != "" || s.ForkFrom != "",
 		Brief:  s.Status == agent.Exited && s.Err == nil && !isACP(s.Adapter) && s.Since.Sub(s.Started) < startupGrace,
@@ -154,7 +155,7 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 
 	s, i := m.byID(a.Session)
 	if s == nil {
-		a.Reply(remote.Result{Err: errors.New("this session was closed")})
+		a.Reply(remote.Result{Err: errClosed})
 		return nil
 	}
 
