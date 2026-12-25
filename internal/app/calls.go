@@ -36,7 +36,7 @@ func (m *Model) handleCall(id string, c ipc.Call) (ipc.Reply, tea.Cmd) {
 	if c.Op == ipc.OpList {
 		var infos []ipc.SessionInfo
 
-		for _, s := range m.sessions {
+		for _, s := range m.local() {
 			if s == from || s.Adapter.Name() == config.Shell {
 				continue
 			}
@@ -58,6 +58,8 @@ func (m *Model) handleCall(id string, c ipc.Call) (ipc.Reply, tea.Cmd) {
 		return refuse("unknown operation " + c.Op), nil
 	case to == nil:
 		return refuse(fmt.Sprintf("there is no session named %q: list_sessions names them", c.To)), nil
+	case to.Remote != "":
+		return refuse(stays(to)), nil
 	case to == from:
 		return refuse("that is this session"), nil
 	case to.Adapter.Name() == config.Shell:

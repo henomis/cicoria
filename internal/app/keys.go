@@ -36,6 +36,7 @@ const wheelSlide = 8
 
 func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
+	astray := m.astray() // before the key counts
 	// During a hold only enter is the user back: a key pressed to wake the
 	// screen does not cut the break short.
 	if m.hold == nil || key == keyEnter {
@@ -92,6 +93,11 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 
 	if key == m.cfg.Prefix {
 		m.prefix = true
+		return nil
+	}
+
+	if astray && m.focus != focusSessions {
+		m.say(wentAway)
 		return nil
 	}
 
@@ -210,6 +216,8 @@ func (m *Model) promptKey(k tea.KeyPressMsg) tea.Cmd {
 			text, matches := p.complete(p.input.Value())
 			p.input.Set(text)
 			p.matches = matches
+		} else if p.ask != nil {
+			return p.ask(p.input.Value())
 		}
 	case keyUp, keyDown:
 		p.step(key == keyUp)
@@ -252,14 +260,22 @@ func (m *Model) panelKey(key string) bool {
 	case keyTab:
 		// Only the panels on screen take part in the round.
 		l := m.layout()
+		s := m.current()
+		remote := s != nil && s.Remote != ""
 
 		var round []focus
 		if l.left {
-			round = append(round, focusSessions, focusFiles)
+			round = append(round, focusSessions)
+			if !remote {
+				round = append(round, focusFiles)
+			}
 		}
 
 		if l.right {
-			round = append(round, focusChanges)
+			if !remote {
+				round = append(round, focusChanges)
+			}
+
 			if l.log.h > 0 {
 				round = append(round, focusCommits)
 			}
@@ -292,6 +308,11 @@ func (m *Model) sessionsKey(key string) tea.Cmd {
 	case "k", keyUp:
 		m.sessionCursor = max(m.sessionCursor-1, 0)
 	case "J", "K":
+		if server, _ := groupParts(row.group); server != "" {
+			m.say("the sessions of " + server + " are in the order they have there")
+			return nil
+		}
+
 		if row.i < 0 {
 			m.moveGroup(row.group, key == "J")
 			return nil

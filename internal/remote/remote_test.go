@@ -178,6 +178,14 @@ func TestTakeover(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	first.wait(t, Taken, "")
 	second.wait(t, Connected, "")
+
+	// By hand it comes back, but to a place that is free.
+	first.Retry()
+	first.wait(t, Busy, "")
+	second.Close()
+	until(t, "the place free", func() bool { return s.connected() == nil })
+	first.Retry()
+	first.wait(t, Connected, "")
 }
 
 // What a PC sent before it heard that it was taken over is not answered.

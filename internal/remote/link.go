@@ -83,7 +83,8 @@ type Link struct {
 
 	stop  context.CancelFunc
 	done  chan struct{}
-	again chan struct{} // gets a value to take over
+	again chan bool     // gets a value to connect now: true to take over
+	news  chan struct{} // signalled when the status or the sessions change
 
 	mu     sync.Mutex
 	status Status
@@ -121,7 +122,7 @@ func Open(name string, argv []string) *Link {
 
 func (l *Link) start() {
 	ctx, stop := context.WithCancel(context.Background())
-	l.stop, l.done, l.again = stop, make(chan struct{}), make(chan struct{}, 1)
+	l.stop, l.done, l.again, l.news = stop, make(chan struct{}), make(chan bool, 1), make(chan struct{}, 1)
 
 	go l.run(ctx)
 }
@@ -139,6 +140,26 @@ func (l *Link) set(st Status) {
 	defer l.mu.Unlock()
 
 	l.status = st
+	l.changed()
+}
+
+// changed has Wait return.
+func (l *Link) changed() {
+	select {
+	case l.news <- struct{}{}:
+	default:
+	}
+}
+
+// Wait waits until Status or Snapshot may have changed since the last call. It
+// reports false once the link is closed.
+func (l *Link) Wait() bool {
+	select {
+	case <-l.news:
+		return true
+	case <-l.done:
+		return false
+	}
 }
 
 // Terminal returns a terminal that shows that of a session of the server, and
@@ -238,6 +259,7 @@ func (l *Link) detach() {
 	defer l.mu.Unlock()
 
 	l.peer, l.fresh = nil, false
+	l.changed()
 
 	for n, done := range l.asked {
 		delete(l.asked, n)
@@ -305,9 +327,15 @@ func (l *Link) end(payload []byte) error {
 }
 
 // TakeOver takes the place of the PC a Busy link found connected.
-func (l *Link) TakeOver() {
+func (l *Link) TakeOver() { l.wake(true) }
+
+// Retry connects now if the link waits, whatever for. It takes the place of
+// nobody: the link is Busy again if another PC is connected.
+func (l *Link) Retry() { l.wake(false) }
+
+func (l *Link) wake(takeover bool) {
 	select {
-	case l.again <- struct{}{}:
+	case l.again <- takeover:
 	default:
 	}
 }
@@ -338,9 +366,7 @@ func (l *Link) run(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-l.again:
-				takeover = true
-
+			case takeover = <-l.again:
 				l.set(Status{State: Connecting})
 			}
 
@@ -355,6 +381,7 @@ func (l *Link) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case takeover = <-l.again:
 		case <-time.After(delay):
 		}
 

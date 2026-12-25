@@ -4494,7 +4494,7 @@ func TestRemote(t *testing.T) {
 	second.see("box: connected")
 
 	// The first one never came back, nor asked to.
-	if screen := w.tm.String(); strings.Contains(screen, "box") {
+	if screen := w.tm.String(); strings.Contains(screen, "box: ") || !strings.Contains(screen, "offline") {
 		t.Errorf("the PC taken over says:\n%s", screen)
 	}
 
@@ -4826,5 +4826,184 @@ func TestRemoteSessions(t *testing.T) {
 
 	if st, err := session.LoadState(session.StatePath(w.dir)); err != nil || len(st.Sessions) != 1 || st.Sessions[0].ID != one {
 		t.Errorf("saved: %+v, %v", st.Sessions, err)
+	}
+}
+
+// The sessions of a server are in the panel of a PC, and work as those there.
+// They go on without it; nothing is done on this machine in their directory,
+// though it is there too.
+func TestRemotePanel(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+
+	srv, second := *w, *w
+	srv.dir, second.dir = filepath.Join(home, "other"), filepath.Join(home, "second")
+	repo := filepath.Join(srv.dir, "repo")
+
+	if out, err := exec.Command("git", "clone", "-q", w.dir, repo).CombinedOutput(); err != nil {
+		t.Fatalf("git clone: %v\n%s", err, out)
+	}
+
+	// The git of the PC writes down where it is run.
+	git, err := exec.LookPath("git")
+	bin, asked := filepath.Join(home, "bin"), filepath.Join(home, "git.log")
+	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD $*\" >>%q\nexec %q \"$@\"\n", asked, git)
+
+	if err = errors.Join(err, os.Mkdir(second.dir, 0o755), os.Mkdir(bin, 0o755),
+		os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+
+	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err == nil {
+		_, err = fmt.Fprintf(config, "\n[[remote]]\nname = \"box\"\ncommand = [%q, \"server\", \"connect\", %q]\n", w.bin, srv.dir)
+		err = errors.Join(err, config.Close())
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stop := srv.serve()
+
+	w.env = append(slices.Clone(w.env), "PATH="+bin+":"+os.Getenv("PATH"))
+	w.launch(170, 40)
+	w.see("box: connected", "▾ box", "claude-1 · claude · idle")
+
+	enter := func() { w.tm.SendKey(uv.Key{Code: uv.KeyEnter}) }
+	create := func(name, tree string) {
+		t.Helper()
+		w.prefix('c')
+		w.see("new session on ›", "This PC")
+		w.line("box")
+		w.see("agent on box ›")
+		w.line("claude")
+		w.see("claude in directory on box: ")
+		w.tm.SendKey(uv.Key{Code: 'u', Mod: uv.ModCtrl})
+		w.typeText(srv.dir + "/re")
+		w.tm.SendKey(uv.Key{Code: uv.KeyTab})
+		w.see("other/repo/")
+		enter()
+		w.see("a git worktree of its own?")
+		w.typeText(tree)
+		w.see("session name (empty: box picks one")
+		w.line(name)
+		w.see(name+" · claude · idle", "box:", "on a server: not shown")
+	}
+
+	create("far", "n")
+	w.line("pwd")
+	w.see("in " + repo)
+
+	w.queue("work")
+	w.see("far · claude · working")
+	w.queue("reply done", "last")
+	w.see("Queue (2)")
+	w.prefix('u')
+	w.typeText("J")
+	w.see("▸ last")
+	w.typeText("kx")
+	w.see("Queue (1)", "▸ reply done")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+	w.line("stop")
+	w.gone("Queue (")
+	w.see("far · claude · idle")
+
+	w.prefix(',')
+	w.see("rename session: far")
+	w.line("away")
+	w.see("faraway · claude · idle")
+	w.prefix('d')
+	w.see("faraway is on box: this does not work there yet")
+
+	// What ends out of sight is news, until it is looked at: on any PC.
+	w.line("work")
+	w.see("faraway · claude · working")
+	w.line(`after {"hook_event_name":"Stop"}`)
+	w.prefix('1')
+	w.see("claude-1 · claude · idle", "● faraway")
+	w.see("✓ faraway")
+	w.prefix('2')
+	w.see("○ faraway")
+
+	// Leaving asks nothing, and the agent goes on.
+	w.line("work")
+	w.see("faraway · claude · working")
+	w.line(`after {"hook_event_name":"Stop"}`)
+	w.quit()
+	w.launch(170, 40)
+	w.see("● faraway")
+	w.see("✓ faraway")
+	w.prefix('2')
+	w.see("in "+repo, "faraway · claude · idle")
+	w.quit()
+	w.launch(170, 40)
+	w.see("○ faraway")
+
+	// One that ended before this cicoria opened can be started again and typed at.
+	w.prefix('2')
+	w.see("in " + repo)
+	w.line("exit")
+	w.see("faraway · claude · exited")
+	w.quit()
+	w.launch(170, 40)
+	w.see("✕ faraway")
+	w.prefix('2')
+	w.see("faraway · claude · exited", "in "+repo)
+	w.prefix('r')
+	w.see("faraway · claude · idle", "agent ready")
+	w.gone("in " + repo)
+	w.line("pwd")
+	w.see("in " + repo)
+
+	// Offline it stays, and takes nothing.
+	w.prefix('2')
+	w.see("in " + repo)
+	stop(syscall.SIGTERM)
+	w.see("faraway · claude · offline", "in "+repo)
+	w.typeText("x")
+	w.see("box is offline: nothing was sent")
+	w.prefix('m')
+	w.see("box is offline: nothing was done")
+
+	stop = srv.serve()
+
+	w.see("faraway · claude · idle", "agent ready")
+	w.gone("in " + repo)
+
+	// Another PC takes over; the user takes it back by hand.
+	second.launch(170, 40)
+	second.see("take over box? in use by ")
+	second.typeText("y")
+	second.see("faraway")
+	w.see("box: taken over by ", "offline")
+	w.prefix(' ')
+	w.see("› ", "New session")
+	w.line("Connect again")
+	w.see("take over box? in use by ")
+	w.typeText("y")
+	w.see("faraway · claude · idle")
+	second.see("box: taken over by ")
+
+	create("tree", "y")
+	w.prefix('x')
+	w.see("close tree on box and stop its agent?")
+	w.typeText("y")
+	w.see("tree closed on box: worktree kept at ")
+	w.gone("tree · claude")
+
+	w.quit()
+	second.quit()
+	stop(syscall.SIGTERM)
+
+	if log, _ := os.ReadFile(asked); len(log) == 0 || strings.Contains(string(log), "/other/") {
+		t.Errorf("git was run here for a session there:\n%s", log)
+	}
+
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+
+	st, err := session.LoadState(session.StatePath(w.dir))
+	if err != nil || len(st.Sessions) != 1 {
+		t.Errorf("saved on the PC: %+v, %v", st.Sessions, err)
 	}
 }

@@ -468,7 +468,7 @@ func (m *Model) summaryNow(now time.Time) summary {
 
 	var shells []string
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		if isShell(s.Adapter) {
 			shells = append(shells, s.ID)
 		}
@@ -490,7 +490,7 @@ func (m *Model) summaryNow(now time.Time) summary {
 		}
 	}
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		agents[s.ID] = s.Adapter.Name()
 	}
 

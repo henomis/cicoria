@@ -55,7 +55,8 @@ type hold struct {
 // down on the hold screen. It is never sent to an agent, nor kept.
 func (m *Model) startHold() tea.Cmd {
 	h := &hold{since: time.Now(), web: m.web != nil, away: m.awayFrom, active: m.activeFrom}
-	for _, s := range m.sessions {
+	// Those of a server go on: this PC may never come back to resume them.
+	for _, s := range m.local() {
 		if !s.Paused {
 			s.Paused = true
 			h.paused = append(h.paused, s.ID)

@@ -23,6 +23,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -39,37 +40,82 @@ func (m *Model) askDescribe() tea.Cmd {
 		return nil
 	}
 
+	if m.cutOff(s) {
+		return nil
+	}
+
+	if f := m.far[s]; f != nil && f.DescriptionCut {
+		m.say("the description of " + s.Name + " is too long to be changed from here")
+		return nil
+	}
+
+	id := s.ID
+	edit := func(path string) tea.Cmd {
+		return tea.ExecProcess(m.editor(path), func(err error) tea.Msg { return describedMsg{id, path, err} })
+	}
+
+	// What the server did not take goes on from where it was.
+	if f := m.far[s]; f != nil && f.described != "" {
+		return edit(f.described)
+	}
+
 	path, err := tempText("cicoria-description-*.md", session.DescriptionText(s.Description))
 	if err != nil {
 		m.say("could not write the description: " + err.Error())
 		return nil
 	}
 
-	id := s.ID
-
-	return tea.ExecProcess(m.editor(path), func(err error) tea.Msg { return describedMsg{id, path, err} })
+	return edit(path)
 }
 
 // described takes the description written in the editor.
-func (m *Model) described(msg describedMsg) {
+func (m *Model) described(msg describedMsg) tea.Cmd {
 	data, err := os.ReadFile(msg.path)
 
-	_ = os.Remove(msg.path)
+	s, _ := m.byID(msg.id)
+
+	f := m.far[s]
+	if f != nil && msg.err == nil && err == nil {
+		// The file goes once the server has what was written.
+		return m.ask(s, remote.Action{Kind: remote.ActDescribe, Text: session.ParseDescription(string(data))},
+			func(r remote.Result) tea.Cmd {
+				if r.Err != nil {
+					f.described = msg.path
+					m.say(notTaken(s, r.Err) + " · it is in " + msg.path)
+				} else {
+					if f.described == msg.path {
+						f.described = ""
+					}
+
+					_ = os.Remove(msg.path)
+				}
+
+				return nil
+			})
+	}
+
+	if f == nil || f.described != msg.path {
+		_ = os.Remove(msg.path)
+	}
+
+	if f != nil && err != nil {
+		f.described = "" // its file is gone
+	}
+
 	if msg.err != nil {
 		m.say("editor: " + msg.err.Error())
-		return
+		return nil
 	}
 
 	if err != nil {
 		m.say("could not read the description: " + err.Error())
-		return
+		return nil
 	}
 
-	s, _ := m.byID(msg.id)
 	if s == nil {
 		// It was closed while its description was written.
 		m.say("the session is gone: what was written is lost")
-		return
+		return nil
 	}
 
 	s.Description = session.ParseDescription(string(data))
@@ -80,6 +126,8 @@ func (m *Model) described(msg describedMsg) {
 	}
 	// Last, for it says when it fails.
 	m.save()
+
+	return nil
 }
 
 // describing says descriptions are shown in place of the files: while the

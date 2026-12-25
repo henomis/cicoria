@@ -17,12 +17,14 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -41,6 +43,10 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 		return nil
 	}
 
+	if m.cutOff(s) {
+		return nil
+	}
+
 	id := s.ID
 	p := &prompt{input: ui.Input{Prompt: fmt.Sprintf("queue for %s: ", s.Name)}}
 	p.done = func(text string) tea.Cmd {
@@ -52,7 +58,7 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 		cmd := m.enqueue(cur, session.Message{Text: text})
 		// Over the full-screen view the queue is not on screen. A message
 		// goes out only once the queue before it has.
-		if m.mode == modeView {
+		if m.mode == modeView && cur.Remote == "" {
 			if len(cur.Queue) == 0 {
 				m.say("sent to " + cur.Name)
 			} else {
@@ -62,6 +68,7 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 
 		return cmd
 	}
+	m.offer(s, "", p)
 	m.prompt = p
 
 	return nil
@@ -82,6 +89,11 @@ func (m *Model) askSession() tea.Cmd {
 	from := m.current()
 	if from == nil {
 		m.say(errNoSession.Error())
+		return nil
+	}
+
+	if from.Remote != "" {
+		m.say(stays(from))
 		return nil
 	}
 
@@ -110,6 +122,11 @@ func (m *Model) askReply(a ask) tea.Cmd {
 
 	from, _ := m.byID(a.from)
 	if to == nil || from == nil {
+		return nil
+	}
+
+	if to.Remote != "" {
+		m.say(stays(to))
 		return nil
 	}
 	// Only an agent that says when its turn ends has an answer to take.
@@ -215,6 +232,10 @@ func (m *Model) answer(s *session.Session, u agent.Update) tea.Cmd {
 // enqueue adds a message to a session's queue. An agent that is idle gets
 // it right away.
 func (m *Model) enqueue(s *session.Session, msg session.Message) tea.Cmd {
+	if m.far[s] != nil {
+		return m.askText(s, remote.Action{Kind: remote.ActQueue, Text: msg.Text}, draft{text: msg.Text})
+	}
+
 	return m.enqueueFrom(s, msg, session.FromTUI)
 }
 
@@ -333,6 +354,10 @@ func (m *Model) queueKey(key string) tea.Cmd {
 	m.queueCursor = max(min(m.queueCursor, len(s.Queue)-1), 0)
 	i := m.queueCursor
 
+	if m.far[s] != nil && !slices.Contains([]string{"j", "k", "m", keyDown, keyUp}, key) {
+		return m.farQueueKey(s, i, key)
+	}
+
 	switch key {
 	case "j", keyDown:
 		m.queueCursor = min(i+1, len(s.Queue)-1)
@@ -366,7 +391,7 @@ func (m *Model) queueKey(key string) tea.Cmd {
 		switch {
 		case i >= len(s.Queue):
 		case strings.Contains(s.Queue[i].Text, "\n"):
-			m.say("a message of several lines cannot be changed here")
+			m.say(severalLines)
 		default:
 			m.askEdit(s, i)
 		}
@@ -374,6 +399,8 @@ func (m *Model) queueKey(key string) tea.Cmd {
 
 	return nil
 }
+
+const severalLines = "a message of several lines cannot be changed here"
 
 // askEdit lets the user change a queued message. Emptying it changes
 // nothing; deleting has its own key.
@@ -439,7 +466,7 @@ func (m *Model) renderQueue(r rect) []string {
 		lines = append(lines, ui.Selected(lead+text, inner, focused && i == cursor, true))
 	}
 
-	title := fmt.Sprintf("Queue (%d)", len(s.Queue))
+	title := fmt.Sprintf("Queue (%d)", m.queueLen(s))
 	switch {
 	case s.Paused:
 		title += " · paused"

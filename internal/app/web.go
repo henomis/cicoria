@@ -65,12 +65,12 @@ func (m *Model) askWeb() tea.Cmd {
 			return nil
 		}
 
-		if s := m.current(); s != nil {
+		if s := m.current(); s != nil && s.Remote == "" {
 			s.Web = true
 		}
 	}
 
-	m.mode, m.webCursor = modeWeb, m.active
+	m.mode, m.webCursor = modeWeb, max(min(m.active, len(m.local())-1), 0)
 	m.publish()
 
 	return cmd
@@ -109,17 +109,17 @@ func (m *Model) stopWeb() {
 func (m *Model) webKey(key string) {
 	switch key {
 	case "j", keyDown:
-		m.webCursor = min(m.webCursor+1, len(m.sessions)-1)
+		m.webCursor = min(m.webCursor+1, len(m.local())-1)
 	case "k", keyUp:
 		m.webCursor = max(m.webCursor-1, 0)
 	case keySpace, " ", keyEnter:
-		if m.webCursor >= 0 && m.webCursor < len(m.sessions) {
+		if m.webCursor >= 0 && m.webCursor < len(m.local()) {
 			s := m.sessions[m.webCursor]
 			s.Web = !s.Web
 		}
 	case "w":
 		// Watching is a way of sharing: it shares a session that was not.
-		if m.webCursor >= 0 && m.webCursor < len(m.sessions) {
+		if m.webCursor >= 0 && m.webCursor < len(m.local()) {
 			s := m.sessions[m.webCursor]
 			if !s.Web {
 				s.Web, s.WebWatch = true, true
@@ -295,7 +295,7 @@ func (m *Model) renderWeb(maxW, maxH int) []string {
 
 	rows := make([]string, 0, len(m.sessions))
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		check := "[ ]"
 
 		switch {

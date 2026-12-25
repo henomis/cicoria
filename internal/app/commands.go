@@ -35,6 +35,7 @@ import (
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/git"
 	"github.com/henomis/cicoria/internal/keep"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -69,7 +70,7 @@ func init() {
 		{"-", "Split: show another session below, or close the split", (*Model).askSplit, false},
 		{keyTab, "Go to the other pane of the split", (*Model).focusOther, false},
 		{"w", "Open another workspace…", (*Model).askWorkspace, false},
-		{"o", "Worktrees: open a session in one, or remove it…", (*Model).askWorktrees, false},
+		{"o", "Worktrees: open a session in one, or remove it…", here((*Model).askWorktrees), false},
 		{"0", "Board: the backlog, and every session by what it needs", (*Model).openBoard, false},
 		{"e", "Timeline: what happened, and what you did", (*Model).openTimeline, false},
 		{"i", "Stats: how your work went, over days", (*Model).openStats, false},
@@ -80,17 +81,17 @@ func init() {
 		{"S", "Settings: what is set, and what can be", (*Model).openSettings, false},
 		{"v", "Web cockpit: share sessions with a phone or a browser…", (*Model).askWeb, false},
 		{"s", "Focus sessions", func(m *Model) tea.Cmd { return m.setFocus(focusSessions) }, false},
-		{"f", "Focus files", func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }, false},
-		{"g", "Focus changes", func(m *Model) tea.Cmd { return m.setFocus(focusChanges) }, false},
-		{"l", "Focus commits", func(m *Model) tea.Cmd { return m.setFocus(focusCommits) }, false},
+		{"f", "Focus files", here(func(m *Model) tea.Cmd { return m.setFocus(focusFiles) }), false},
+		{"g", "Focus changes", here(func(m *Model) tea.Cmd { return m.setFocus(focusChanges) }), false},
+		{"l", "Focus commits", here(func(m *Model) tea.Cmd { return m.setFocus(focusCommits) }), false},
 		{"m", "Queue a message for the agent", (*Model).askQueue, true},
 		{"k", "Send a message to another session, or ask it", (*Model).askSession, false},
 		{"u", "Focus queue", func(m *Model) tea.Cmd { return m.setFocus(focusQueue) }, false},
-		{"d", "Review changes", (*Model).review, true},
-		{"t", "Send review notes to the agent", (*Model).askSendNotes, true},
-		{"h", "Review from here: count changes from the last commit", (*Model).rebase, false},
-		{"/", "Find a file by name…", (*Model).askFile, true},
-		{"!", "Run a command in the session's directory…", (*Model).askRun, true},
+		{"d", "Review changes", here((*Model).review), true},
+		{"t", "Send review notes to the agent", here((*Model).askSendNotes), true},
+		{"h", "Review from here: count changes from the last commit", here((*Model).rebase), false},
+		{"/", "Find a file by name…", here((*Model).askFile), true},
+		{"!", "Run a command in the session's directory…", here((*Model).askRun), true},
 		{".", "Show the output of the last command run", (*Model).openOutput, true},
 		{"b", "Show or hide side panels", (*Model).togglePanels, false},
 		{"[", "Show or hide the left panels", func(m *Model) tea.Cmd { return m.toggleSide(&m.hideLeft) }, false},
@@ -227,7 +228,7 @@ func (m *Model) shownNow() tea.Cmd {
 	}
 
 	m.sessionCursor = m.rowOf(m.active)
-	m.focus = focusAgent
+	m.focus, m.strayed = focusAgent, time.Time{}
 	// The commits are those of the session on screen.
 	m.commit, m.log, m.logCursor, m.logTop = "", nil, 0, 0
 	// A session that came on screen takes the size of its pane.
@@ -306,7 +307,9 @@ func (m *Model) focusOther() tea.Cmd {
 func (m *Model) showProject() tea.Cmd {
 	if m.project() != m.shown {
 		m.shown = m.project()
-		m.files, m.filesMore, m.changes, m.repo, m.loading = nil, false, nil, false, true
+		m.files, m.filesMore, m.changes, m.repo = nil, false, nil, false
+		// Those of a server are not looked at.
+		m.loading = m.current() == nil || m.current().Remote == ""
 		m.branch = ""
 		m.changeCursor, m.changeTop = 0, 0
 	}
@@ -317,7 +320,7 @@ func (m *Model) showProject() tea.Cmd {
 func (m *Model) nextAttention() tea.Cmd {
 	for step := 1; step <= len(m.sessions); step++ {
 		i := (m.active + step) % len(m.sessions)
-		if m.sessions[i].Status == agent.NeedsInput {
+		if m.needsYou(m.sessions[i]) {
 			if m.mode == modeView {
 				m.closeView()
 			}
@@ -476,7 +479,7 @@ func makeTree(base, name, dir string) newTree {
 func (m *Model) mixed(a agent.Adapter, dir string) string {
 	// One session to a directory is how the panels tell whose work is whose.
 	// A shell does no work of its own.
-	for _, other := range m.sessions {
+	for _, other := range m.local() {
 		if isShell(a) || isShell(other.Adapter) {
 			continue
 		}
@@ -576,22 +579,27 @@ func (m *Model) setupSession(name, main, top string) *session.Session {
 // askDir asks where a new session for an agent should work, offering the
 // project on screen, or the directory a card of the backlog was written for.
 func (m *Model) askDir(a agent.Adapter, card *session.Card) tea.Cmd {
-	if n := m.workingNow() + 1; m.cfg.Health.WarnAgents > 0 && n >= m.cfg.Health.WarnAgents && !isShell(a) {
+	return m.warnLoad(isShell(a), func() tea.Cmd { return m.askDirNow(a, card) })
+}
+
+// warnLoad asks before one more agent, when many would then be at work.
+func (m *Model) warnLoad(shell bool, then func() tea.Cmd) tea.Cmd {
+	if n := m.workingNow() + 1; m.cfg.Health.WarnAgents > 0 && n >= m.cfg.Health.WarnAgents && !shell {
 		m.confirm = &confirm{
 			question: fmt.Sprintf("%d agents would work at once: output drops from here. start anyway?", n),
-			yes:      func() tea.Cmd { return m.askDirNow(a, card) },
+			yes:      then,
 			yesFirst: true,
 		}
 
 		return nil
 	}
 
-	return m.askDirNow(a, card)
+	return then()
 }
 
 // askDirNow is askDir without the warning.
 func (m *Model) askDirNow(a agent.Adapter, card *session.Card) tea.Cmd {
-	base := m.project()
+	base := m.home()
 	p := &prompt{
 		input:    ui.Input{Prompt: a.Name() + " in directory: "},
 		complete: func(text string) (string, []string) { return completeDir(base, text) },
@@ -663,7 +671,7 @@ func (m *Model) sharing(dir string) *session.Session {
 		return nil
 	}
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		if isShell(s.Adapter) {
 			continue
 		}
@@ -939,7 +947,7 @@ func lastLine(out string) string {
 // workingIn returns a session, other than those in except, that works in
 // the worktree at path, or nil.
 func (m *Model) workingIn(path string, except ...*session.Session) *session.Session {
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		if rel, err := filepath.Rel(path, s.Dir); !slices.Contains(except, s) && err == nil && filepath.IsLocal(rel) {
 			return s
 		}
@@ -957,7 +965,7 @@ func (m *Model) setupsOf(s *session.Session) []*session.Session {
 
 	var setups []*session.Session
 
-	for _, o := range m.sessions {
+	for _, o := range m.local() {
 		if rel, err := filepath.Rel(s.Worktree, o.Dir); o.Setup && err == nil && filepath.IsLocal(rel) {
 			setups = append(setups, o)
 		}
@@ -1048,6 +1056,11 @@ func (m *Model) askFork() tea.Cmd {
 		return nil
 	}
 
+	if s.Remote != "" {
+		m.notThere(s)
+		return nil
+	}
+
 	if _, ok := s.Adapter.(agent.Forker); !ok {
 		m.say(s.Adapter.Name() + " cannot fork a conversation")
 		return nil
@@ -1073,6 +1086,15 @@ func (m *Model) askNewSession() tea.Cmd {
 		m.newGroup = s.Group
 	}
 
+	if len(m.links) > 0 {
+		return m.askWhere()
+	}
+
+	return m.askAgent()
+}
+
+// askAgent asks which agent a new session on this PC is for.
+func (m *Model) askAgent() tea.Cmd {
 	if len(m.adapters) == 1 {
 		return m.askDir(m.adapters[0], nil)
 	}
@@ -1099,6 +1121,10 @@ func (m *Model) askCommand() tea.Cmd {
 
 			items = append(items, ui.Item{Label: c.name, Hint: hint, Value: c})
 		}
+	}
+
+	if len(m.links) > 0 {
+		items = append(items, ui.Item{Label: againCommand.name, Value: againCommand})
 	}
 
 	m.openPalette("› ", items)
@@ -1166,7 +1192,13 @@ func (m *Model) choose(it ui.Item) tea.Cmd {
 			return m.askGroupName(v.id)
 		}
 
-		m.setGroup(v.id, v.name)
+		return m.regroup(v.id, v.name)
+	case where:
+		return m.askThere(v)
+	case farAgent:
+		return m.warnLoad(v.name == config.Shell, func() tea.Cmd { return m.askFarDir(v) })
+	case relink:
+		return m.connectAgain(int(v))
 	case string:
 		m.tree().Reveal(v)
 		m.showFile(v)
@@ -1182,13 +1214,24 @@ func (m *Model) askRename() tea.Cmd {
 		return nil
 	}
 
+	if m.cutOff(s) {
+		return nil
+	}
+
 	id := s.ID
 	p := &prompt{input: ui.Input{Prompt: "rename session: "}}
 	p.input.Set(s.Name)
 	p.done = func(name string) tea.Cmd {
-		if cur, _ := m.byID(id); cur != nil && name != "" {
-			m.rename(cur, name)
+		cur, _ := m.byID(id)
+		if cur == nil || name == "" {
+			return nil
 		}
+
+		if m.far[cur] != nil {
+			return m.ask(cur, remote.Action{Kind: remote.ActRename, Name: name}, nil)
+		}
+
+		m.rename(cur, name)
 
 		return nil
 	}
@@ -1208,6 +1251,10 @@ func (m *Model) restart() tea.Cmd {
 	if s == nil {
 		m.say(errNoSession.Error())
 		return nil
+	}
+
+	if m.far[s] != nil {
+		return m.farRestart(s)
 	}
 
 	cmd, err := m.startAgain(s, false)
@@ -1246,16 +1293,24 @@ func (m *Model) askClose() tea.Cmd {
 		return nil
 	}
 
-	id := s.ID
+	if m.cutOff(s) {
+		return nil
+	}
+
+	id, waiting := s.ID, m.queueLen(s)
 
 	closeIt := func() tea.Cmd {
 		if cur, i := m.byID(id); cur != nil {
+			if m.far[cur] != nil {
+				return m.farClose(cur, waiting)
+			}
+
 			return m.closeSession(i)
 		}
 
 		return nil
 	}
-	if s.Status == agent.Exited && len(s.Queue) == 0 {
+	if s.Status == agent.Exited && waiting == 0 {
 		return closeIt()
 	}
 	// What keeps its worktree, if anything, is asked about once its agent
@@ -1269,9 +1324,14 @@ func (m *Model) askClose() tea.Cmd {
 		stop += " and the setup of its worktree"
 	}
 
-	question := fmt.Sprintf("close %s and stop %s?", s.Name, stop)
-	if n := len(s.Queue); n > 0 {
-		question = fmt.Sprintf("close %s, stop %s and drop %d queued message(s)?", s.Name, stop, n)
+	name := s.Name
+	if s.Remote != "" {
+		name += " on " + s.Remote
+	}
+
+	question := fmt.Sprintf("close %s and stop %s?", name, stop)
+	if waiting > 0 {
+		question = fmt.Sprintf("close %s, stop %s and drop %d queued message(s)?", name, stop, waiting)
 	}
 
 	m.confirm = &confirm{question: question, yes: closeIt}
@@ -1346,9 +1406,10 @@ func (m *Model) askQuit() tea.Cmd {
 func (m *Model) askLeave(question, next string) tea.Cmd {
 	// Only agents that say so themselves count: a status guessed from
 	// terminal output would raise the question for a shell printing a prompt.
+	// Those of a server go on.
 	working := 0
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		if s.Status == agent.Working && s.Adapter.ReportsStatus() {
 			working++
 		}
@@ -1464,7 +1525,7 @@ func (m *Model) editor(path string) *exec.Cmd {
 
 	argv := append(strings.Fields(editor), path)
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = m.project()
+	cmd.Dir = m.home()
 
 	return cmd
 }

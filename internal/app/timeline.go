@@ -105,6 +105,11 @@ func (m *Model) openTimeline() tea.Cmd {
 // in a session, when one is given, or else on the session that has waited
 // longest for you, if one waits.
 func (m *Model) openTimelineOn(s *session.Session) tea.Cmd {
+	if s != nil && s.Remote != "" {
+		m.say("the sessions of " + s.Remote + " are not in the timeline")
+		return nil
+	}
+
 	m.timeline.back = modeWorkspace
 	if m.mode == modeBoard || m.commandFrom == modeBoard {
 		m.timeline.back = modeBoard
@@ -158,7 +163,7 @@ func (m *Model) pollTimeline() tea.Cmd {
 
 	var looks []look
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		if s.Base != "" {
 			looks = append(looks, look{s.ID, s.Dir, s.Base})
 		}
@@ -204,7 +209,7 @@ func (m *Model) sessionNames(events []session.Event) map[string]string {
 		}
 	}
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		names[s.ID] = s.Name
 	}
 
@@ -238,7 +243,7 @@ func (m *Model) timelineData(now time.Time) (ui.Timeline, []lane, []entry) {
 
 	var shells []string
 
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		if isShell(s.Adapter) {
 			shells = append(shells, s.ID)
 		} else {
@@ -839,7 +844,7 @@ func (m *Model) timelineHeader(t ui.Timeline, lanes []lane, now time.Time) strin
 	}
 
 	var notes, queued int
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		notes += len(s.Notes)
 		queued += len(s.Queue)
 	}

@@ -83,6 +83,7 @@ func (m *Model) describe(s *session.Session, now time.Time) remote.Session {
 		Dir: tilde(s.Dir), Worktree: tilde(s.Worktree), Port: s.Port,
 		Status: s.Status, Since: s.Since, Unseen: s.Unseen, Stalled: s.Stalled(now),
 		Reports: s.Adapter.ReportsStatus(), Resumes: s.Conversation != "" || s.ForkFrom != "",
+		Brief:  s.Status == agent.Exited && s.Err == nil && !isACP(s.Adapter) && s.Since.Sub(s.Started) < startupGrace,
 		Queued: len(s.Queue), Paused: s.Paused, Tool: s.Tool, Usage: s.Usage, Last: lastWords(s),
 		Lane: s.Lane(m.changed(s)), Branch: w.branch, Notes: len(s.Notes),
 	}
@@ -93,6 +94,10 @@ func (m *Model) describe(s *session.Session, now time.Time) remote.Session {
 
 	if s.Err != nil {
 		r.Err = s.Err.Error()
+	}
+
+	if n := m.news[s.ID]; n.since.Equal(s.Since) {
+		r.News = n.event
 	}
 
 	for _, q := range s.Queue {
@@ -213,6 +218,11 @@ func (m *Model) act(s *session.Session, a remote.Action) (tea.Cmd, error) {
 		m.save()
 	case remote.ActGroup:
 		m.setGroup(s.ID, a.Name)
+	case remote.ActSeen:
+		// What came since is not what they saw.
+		if s.Since.Equal(a.Since) {
+			s.Unseen = false
+		}
 	default:
 		return nil, errors.New("the server does not know how to do that")
 	}
@@ -341,6 +351,8 @@ func (m *Model) created(msg treeMsg) tea.Cmd {
 	}
 
 	warning := cmp.Or(msg.tree.problem, m.mixed(msg.adapter, msg.tree.dir))
+
+	m.newGroup = msg.ask.Group
 
 	s, cmd := m.openSession(msg.adapter, msg.name, msg.tree, nil)
 	if s.Err != nil {

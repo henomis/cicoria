@@ -116,8 +116,17 @@ func (m *Model) closeBoard() {
 
 // changed says whether a session has work to look at, as last read.
 func (m *Model) changed(s *session.Session) bool {
-	w := m.board.info[s.ID]
+	w := m.work(s)
 	return !isShell(s.Adapter) && (w.files > 0 || w.commits > 0)
+}
+
+// work is what was last heard of the work of a session.
+func (m *Model) work(s *session.Session) workInfo {
+	if f := m.far[s]; f != nil {
+		return workInfo{f.Branch, f.Files, f.Commits}
+	}
+
+	return m.board.info[s.ID]
 }
 
 // boardColumns returns the cards of each column of the board.
@@ -221,7 +230,7 @@ func (m *Model) pollBoard() tea.Cmd {
 	type look struct{ id, dir, base string }
 
 	var looks []look
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		looks = append(looks, look{s.ID, s.Dir, s.Base})
 	}
 
@@ -507,7 +516,7 @@ func (m *Model) cardEdited(msg cardEditedMsg) {
 		m.say("the card was left empty: it is kept as it was")
 		return
 	case msg.id == "":
-		m.cards = append(m.cards, session.Card{ID: session.NewID(), Title: title, Prompt: prompt, Dir: m.project()})
+		m.cards = append(m.cards, session.Card{ID: session.NewID(), Title: title, Prompt: prompt, Dir: m.home()})
 		i = len(m.cards) - 1
 	case i < 0:
 		// It was started or deleted while it was written.
@@ -770,9 +779,13 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 		head = ui.Fit(head, max(width-2-ansi.StringWidth(t), 1)) + ui.Dim.Render(t)
 	}
 
-	w := m.board.info[s.ID]
+	w := m.work(s)
 
 	where := s.Adapter.Name()
+	if s.Remote != "" {
+		where = m.whereabouts(s) + " · " + where
+	}
+
 	if w.branch != "" {
 		where += " · ⎇ " + w.branch
 	}
@@ -793,11 +806,16 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 		}
 	}
 
-	if n := len(s.Notes); n > 0 {
-		stats = append(stats, ui.Warn.Render(plural(n, "note")))
+	notes := len(s.Notes)
+	if f := m.far[s]; f != nil {
+		notes = f.Notes
 	}
 
-	if n := len(s.Queue); n > 0 {
+	if notes > 0 {
+		stats = append(stats, ui.Warn.Render(plural(notes, "note")))
+	}
+
+	if n := m.queueLen(s); n > 0 {
 		q := fmt.Sprintf("⋯%d", n)
 		if s.Paused {
 			q += " paused"
@@ -810,7 +828,12 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 		stats = append(stats, ui.Info.Render("↗"))
 	}
 
-	return []string{head, ui.Dim.Render(where), ui.Dim.Render(strings.Join(stats, " · ")), lastWords(s)}
+	last := lastWords(s)
+	if f := m.far[s]; f != nil {
+		last = f.Last
+	}
+
+	return []string{head, ui.Dim.Render(where), ui.Dim.Render(strings.Join(stats, " · ")), last}
 }
 
 // plural counts things in words.

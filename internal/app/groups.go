@@ -22,6 +22,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/config"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -41,7 +43,11 @@ type sessionRow struct {
 func (m *Model) sessionRows() []sessionRow {
 	var rows, inGroups []sessionRow
 
+	seen := map[string]bool{}
+
 	for i, s := range m.sessions {
+		seen[s.Remote] = true
+
 		if s.Group == "" {
 			rows = append(rows, sessionRow{i: i})
 			continue
@@ -57,13 +63,28 @@ func (m *Model) sessionRows() []sessionRow {
 		}
 	}
 
+	// A server with no session is there too, to show whether it is offline.
+	for k, r := range m.shownRemotes() {
+		if !seen[r.Name] {
+			at := slices.IndexFunc(inGroups, func(row sessionRow) bool {
+				server, _ := groupParts(row.group)
+				return slices.ContainsFunc(m.cfg.Remotes[k+1:], func(o config.RemoteConfig) bool { return o.Name == server })
+			})
+			if at < 0 {
+				at = len(inGroups)
+			}
+
+			inGroups = slices.Insert(inGroups, at, sessionRow{i: -1, group: farGroup(r.Name, "")})
+		}
+	}
+
 	return append(rows, inGroups...)
 }
 
 // rowOf returns the row of session i, or of its group while that is closed.
 func (m *Model) rowOf(i int) int {
 	for n, row := range m.sessionRows() {
-		if row.i == i || row.i < 0 && m.closed[row.group] && row.group == m.sessions[i].Group {
+		if row.i == i || row.i < 0 && i < len(m.sessions) && m.closed[row.group] && row.group == m.sessions[i].Group {
 			return n
 		}
 	}
@@ -94,9 +115,9 @@ func (m *Model) openGroup(name string, open bool) {
 
 // place puts s in the list after the last session of its group, and
 // returns where. The sessions in no group come first; a new group goes at
-// the end.
+// the end, before the servers.
 func (m *Model) place(s *session.Session) int {
-	at := len(m.sessions)
+	at := len(m.local())
 	if s.Group == "" {
 		at = 0
 	}
@@ -134,15 +155,22 @@ func (m *Model) askGroup() tea.Cmd {
 		return nil
 	}
 
+	if m.cutOff(s) {
+		return nil
+	}
+
+	_, in := groupParts(s.Group)
+
 	var others []string
 
+	// The groups are those of the PC, or of the server, that has the session.
 	for _, o := range m.sessions {
-		if o.Group != "" && o.Group != s.Group && !slices.Contains(others, o.Group) {
-			others = append(others, o.Group)
+		if _, g := groupParts(o.Group); o.Remote == s.Remote && g != "" && g != in && !slices.Contains(others, g) {
+			others = append(others, g)
 		}
 	}
 
-	if len(others) == 0 && s.Group == "" {
+	if len(others) == 0 && in == "" {
 		return m.askGroupName(s.ID)
 	}
 
@@ -152,7 +180,7 @@ func (m *Model) askGroup() tea.Cmd {
 		n := 0
 
 		for _, o := range m.sessions {
-			if o.Group == g {
+			if _, group := groupParts(o.Group); o.Remote == s.Remote && group == g {
 				n++
 			}
 		}
@@ -165,12 +193,12 @@ func (m *Model) askGroup() tea.Cmd {
 		items = append(items, ui.Item{Label: g, Hint: hint, Value: groupPick{id: s.ID, name: g}})
 	}
 
-	if s.Group != "" {
-		items = append(items, ui.Item{Label: s.Group, Hint: "◂ now in", Value: groupPick{id: s.ID, name: s.Group}})
+	if in != "" {
+		items = append(items, ui.Item{Label: in, Hint: "◂ now in", Value: groupPick{id: s.ID, name: in}})
 	}
 
 	items = append(items, ui.Item{Label: "New group…", Value: groupPick{id: s.ID, ask: true}})
-	if s.Group != "" {
+	if in != "" {
 		items = append(items, ui.Item{Label: "No group", Value: groupPick{id: s.ID}})
 	}
 
@@ -184,13 +212,24 @@ func (m *Model) askGroup() tea.Cmd {
 func (m *Model) askGroupName(id string) tea.Cmd {
 	p := &prompt{input: ui.Input{Prompt: groupPrompt}}
 	p.done = func(name string) tea.Cmd {
-		if name != "" {
-			m.setGroup(id, name)
+		if name == "" {
+			return nil
 		}
 
-		return nil
+		return m.regroup(id, name)
 	}
 	m.prompt = p
+
+	return nil
+}
+
+// regroup is setGroup for the user, whose session may be one of a server.
+func (m *Model) regroup(id, name string) tea.Cmd {
+	if s, _ := m.byID(id); m.far[s] != nil {
+		return m.ask(s, remote.Action{Kind: remote.ActGroup, Name: name}, nil)
+	}
+
+	m.setGroup(id, name)
 
 	return nil
 }
@@ -223,7 +262,7 @@ func (m *Model) moveGroup(name string, down bool) {
 	var groups []string
 
 	for _, row := range m.sessionRows() {
-		if row.i < 0 {
+		if server, _ := groupParts(row.group); row.i < 0 && server == "" {
 			groups = append(groups, row.group)
 		}
 	}
@@ -241,7 +280,7 @@ func (m *Model) moveGroup(name string, down bool) {
 
 	groups[at], groups[to] = groups[to], groups[at]
 	shown := m.current()
-	slices.SortStableFunc(m.sessions, func(a, b *session.Session) int {
+	slices.SortStableFunc(m.local(), func(a, b *session.Session) int {
 		return slices.Index(groups, a.Group) - slices.Index(groups, b.Group)
 	})
 
@@ -269,6 +308,17 @@ func (m *Model) groupRow(name string, w int, selected bool) string {
 
 		if on := m.current(); on != nil && on.Group == name || m.other() != nil && m.other().Group == name {
 			lead = ui.Accent.Render("▌")
+		}
+	}
+
+	if server, group := groupParts(name); server != "" {
+		name = server
+		if group != "" {
+			name += " · " + group
+		}
+
+		if m.isOffline(server) {
+			tail = offline
 		}
 	}
 

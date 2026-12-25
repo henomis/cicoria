@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -145,6 +146,10 @@ func (t *Terminal) Apply(in Input) error {
 		return nil
 	}
 
+	if in.Kind != InputMotion && in.Kind != InputRelease && in.Kind != InputWheel {
+		t.applied.Store(time.Now().UnixNano())
+	}
+
 	switch in.Kind {
 	case InputKey:
 		t.SendKey(uv.Key{Text: in.Text, Code: in.Code, Mod: in.Mod})
@@ -163,6 +168,16 @@ func (t *Terminal) Apply(in Input) error {
 	}
 
 	return nil
+}
+
+// TakeInput returns when Apply last gave the command something the user typed,
+// or the zero time when it gave nothing since the last call.
+func (t *Terminal) TakeInput() time.Time {
+	if at := t.applied.Swap(0); at != 0 {
+		return time.Unix(0, at)
+	}
+
+	return time.Time{}
 }
 
 // far is a terminal whose command runs elsewhere. Terminal.mu guards it.

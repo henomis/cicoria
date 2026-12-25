@@ -80,6 +80,13 @@ type Session struct {
 	// Started is when the agent was last started.
 	Started time.Time
 
+	// Remote is the server the agent runs on, by its name in the settings, or
+	// empty when it runs here. What such a session is, its server says: nothing
+	// here works it out, and Dir and Worktree start with the name, "box:~/api",
+	// so that they never are paths of this machine. Stuck is then Stalled.
+	Remote string
+	Stuck  bool
+
 	Status agent.Status
 	// Since is when the session got into its status.
 	Since time.Time
@@ -448,6 +455,10 @@ func (s *Session) UnreadCount() int {
 
 // NoteInput records that the user typed into the session.
 func (s *Session) NoteInput(now time.Time) {
+	if s.Remote != "" {
+		return
+	}
+
 	s.lastInput = now
 	if !s.Adapter.ReportsStatus() && s.Status == agent.NeedsInput {
 		s.become(agent.Idle)
@@ -457,7 +468,7 @@ func (s *Session) NoteInput(now time.Time) {
 // NoteOutput records that the agent's screen changed. For agents that do not
 // report their status, this is what it is guessed from.
 func (s *Session) NoteOutput(active bool, now time.Time) {
-	if s.Term == nil || s.Status == agent.Exited {
+	if s.Term == nil || s.Status == agent.Exited || s.Remote != "" {
 		return
 	}
 
@@ -466,6 +477,11 @@ func (s *Session) NoteOutput(active bool, now time.Time) {
 		// is still there.
 		s.lastOutput = now
 		return
+	}
+
+	// What the user typed from a PC did not go through here.
+	if at := s.Term.TakeInput(); !at.IsZero() {
+		s.NoteInput(at)
 	}
 
 	if s.Term.TakeBell() {
@@ -485,6 +501,10 @@ func (s *Session) NoteOutput(active bool, now time.Time) {
 
 // Tick lets time pass: a guessed "working" ends when the output goes quiet.
 func (s *Session) Tick(active bool, now time.Time) {
+	if s.Remote != "" {
+		return
+	}
+
 	if s.Adapter.ReportsStatus() {
 		// An agent that does not say when it is ready is taken to be once
 		// it has drawn its screen.
@@ -511,6 +531,10 @@ func (s *Session) Tick(active bool, now time.Time) {
 // for so long that it has probably stopped without saying so, as one whose
 // turn the user interrupted does.
 func (s *Session) Stalled(now time.Time) bool {
+	if s.Remote != "" {
+		return s.Stuck
+	}
+
 	return s.Adapter.ReportsStatus() && s.Status == agent.Working && now.Sub(s.lastOutput) > stallAfter
 }
 

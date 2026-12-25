@@ -20,6 +20,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
 )
@@ -107,8 +108,18 @@ func (m *Model) askQuote(q *quote) {
 
 		m.quote = nil
 
-		return m.enqueue(s, session.Message{Text: blockquote(q.text()) + "\n\n" + text})
+		msg := session.Message{Text: blockquote(q.text()) + "\n\n" + text}
+		if m.far[s] != nil {
+			return m.askText(s, remote.Action{Kind: remote.ActQueue, Text: msg.Text}, draft{aboutQuote, text})
+		}
+
+		return m.enqueue(s, msg)
 	}
+
+	if s, _ := m.byID(q.id); s != nil {
+		m.offer(s, aboutQuote, p)
+	}
+
 	m.prompt = p
 }
 

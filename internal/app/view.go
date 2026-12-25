@@ -172,7 +172,7 @@ func (m *Model) windowTitle() string {
 	var parts []string
 
 	for i, s := range m.sessions {
-		if s.Status == agent.NeedsInput && i != m.active {
+		if m.needsYou(s) && i != m.active {
 			parts = append(parts, "▲ "+s.Name)
 		}
 	}
@@ -400,11 +400,19 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		status = fmt.Sprintf("%s · %d lines back", status, back)
 	}
 
+	if f := m.far[s]; f != nil && f.offline {
+		status = offline + " · " + status
+	}
+
 	head := fmt.Sprintf("%s · %s · %s", s.Name, s.Adapter.Name(), status)
 	// The branch that is known is that of the project in the side panels.
 	branch := ""
 	if s.Dir == m.shown {
 		branch = m.branch
+	}
+
+	if s.Remote != "" {
+		branch = m.work(s).branch
 	}
 
 	return ui.Box(paneTitle(head, tilde(s.Dir), branch, box.w-6), lines, box.w, box.h, focused)
@@ -534,7 +542,7 @@ func (m *Model) renderSessions(r rect) []string {
 
 		// The lead stays out of the cursor's reverse video, which would hide it.
 		row := fmt.Sprintf("%s %s %s", ui.Dim.Render(num), badge(s), name)
-		if n := len(s.Queue); n > 0 {
+		if n := m.queueLen(s); n > 0 {
 			row += ui.Dim.Render(fmt.Sprintf(" ⋯%d", n))
 		}
 
@@ -661,6 +669,9 @@ func (m *Model) renderFiles(r rect) []string {
 
 	if len(rows) == 0 && !m.loading {
 		lines = []string{ui.Dim.Render(" no files")}
+		if s := m.current(); s != nil && s.Remote != "" {
+			lines = []string{ui.Dim.Render(notShown)}
+		}
 	}
 
 	return ui.Box("Files · "+filepath.Base(m.project()), lines, r.w, r.h, focused)
@@ -705,6 +716,8 @@ func (m *Model) renderChanges(r rect) []string {
 	switch {
 	case m.loading:
 		lines = nil
+	case m.current() != nil && m.current().Remote != "":
+		lines = []string{ui.Dim.Render(notShown)}
 	case !m.repo:
 		lines = []string{ui.Dim.Render(" not a git repository")}
 	case len(m.changes) == 0:
@@ -983,7 +996,7 @@ func (m *Model) statusLeft(under mode) []string {
 
 	for i, s := range m.sessions {
 		// The timeline says it under its bars.
-		if s.Status == agent.NeedsInput && (i != m.active || under != modeWorkspace) && under != modeTimeline {
+		if m.needsYou(s) && (i != m.active || under != modeWorkspace) && under != modeTimeline {
 			left = append(left, ui.Warn.Render("▲ "+s.Name+" needs input"))
 		}
 	}
@@ -1037,7 +1050,7 @@ func (m *Model) statusHint(under mode) (string, []string) {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
 
-			if n := len(s.Queue); n > 0 {
+			if n := m.queueLen(s); n > 0 {
 				right = fmt.Sprintf("queue %d%s · ", n, map[bool]string{true: " paused"}[s.Paused])
 			}
 		}

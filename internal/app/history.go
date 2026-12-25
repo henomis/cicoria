@@ -126,7 +126,8 @@ func (m *Model) track(s *session.Session) {
 // record adds an event about a session to the history.
 func (m *Model) record(s *session.Session, e session.Event) {
 	if s != nil {
-		if isShell(s.Adapter) {
+		// A server keeps the history of its own sessions.
+		if isShell(s.Adapter) || s.Remote != "" {
 			return
 		}
 

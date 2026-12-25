@@ -71,7 +71,7 @@ func (m *Model) askWorktrees() tea.Cmd {
 	type at struct{ name, id, dir string }
 
 	var sessions []at
-	for _, s := range m.sessions {
+	for _, s := range m.local() {
 		sessions = append(sessions, at{s.Name, s.ID, s.Dir})
 	}
 
@@ -212,7 +212,7 @@ func (m *Model) askSessionIn(dir string, shell bool) tea.Cmd {
 	}
 
 	m.newGroup = ""
-	if s := m.current(); s != nil {
+	if s := m.current(); s != nil && s.Remote == "" {
 		m.newGroup = s.Group
 	}
 

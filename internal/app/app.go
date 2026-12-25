@@ -236,12 +236,22 @@ type Model struct {
 	// order, and told the state of each the user was last told of.
 	links []*remote.Link
 	told  []remote.Status
+	// far is what is known of each session of a server, which is in sessions
+	// too, after those of this PC: see far.go. goTo is the ID of one just
+	// created, to show once it is there if goKey still is the lastKey. strayed
+	// is when the session on screen went by itself: see astray.
+	far     map[*session.Session]*far
+	goTo    string
+	goKey   time.Time
+	strayed time.Time
 	// linkedAt is when the links were opened.
 	linkedAt time.Time
 	// server lets a PC show the sessions of a headless workspace.
 	server *remote.Server
-	// creating says a worktree is being made for a session a PC asked for.
+	// creating says a worktree is being made for a session a PC asked for, and
+	// news is what the PC is to be told of the status of each session.
 	creating bool
+	news     map[string]noticeMsg
 
 	// history is what happened in the workspace, for the timeline.
 	// delivered is when cicoria last gave each session a message, turnFrom
@@ -282,6 +292,8 @@ type prompt struct {
 	// complete, when set, completes the text on tab, and returns the entries
 	// that match when there are several.
 	complete func(string) (string, []string)
+	// ask does so on a server, for a session there; the answer comes later.
+	ask func(string) tea.Cmd
 	// matches are the entries the last tab found, shown above the prompt
 	// until a key other than tab; from is the first one shown.
 	matches []string
@@ -583,13 +595,23 @@ func (m *Model) newName(a agent.Adapter, free func(name string) bool) string {
 }
 
 // project returns the directory of the session on screen, which is what the
-// file and change panels show.
+// file and change panels show. That of a session of a server is no path here.
 func (m *Model) project() string {
 	if s := m.current(); s != nil {
 		return s.Dir
 	}
 
 	return m.dir
+}
+
+// home is project, or the directory of the workspace when the session on screen
+// is one of a server.
+func (m *Model) home() string {
+	if s := m.current(); s != nil && s.Remote != "" {
+		return m.dir
+	}
+
+	return m.project()
 }
 
 // tree returns the file tree of the project on screen. Each project keeps
@@ -724,7 +746,7 @@ func (m *Model) Say(msg string) {
 // save remembers the sessions for the next run.
 func (m *Model) save() {
 	st := session.State{Version: session.StateVersion, Dir: m.dir, Cards: m.cards, Runs: m.runHistory}
-	for i, s := range m.sessions {
+	for i, s := range m.local() {
 		// The setup of a worktree is not run again: it ended with cicoria.
 		if s.Setup {
 			continue
@@ -747,6 +769,10 @@ func (m *Model) save() {
 
 	// A group with no session left is gone.
 	for f := range m.closed {
+		if server, _ := groupParts(f); server != "" {
+			continue
+		}
+
 		if slices.ContainsFunc(m.sessions, func(s *session.Session) bool { return s.Group == f }) {
 			st.Closed = append(st.Closed, f)
 		} else {
@@ -875,7 +901,7 @@ func (m *Model) refreshNow() tea.Cmd {
 
 // refresh looks at the project on screen, if there is one, in the background.
 func (m *Model) refresh() tea.Cmd {
-	if m.refreshing || m.headless {
+	if s := m.current(); m.refreshing || m.headless || s != nil && s.Remote != "" {
 		return nil
 	}
 
@@ -943,6 +969,10 @@ func (m *Model) startAll() tea.Cmd {
 		cmds = append(cmds, waitAsk(m.server))
 	}
 
+	for _, l := range m.links {
+		cmds = append(cmds, waitLink(l))
+	}
+
 	return tea.Batch(cmds...)
 }
 
@@ -994,6 +1024,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if m.focus == focusCommits && !m.showsLog() {
 		m.focus = focusAgent
+	}
+
+	// Nor do the panels of the files take the keys for a session of a server.
+	if s := m.current(); s != nil && s.Remote != "" &&
+		(m.focus == focusFiles || m.focus == focusChanges || m.focus == focusCommits) {
+		m.focus = focusAgent
+		m.notThere(s)
 	}
 
 	if m.anim != nil && !m.animating {
@@ -1108,7 +1145,7 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 		m.cardEdited(msg)
 
 	case describedMsg:
-		m.described(msg)
+		return m.described(msg)
 
 	case refreshMsg:
 		return m.refreshed(msg)
@@ -1153,10 +1190,16 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 	return m.terminalDone(msg)
 }
 
-// terminalDone takes what came of the terminal of an agent, or of a command
-// cicoria runs.
+// terminalDone takes what came of a server, of the terminal of an agent, or of
+// a command cicoria runs.
 func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
+	case linkMsg:
+		return tea.Batch(m.mirror(msg.l), waitLink(msg.l))
+
+	case actedMsg:
+		return m.acted(msg)
+
 	case outputMsg:
 		s, i := m.byID(msg.id)
 		if s == nil || s.Term != msg.term {
@@ -1242,6 +1285,11 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 	if s == nil || s.Term != msg.term {
 		return nil
 	}
+	// The server says what becomes of a session of its own, and may have said
+	// already that its agent was started again.
+	if s.Remote != "" {
+		return m.follow(i, "")
+	}
 
 	if m.closesOnExit(s) {
 		m.say(s.Name + " exited")
@@ -1312,7 +1360,12 @@ func (m *Model) pasted(msg tea.PasteMsg) tea.Cmd {
 	// Nothing reaches an agent during a hold, past a question, or behind
 	// a screen frozen for a quote.
 	if s := m.current(); s != nil && s.Term != nil && m.mode == modeWorkspace && m.focus == focusAgent &&
-		m.typing() && m.hold == nil && m.quoting() == nil {
+		m.typing() && m.hold == nil && m.quoting() == nil && !m.unheard(s) {
+		if m.astray() {
+			m.say(wentAway)
+			return nil
+		}
+
 		s.NoteInput(time.Now())
 		s.Term.Paste(msg.Content)
 	}
@@ -1325,6 +1378,10 @@ func (m *Model) seen() {
 	for i, s := range m.sessions {
 		if m.watching(i) {
 			s.Unseen = false
+
+			if f := m.far[s]; f != nil {
+				f.look()
+			}
 		}
 	}
 }
@@ -1371,6 +1428,9 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	// Taken before a queued message is sent below, which starts a new turn:
 	// the notice is then dropped, as its status no longer holds.
 	e, since := noticeEvent(s.Status, before, u), s.Since
+	if m.server != nil && s.Status != before {
+		m.news[s.ID] = noticeMsg{s.ID, e, since}
+	}
 
 	if s.Conversation != conversation {
 		m.save()
@@ -1444,13 +1504,18 @@ func (m *Model) notice(n noticeMsg) tea.Cmd {
 		return nil
 	}
 
-	text := s.Name + " needs input"
+	name := s.Name
+	if s.Remote != "" {
+		name += " on " + s.Remote
+	}
+
+	text := name + " needs input"
 
 	switch n.event {
 	case config.EventFailed:
-		text = s.Name + ": the turn ended on an error"
+		text = name + ": the turn ended on an error"
 	case config.EventDone:
-		text = s.Name + " is done"
+		text = name + " is done"
 	}
 
 	var cmds []tea.Cmd
@@ -1758,7 +1823,7 @@ func notifier(goos, text string) []string {
 // send passes a key to the agent on screen.
 func (m *Model) send(k tea.KeyPressMsg) {
 	s := m.current()
-	if s == nil || s.Term == nil || s.Status == agent.Exited {
+	if s == nil || s.Term == nil || s.Status == agent.Exited || m.unheard(s) {
 		return
 	}
 

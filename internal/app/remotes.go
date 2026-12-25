@@ -29,7 +29,7 @@ const askAfter = 2 * time.Second
 
 // Serve lets PCs connect to a headless workspace through srv, once its agents
 // have started. The caller closes srv.
-func (m *Model) Serve(srv *remote.Server) { m.server = srv }
+func (m *Model) Serve(srv *remote.Server) { m.server, m.news = srv, map[string]noticeMsg{} }
 
 // share gives the PC connected the terminal of a session, or none.
 func (m *Model) share(id string, t *term.Terminal) {
@@ -82,9 +82,9 @@ func (m *Model) tellLinks(now time.Time) {
 		case remote.Offline:
 			m.Say(name + ": offline: " + st.Why)
 		case remote.Taken:
-			m.Say(name + ": taken over by " + st.Why)
+			m.Say(name + ": taken over by " + st.Why + m.againHint())
 		case remote.Refused:
-			m.Say(name + ": refused: " + st.Why)
+			m.Say(name + ": refused: " + st.Why + m.againHint())
 		case remote.Busy:
 			if m.prefix || m.mode == modePalette || m.mode == modeHelp || m.anim != nil ||
 				now.Sub(m.lastKey) < askAfter || now.Sub(m.linkedAt) < askAfter {

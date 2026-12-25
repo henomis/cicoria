@@ -63,6 +63,7 @@ type Terminal struct {
 	cursorHidden atomic.Bool
 	bell         atomic.Bool
 	bells        atomic.Uint32
+	applied      atomic.Int64 // when Apply last gave input, until TakeInput
 	// title is the window title the command last set.
 	title     atomic.Value
 	closeOnce sync.Once

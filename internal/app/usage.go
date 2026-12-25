@@ -41,6 +41,11 @@ func (m *Model) usage() *agent.Usage {
 		return nil
 	}
 
+	// The account of a server may be another one: its limits are as it says.
+	if s.Remote != "" {
+		return s.Usage
+	}
+
 	u := *s.Usage
 	u.Limits = nil
 

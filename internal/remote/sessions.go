@@ -85,6 +85,10 @@ type Session struct {
 	Stalled bool `json:"stalled,omitempty"`
 	// Err is why the agent could not be started, if it could not.
 	Err string `json:"err,omitempty"`
+	// News is what the user is to be told of the status that began at Since, as
+	// notify_on names it, and Brief says the agent ended as soon as it started.
+	News  string `json:"news,omitempty"`
+	Brief bool   `json:"brief,omitempty"`
 	// Reports says the agent reports its status: without it the status is a
 	// guess, and the queue goes out by hand only.
 	Reports bool `json:"reports,omitempty"`
@@ -130,7 +134,7 @@ type Message struct {
 // sides do it, and doing it again changes nothing.
 func (s *Session) tidy() {
 	for _, line := range []*string{
-		&s.Name, &s.Group, &s.Agent, &s.Err, &s.Prompt, &s.Tool.Name, &s.Branch, &s.Last,
+		&s.Name, &s.Group, &s.Agent, &s.Err, &s.News, &s.Prompt, &s.Tool.Name, &s.Branch, &s.Last,
 	} {
 		*line = clean(*line)
 	}
@@ -232,7 +236,7 @@ type Kind string
 
 // The actions, with the fields of Action each takes besides Session.
 const (
-	ActCreate    Kind = "create"    // Agent, Dir, Name ("" for a free one), Worktree; no Session
+	ActCreate    Kind = "create"    // Agent, Dir, Name ("" for a free one), Group, Worktree; no Session
 	ActComplete  Kind = "complete"  // Text, a directory typed in part; no Session
 	ActClose     Kind = "close"     // Queued: how many messages the user agreed to drop
 	ActRestart   Kind = "restart"   // Fresh: without the conversation it had
@@ -249,6 +253,7 @@ const (
 	ActRename    Kind = "rename"    // Name
 	ActDescribe  Kind = "describe"  // Text
 	ActGroup     Kind = "group"     // Name, "" for none
+	ActSeen      Kind = "seen"      // Since: the user saw what is new since then
 )
 
 // Action is what the user of a PC asks of a server. An answer names the choice
@@ -261,6 +266,9 @@ type Action struct {
 	Dir   string `json:"dir,omitempty"`
 	Name  string `json:"name,omitempty"`
 	Text  string `json:"text,omitempty"`
+	Group string `json:"group,omitempty"`
+
+	Since time.Time `json:"since,omitzero"`
 
 	Index  int    `json:"index,omitempty"`
 	Sum    string `json:"sum,omitempty"`
@@ -330,7 +338,7 @@ func (s *Server) Done() <-chan struct{} { return s.stop }
 
 // ask hands an action over, with s.mu held. It never waits.
 func (s *Server) ask(p *peer, msg askMsg) {
-	msg.Name = clean(msg.Name)
+	msg.Name, msg.Group = clean(msg.Name), clean(msg.Group)
 	a := &Ask{Action: msg.Action, s: s, p: p, n: msg.N}
 
 	select {
@@ -570,6 +578,7 @@ func (l *Link) learn(payload []byte) error {
 		}
 
 		l.snap, l.known, l.fresh = snap, known, true
+		l.changed()
 	}
 
 	l.peer.frame(frameAck, nil)

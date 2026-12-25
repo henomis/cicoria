@@ -16,6 +16,7 @@ package session
 
 import (
 	"encoding/json"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -545,4 +546,33 @@ func TestUnread(t *testing.T) {
 	}
 	// A session restored from disk has no read marks yet.
 	(&Session{}).MarkRead("b.go", begin)
+}
+
+// What a PC typed at an agent that rang the bell answers it, as a key here does.
+func TestInputFromElsewhere(t *testing.T) {
+	tm, err := term.Start(exec.Command("cat"), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = tm.Close() })
+
+	s := New("1", "a", "/", agent.NewGeneric("shell", []string{"cat"}))
+	s.Term, s.Status = tm, agent.NeedsInput
+
+	s.NoteOutput(false, time.Now())
+
+	if s.Status != agent.NeedsInput {
+		t.Fatalf("output alone makes it %s", s.Status)
+	}
+
+	if err = tm.Apply(term.Input{Kind: term.InputKey, Code: 'y', Text: "y"}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.NoteOutput(false, time.Now())
+
+	if s.Status != agent.Idle {
+		t.Errorf("once answered it is %s", s.Status)
+	}
 }
