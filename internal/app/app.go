@@ -37,6 +37,7 @@ import (
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/git"
 	"github.com/henomis/cicoria/internal/ipc"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/term"
 	"github.com/henomis/cicoria/internal/ui"
@@ -230,6 +231,13 @@ type Model struct {
 	web       *web.Server
 	webQR     []string
 	webCursor int
+
+	// links are the connections to the servers of the settings, in their
+	// order, and told the state of each the user was last told of.
+	links []*remote.Link
+	told  []remote.Status
+	// linkedAt is when the links were opened.
+	linkedAt time.Time
 
 	// history is what happened in the workspace, for the timeline.
 	// delivered is when cicoria last gave each session a message, turnFrom
@@ -764,6 +772,10 @@ func (m *Model) Close() error {
 		stopping.Go(s.Close)
 	}
 
+	for _, l := range m.links {
+		stopping.Go(l.Close)
+	}
+
 	stopping.Wait()
 	m.stopWeb()
 	m.history.Record(session.Event{K: session.KindRunEnd})
@@ -914,6 +926,7 @@ func (m *Model) refresh() tea.Cmd {
 func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
 	m.play(ui.Bloom, appName, nil)
+	m.openLinks()
 
 	cmds := make([]tea.Cmd, 0, len(m.sessions))
 	for _, s := range m.sessions {
@@ -1490,6 +1503,8 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 		m.Say(ui.Good.Reverse(true).Render(" " + m.pendingNotice + " "))
 		m.pendingNotice = ""
 	}
+
+	m.tellLinks(now)
 
 	if m.message != "" && now.Sub(m.messageAt) > messageFor {
 		m.message = ""

@@ -237,7 +237,7 @@ func (h *holder) attach(p *peer) {
 	defer h.leave(p, fmt.Sprintf("%s, pid %d", by, pid))
 
 	for {
-		t, payload, readErr := readFrame(r)
+		t, payload, readErr := ReadFrame(r)
 		if readErr != nil {
 			return
 		}
@@ -645,7 +645,7 @@ func (s *sink) queue(t byte, payload []byte) {
 		return
 	}
 
-	s.buf = appendFrame(s.buf, t, payload)
+	s.buf = AppendFrame(s.buf, t, payload)
 	s.poke()
 }
 

@@ -96,6 +96,25 @@ func StatePath(dir string) string {
 	return filepath.Join(root, "cicoria", fmt.Sprintf("%x", sum[:8]), "sessions.json")
 }
 
+// maxSocketPath is the longest socket path macOS takes.
+const maxSocketPath = 104
+
+// SocketPath returns where the socket called name of the workspace opened on
+// dir is, next to its saved state.
+func SocketPath(dir, name string) (string, error) {
+	state := StatePath(dir)
+	if state == "" {
+		return "", errors.New("no state directory for " + name)
+	}
+
+	sock := filepath.Join(filepath.Dir(state), name)
+	if len(sock) > maxSocketPath {
+		return "", fmt.Errorf("the socket path %s is longer than %d bytes", sock, maxSocketPath)
+	}
+
+	return sock, nil
+}
+
 // LoadState reads a saved workspace. A missing file gives an empty one.
 func LoadState(path string) (State, error) {
 	var st State

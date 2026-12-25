@@ -39,6 +39,7 @@ import (
 	"github.com/henomis/cicoria/internal/ipc"
 	"github.com/henomis/cicoria/internal/keep"
 	"github.com/henomis/cicoria/internal/mcp"
+	"github.com/henomis/cicoria/internal/remote"
 )
 
 const usage = `cicoria — a terminal workspace for supervising coding agents
@@ -51,6 +52,9 @@ Usage:
   cicoria server [-config PATH] [directory]
                                 run the workspace without a screen until it is
                                 stopped with SIGTERM or ctrl+c
+  cicoria server connect [directory]
+                                join stdin and stdout to the server running
+                                there (run by the command of a [[remote]])
   cicoria acp -- command...     chat with an agent that speaks the Agent Client
                                 Protocol (started by cicoria for an agent
                                 with acp = true)
@@ -105,7 +109,12 @@ func main() {
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "server" {
-		if err := serve(os.Args[2:]); err != nil {
+		do, args := serve, os.Args[2:]
+		if len(args) > 0 && args[0] == "connect" {
+			do, args = connect, args[1:]
+		}
+
+		if err := do(args); err != nil {
 			fmt.Fprintln(os.Stderr, "cicoria:", err)
 			os.Exit(1)
 		}
@@ -244,6 +253,17 @@ func version() string {
 	return "(unknown)"
 }
 
+// connect is "cicoria server connect": stdin and stdout joined to the server
+// that runs on a directory.
+func connect(args []string) error {
+	dir, err := workspaceDir(args)
+	if err != nil {
+		return err
+	}
+
+	return remote.Connect(dir, os.Stdin, os.Stdout)
+}
+
 // The size of the screen the agents of a server draw on.
 const (
 	serverWidth  = 160
@@ -288,6 +308,12 @@ func serve(args []string) error {
 		return err
 	}
 
+	// app.New holds the workspace's lock until m.Close.
+	srv, err := remote.Listen(dir)
+	if err != nil {
+		return errors.Join(err, m.Close())
+	}
+
 	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
 		tea.WithoutSignalHandler(), tea.WithWindowSize(serverWidth, serverHeight))
 
@@ -300,7 +326,7 @@ func serve(args []string) error {
 
 	_, err = p.Run()
 
-	return errors.Join(err, m.Close())
+	return errors.Join(err, srv.Close(), m.Close())
 }
 
 // pushTitle and popTitle save the terminal's window and icon titles and

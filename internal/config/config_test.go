@@ -144,6 +144,10 @@ func TestLoadRejectsMistakes(t *testing.T) {
 		"acp claude":    "[agents.claude]\ncommand = [\"claude\"]\nacp = true",
 		"acp shell":     "[agents.shell]\ncommand = [\"sh\"]\nacp = true",
 		"acp alone":     "[agents.acme]\nacp = true",
+		"no name":       "[[remote]]\ncommand = [\"ssh\"]",
+		"no command":    "[[remote]]\nname = \"box\"",
+		"blank command": "[[remote]]\nname = \"box\"\ncommand = [\"\"]",
+		"same name":     "[[remote]]\nname = \"a\"\ncommand = [\"x\"]\n[[remote]]\nname = \"a\"\ncommand = [\"y\"]",
 		"notify via":    `notify_via = "email"`,
 		"notify on":     `notify_on = ["needs-input", "idle"]`,
 	} {

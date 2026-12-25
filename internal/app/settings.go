@@ -240,6 +240,12 @@ func (m *Model) settingsItems(w int) []settingsItem {
 			}
 		}
 
+		if g == config.GroupSessions {
+			for _, r := range m.cfg.Remotes {
+				entries = append(entries, remoteItem(r))
+			}
+		}
+
 		if len(entries) > 0 {
 			head := settingRow(w, "setting", "type", "default", "meaning")
 			items = append(items, settingsItem{section: g}, settingsItem{row: head})
@@ -362,6 +368,18 @@ func worktreeItem(wt config.WorktreeConfig) settingsItem {
 	}
 }
 
+// remoteItem is the row of one [[remote]] entry.
+func remoteItem(r config.RemoteConfig) settingsItem {
+	return settingsItem{
+		row: fmt.Sprintf("  %-20s %s · %s", "[[remote]]", r.Name, strings.Join(r.Command, " ")),
+		detail: []string{
+			"The command that reaches the cicoria server " + r.Name + ".",
+			"Read when cicoria starts.",
+			fmt.Sprintf("In config.toml:  [[remote]]  name = %q  command = %s", r.Name, formatArgv(r.Command)),
+		},
+	}
+}
+
 // agentItems are the rows of the agents.
 func (m *Model) agentItems() []settingsItem {
 	file := m.settings.file
@@ -468,9 +486,9 @@ func (m *Model) settingsTitle() string {
 		}
 	}
 
-	// Agents and worktrees set in the file count too; they have no default.
+	// Agents, worktrees and remotes set in the file count too; they have no default.
 	title := fmt.Sprintf(" settings  %s · %d set in the file · %d default", m.cfg.Path,
-		set+len(file.Agents)+len(file.Worktrees), len(config.Settings)-set)
+		set+len(file.Agents)+len(file.Worktrees)+len(file.Remotes), len(config.Settings)-set)
 	if changes > 0 {
 		title += fmt.Sprintf(" · %d change(s) at the next start", changes)
 	}

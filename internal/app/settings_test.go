@@ -31,7 +31,8 @@ func TestRenderSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	long := strings.Repeat("echo alert; ", 30) + "END-OF-COMMAND"
 	file := "prefix = \"ctrl+b\"\nnotify = true\nnotify_command = [\"sh\", \"-c\", \"" + long + "\"]\n" +
-		"[agents.aider]\ncommand = [\"no-such-aider\"]\nacp = true\n"
+		"[agents.aider]\ncommand = [\"no-such-aider\"]\nacp = true\n" +
+		"[[remote]]\nname = \"devbox\"\ncommand = [\"ssh\", \"box\"]\n"
 
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
@@ -50,12 +51,12 @@ func TestRenderSettings(t *testing.T) {
 
 	got := screen()
 	for _, want := range []string{
-		"settings  " + path + " · 4 set in the file",
+		"settings  " + path + " · 5 set in the file",
 		"setting", "type", "default", "meaning", "boolean", "list needs-input|failed|done",
 		"prefix", `"ctrl+b"`, `"ctrl+a"`,
 		"notify", "true", "off in this run: ctrl+b N turns notifications on again",
 		"timeline.keep_days", "30", "default",
-		"aider", "yours acp", "no-such-aider", "not found on PATH", "guessed from the screen",
+		"[[remote]]", "devbox · ssh box", "aider", "yours acp", "no-such-aider", "not found on PATH", "guessed from the screen",
 		"claude", "built in", "/bin/claude", "reported, answers questions",
 		"In this run: \"ctrl+b\". Default: \"ctrl+a\".", "Allowed: a key", "In config.toml:  prefix = \"ctrl+b\"",
 	} {

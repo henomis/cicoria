@@ -44,13 +44,13 @@ func TestFrameRoundTrip(t *testing.T) {
 	}
 
 	for _, f := range frames {
-		typ, p, err := readFrame(&buf)
+		typ, p, err := ReadFrame(&buf)
 		if err != nil || typ != f.t || !bytes.Equal(p, f.p) && len(f.p) > 0 {
 			t.Fatalf("read %d %q %v, want %d %q", typ, p, err, f.t, f.p)
 		}
 	}
 
-	if _, _, err := readFrame(&buf); !errors.Is(err, io.EOF) {
+	if _, _, err := ReadFrame(&buf); !errors.Is(err, io.EOF) {
 		t.Errorf("after the last frame: %v", err)
 	}
 
@@ -58,7 +58,7 @@ func TestFrameRoundTrip(t *testing.T) {
 		t.Error("a frame over 1 MiB was written")
 	}
 
-	if _, _, err := readFrame(bytes.NewReader([]byte{2, 0xff, 0xff, 0xff, 0xff})); err == nil {
+	if _, _, err := ReadFrame(bytes.NewReader([]byte{2, 0xff, 0xff, 0xff, 0xff})); err == nil {
 		t.Error("a frame over 1 MiB was read")
 	}
 }
@@ -102,7 +102,7 @@ func TestHolderBusyTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if typ, p, readErr := readFrame(firstR); readErr != nil || typ != frameDetach || !bytes.Equal(p, []byte{detachTakeover}) {
+	if typ, p, readErr := ReadFrame(firstR); readErr != nil || typ != frameDetach || !bytes.Equal(p, []byte{detachTakeover}) {
 		t.Fatalf("first client got %d %v %v, want a detach", typ, p, readErr)
 	}
 
@@ -115,7 +115,7 @@ func TestHolderBusyTakeover(t *testing.T) {
 	var out []byte
 
 	for !bytes.Contains(out, []byte("ping")) {
-		typ, p, readErr := readFrame(secondR)
+		typ, p, readErr := ReadFrame(secondR)
 		if readErr != nil || typ != frameOutput {
 			t.Fatalf("second client got %d %v, want the echo", typ, readErr)
 		}
@@ -126,7 +126,7 @@ func TestHolderBusyTakeover(t *testing.T) {
 	_ = second.send(frameInput, []byte{4}) // ctrl+d ends cat
 
 	for {
-		typ, p, readErr := readFrame(secondR)
+		typ, p, readErr := ReadFrame(secondR)
 		if readErr != nil {
 			t.Fatal(readErr)
 		}
@@ -240,7 +240,7 @@ func TestHolderReplaysModes(t *testing.T) {
 		var out []byte
 
 		for !bytes.Contains(out, []byte(want)) {
-			typ, p, readErr := readFrame(r)
+			typ, p, readErr := ReadFrame(r)
 			if readErr != nil || typ != frameOutput {
 				t.Fatalf("got %d %v before %q, after %q", typ, readErr, want, out)
 			}
@@ -296,7 +296,7 @@ func TestHolderOutputAfterWriteTimeout(t *testing.T) {
 	var out []byte
 
 	for {
-		typ, p, readErr := readFrame(r)
+		typ, p, readErr := ReadFrame(r)
 		if readErr != nil {
 			t.Fatalf("lost the holder after %q: %v", out, readErr)
 		}

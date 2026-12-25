@@ -4408,3 +4408,98 @@ func TestServerEmpty(t *testing.T) {
 		t.Errorf("the state that could not be read is now %q", data)
 	}
 }
+
+// PCs connect to a server one at a time, through "cicoria server connect": a
+// second one asks before it takes over, the one taken over stays away, and a
+// link that breaks, or whose server restarts, comes back by itself.
+func TestRemote(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+
+	srv, second := *w, *w
+	srv.dir, second.dir = filepath.Join(home, "other"), filepath.Join(home, "second")
+
+	if err := os.Mkdir(second.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	connect := func(input string) (string, error) {
+		cmd := exec.Command(w.bin, "server", "connect", srv.dir)
+		cmd.Env, cmd.Stdin = w.env, strings.NewReader(input)
+		out, err := cmd.CombinedOutput()
+
+		return string(out), err
+	}
+
+	if out, err := connect(""); err == nil || !strings.Contains(out, "no cicoria server runs on "+srv.dir) {
+		t.Fatalf("connect with no server: %v\n%s", err, out)
+	}
+
+	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remote := func(name string, command ...string) {
+		_, wErr := fmt.Fprintf(config, "\n[[remote]]\nname = %q\ncommand = [\"%s\"]\n", name, strings.Join(command, `", "`))
+		err = errors.Join(err, wErr)
+	}
+	remote("box", w.bin, "server", "connect", srv.dir)
+	remote("newer", "sh", "-c", `echo '{\"v\":99,\"why\":\"version\"}'`)
+	// It could ask for a password over the screen if it had the terminal.
+	remote("asks", "sh", "-c", `(: </dev/tty) 2>/dev/null || echo no terminal >&2`)
+
+	if err = errors.Join(err, config.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := srv.serve()
+
+	// Frames too long or unknown end that connection only.
+	const hello = `{"v":1,"id":"x","from":"x"}` + "\n"
+	for _, bad := range []string{"junk\n", hello + "\x01\xff\xff\xff\xff", hello + "\x63\x00\x00\x00\x00"} {
+		_, _ = connect(bad)
+	}
+
+	w.launch(300, 40)
+	w.see("box: connected", "newer: refused: cicoria on this PC is older", "asks: offline: no terminal")
+
+	host, _ := os.Hostname()
+
+	second.launch(300, 40)
+	second.see("take over box? in use by "+host+" since ", "[y/N]")
+	second.typeText("y")
+	second.see("box: connected")
+	w.see("box: taken over by " + host)
+	w.gone("box: ")
+
+	// The link breaks: it comes back by itself, and to its own place.
+	second.gone("box: ")
+
+	if out, killErr := exec.Command("pkill", "-KILL", "-f", w.bin+" server connect").CombinedOutput(); killErr != nil {
+		t.Fatalf("pkill: %v\n%s", killErr, out)
+	}
+
+	second.see("box: offline: ", "box: connected")
+	second.gone("box: ")
+
+	stop(syscall.SIGTERM)
+	second.see("box: offline: ")
+
+	stop = srv.serve()
+
+	second.see("box: connected")
+
+	// The first one never came back, nor asked to.
+	if screen := w.tm.String(); strings.Contains(screen, "box") {
+		t.Errorf("the PC taken over says:\n%s", screen)
+	}
+
+	w.quit()
+	second.quit()
+	stop(syscall.SIGTERM)
+
+	if out, _ := exec.Command("pgrep", "-f", w.bin+" server connect").Output(); len(out) > 0 {
+		t.Errorf("a connection is left after quitting: %s", out)
+	}
+}

@@ -110,6 +110,8 @@ type Config struct {
 	// Worktrees say what to do in a worktree made for a session, by the
 	// repository it is made from.
 	Worktrees []WorktreeConfig `toml:"worktree"`
+	// Remotes are the servers whose sessions cicoria shows next to its own.
+	Remotes []RemoteConfig `toml:"remote"`
 	// Timeline is how the history of the workspace is kept.
 	Timeline TimelineConfig `toml:"timeline"`
 	// Health is what the load meter looks at.
@@ -150,6 +152,15 @@ type WorktreeConfig struct {
 	// Teardown is the command line run in a worktree before it is removed,
 	// as containers started there are stopped.
 	Teardown []string `toml:"teardown"`
+}
+
+// RemoteConfig is one server cicoria connects to.
+type RemoteConfig struct {
+	// Name is what the server is called on screen.
+	Name string `toml:"name"`
+	// Command is the command line that joins its input and output to the
+	// server: "cicoria server connect", through ssh or kubectl exec.
+	Command []string `toml:"command"`
 }
 
 // What the changes panel can show.
@@ -304,7 +315,7 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("%s: health warn_agents is %d: it is 0 or more", path, cfg.Health.WarnAgents)
 	}
 
-	if err = checkAgents(path, &cfg); err != nil {
+	if err = errors.Join(checkAgents(path, &cfg), checkRemotes(path, &cfg)); err != nil {
 		return cfg, err
 	}
 
@@ -362,6 +373,26 @@ func checkAgents(path string, cfg *Config) error {
 		if len(a.Command) == 0 {
 			return fmt.Errorf("%s: agent %q has no command", path, name)
 		}
+	}
+
+	return nil
+}
+
+// checkRemotes checks the [[remote]] entries.
+func checkRemotes(path string, cfg *Config) error {
+	seen := map[string]bool{}
+
+	for _, r := range cfg.Remotes {
+		switch {
+		case r.Name == "":
+			return fmt.Errorf("%s: a remote has no name", path)
+		case len(r.Command) == 0 || r.Command[0] == "":
+			return fmt.Errorf("%s: remote %q has no command", path, r.Name)
+		case seen[r.Name]:
+			return fmt.Errorf("%s: two remotes are named %q", path, r.Name)
+		}
+
+		seen[r.Name] = true
 	}
 
 	return nil

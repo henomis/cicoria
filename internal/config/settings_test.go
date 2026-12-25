@@ -31,8 +31,8 @@ func TestSettingsCoverEveryKey(t *testing.T) {
 			f := typ.Field(i)
 
 			tag := f.Tag.Get("toml")
-			// [agents] and [[worktree]] are shown apart.
-			if tag == "-" || tag == "agents" || tag == "worktree" {
+			// [agents], [[worktree]] and [[remote]] are shown apart.
+			if tag == "-" || tag == "agents" || tag == "worktree" || tag == "remote" {
 				continue
 			}
 

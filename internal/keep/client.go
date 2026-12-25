@@ -170,7 +170,7 @@ func relay(p *peer, r, stdin *bufio.Reader, out uintptr) (int, byte, error) {
 	}()
 
 	for {
-		t, payload, err := readFrame(r)
+		t, payload, err := ReadFrame(r)
 		if err != nil {
 			return 1, noDetach, errors.New("lost the connection to the keep-alive holder")
 		}

@@ -52,8 +52,8 @@ const (
 	typePath   = "string path"
 )
 
-// Settings lists every key of the file but the [agents] and [[worktree]]
-// tables, which the settings page shows apart.
+// Settings lists every key of the file but the [agents], [[worktree]] and
+// [[remote]] tables, which the settings page shows apart.
 //
 //nolint:lll // one row per setting reads best
 var Settings = []Setting{

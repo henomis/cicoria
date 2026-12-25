@@ -19,7 +19,6 @@ package keep
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -69,9 +68,6 @@ const (
 	opInfo    = "info"   // from anyone: what the holder holds, read-only
 )
 
-// maxSocketPath is the longest socket path macOS takes.
-const maxSocketPath = 104
-
 // hello is the first line a client sends.
 type hello struct {
 	V        int               `json:"v"`
@@ -110,19 +106,7 @@ var helloEnv = []string{"TERM", "COLORTERM", "TERM_PROGRAM", "NO_COLOR"}
 
 // SocketPath is the holder's socket for the workspace on dir, next to its
 // saved state.
-func SocketPath(dir string) (string, error) {
-	state := session.StatePath(dir)
-	if state == "" {
-		return "", errors.New("no state directory for keep-alive")
-	}
-
-	sock := filepath.Join(filepath.Dir(state), "keep.sock")
-	if len(sock) > maxSocketPath {
-		return "", fmt.Errorf("the keep-alive socket path %s is longer than %d bytes", sock, maxSocketPath)
-	}
-
-	return sock, nil
-}
+func SocketPath(dir string) (string, error) { return session.SocketPath(dir, "keep.sock") }
 
 func logPath(sock string) string { return filepath.Join(filepath.Dir(sock), "keep.log") }
 
@@ -132,21 +116,21 @@ func writeFrame(w io.Writer, t byte, p []byte) error {
 		return fmt.Errorf("frame of %d bytes is too long", len(p))
 	}
 
-	_, err := w.Write(appendFrame(nil, t, p))
+	_, err := w.Write(AppendFrame(nil, t, p))
 
 	return err
 }
 
-// appendFrame appends a frame to buf; p is at most maxFrame long.
-func appendFrame(buf []byte, t byte, p []byte) []byte {
+// AppendFrame appends a frame to buf; p is at most maxFrame long.
+func AppendFrame(buf []byte, t byte, p []byte) []byte {
 	buf = append(buf, t)
 	buf = binary.BigEndian.AppendUint32(buf, uint32(len(p))) //nolint:gosec // bounded by maxFrame
 
 	return append(buf, p...)
 }
 
-// readFrame reads one frame written by writeFrame.
-func readFrame(r io.Reader) (byte, []byte, error) {
+// ReadFrame reads one frame written by writeFrame.
+func ReadFrame(r io.Reader) (byte, []byte, error) {
 	var head [headLen]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		return 0, nil, err
