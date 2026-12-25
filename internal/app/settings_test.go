@@ -31,7 +31,7 @@ func TestRenderSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	long := strings.Repeat("echo alert; ", 30) + "END-OF-COMMAND"
 	file := "prefix = \"ctrl+b\"\nnotify = true\nnotify_command = [\"sh\", \"-c\", \"" + long + "\"]\n" +
-		"[agents.aider]\ncommand = [\"no-such-aider\"]\n"
+		"[agents.aider]\ncommand = [\"no-such-aider\"]\nacp = true\n"
 
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestRenderSettings(t *testing.T) {
 		"prefix", `"ctrl+b"`, `"ctrl+a"`,
 		"notify", "true", "off in this run: ctrl+b N turns notifications on again",
 		"timeline.keep_days", "30", "default",
-		"aider", "yours", "no-such-aider", "not found on PATH", "guessed from the screen",
+		"aider", "yours acp", "no-such-aider", "not found on PATH", "guessed from the screen",
 		"claude", "built in", "/bin/claude", "reported, answers questions",
 		"In this run: \"ctrl+b\". Default: \"ctrl+a\".", "Allowed: a key", "In config.toml:  prefix = \"ctrl+b\"",
 	} {

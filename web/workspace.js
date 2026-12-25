@@ -13,6 +13,7 @@
   const sessions = [
     {
       name: "api", agent: "claude", dir: "~/src/shop", branch: "main", age: 190,
+      tree: ["▾ api/", "   orders.go", "   receipt_test.go", "▸ web/", "  openapi.yaml"],
       steps: [
         { status: "working", dur: 8, lines: [you("Add GET /orders/{id}/receipt, with a test"), dim("Read 3 files"), out("Writing the handler in api/orders.go…")],
           files: [["M", "api/orders.go", 31, 2]], queue: ["then update the OpenAPI spec"] },
@@ -23,6 +24,7 @@
     },
     {
       name: "flaky-test", agent: "copilot", dir: "~/src/worker", branch: "fix/flaky", age: 75,
+      tree: ["▾ queue/", "   retry.go", "   retry_test.go", "  go.mod"],
       steps: [
         { status: "working", dur: 5, lines: [you("TestRetryQueue fails now and then. Find out why."), dim("Ran 2 shell commands"), out("Running the test 20 times…")], files: [], queue: [] },
         { status: "input", lines: [out("It failed 3 times in 20: two tests share one temp dir."), ask("Run go test -race -count=50 ./queue to confirm?")],
@@ -33,6 +35,7 @@
     },
     {
       name: "checkout-ui", agent: "codex", dir: "~/src/shop.worktrees/checkout-ui", branch: "checkout-ui", age: 410,
+      tree: ["▸ api/", "▾ web/", " ▸ src/", "   package.json", "  openapi.yaml"],
       steps: [
         { status: "working", dur: 12, lines: [you("Build the payment step of the checkout"), dim("Explored 6 files"), out("Adding PaymentStep.tsx and its form state…")],
           files: [["A", "web/src/checkout/PaymentStep.tsx", 118, 0], ["M", "web/src/checkout/Checkout.tsx", 9, 2]], queue: [] },
@@ -44,6 +47,7 @@
     },
     {
       name: "docs", agent: "claude", dir: "~/src/site", branch: "main", age: 620,
+      tree: ["▾ docs/", "   api.md", "   install.md", "  README.md"],
       steps: [
         { status: "idle", dur: 7, lines: [you("Fix the broken links in the install guide"), out("Fixed 4 links in docs/install.md.")], files: [["M", "docs/install.md", 4, 4]], queue: [] },
         { status: "working", dur: 10, lines: [you("Now check the API reference against openapi.yaml"), out("Comparing 23 endpoints…")] },
@@ -53,7 +57,7 @@
   ];
 
   const marks = { working: "●", input: "▲", done: "✓", idle: "○" };
-  const labels = { working: "working", input: "needs input", done: "finished", idle: "idle" };
+  const labels = { working: "working", input: "needs input", done: "idle", idle: "idle" };
 
   let current = 0;
   let armed = false;
@@ -87,7 +91,14 @@
 
   function age(s) {
     const sec = Math.floor((Date.now() - s.since) / 1000);
-    return sec < 60 ? sec + "s" : Math.floor(sec / 60) + "m";
+    return sec < 60 ? "" : Math.floor(sec / 60) + "m";
+  }
+
+  // The time and the project go at the right edge, or the time alone where
+  // the panel, 32 cells wide in cicoria, has no room for both.
+  function tail(s) {
+    const both = `${age(s)} ${s.dir.split("/").pop()}`.trim();
+    return s.name.length + both.length < 24 ? both : age(s);
   }
 
   // The parts of the workspace are built once and filled on each tick.
@@ -105,10 +116,12 @@
   const title = root.querySelector(".ws-pane > .tp-t");
   const output = root.querySelector(".ws-out");
   const filesTitle = root.querySelector(".ws-changes > .tp-t");
-  const files = root.querySelector(".ws-files");
+  const files = root.querySelector(".ws-changes .ws-files");
   const queueTitle = root.querySelector(".ws-queue-t");
   const queue = root.querySelector(".ws-queue");
   const fileTree = root.querySelector(".ws-tree");
+  const treeRows = root.querySelector(".ws-rows");
+  const keys = root.querySelector(".ws-status .keys");
   const need = root.querySelector(".ws-status .need");
   let paneKey = "";
 
@@ -127,7 +140,7 @@
       const mk = b.querySelector(".mk");
       mk.textContent = marks[st];
       mk.className = "mk s-" + st;
-      b.querySelector(".age").textContent = age(s);
+      b.querySelector(".age").textContent = tail(s);
       b.setAttribute("aria-current", n === current ? "true" : "false");
       b.setAttribute("aria-label", `${s.name}, ${labels[st]}`);
     });
@@ -160,7 +173,7 @@
       }
 
       const dir = s.dir.split("/").pop();
-      filesTitle.textContent = `Changes (${s.files.length})`;
+      filesTitle.textContent = s.files.length ? `Changes (${s.files.length})` : "Changes";
       files.replaceChildren(...s.files.map(([k, path, add, del]) => {
         const li = document.createElement("li");
         li.innerHTML = `<span class="${k}">${k}</span><span class="nm"></span><span><span class="add">${add ? "+" + add : ""}</span> <span class="del">${del ? "-" + del : ""}</span></span>`;
@@ -168,10 +181,25 @@
         return li;
       }));
       queueTitle.textContent = `Queue (${s.queue.length})`;
-      queue.replaceChildren(...(s.queue.length ? s.queue : ["empty"]).map((q) => {
+      queue.parentElement.hidden = !s.queue.length;
+      queue.replaceChildren(...s.queue.map((q, n) => {
         const li = document.createElement("li");
-        li.textContent = s.queue.length ? "▸ " + q : q;
-        if (!s.queue.length) li.className = "s-idle";
+        li.innerHTML = `<span class="Q">${n ? " " : "▸"}</span> `;
+        li.append(q);
+        return li;
+      }));
+      if (!s.files.length) {
+        const li = document.createElement("li");
+        li.className = "clean";
+        li.textContent = " working tree clean";
+        files.append(li);
+      }
+      const letters = Object.fromEntries(s.files.map(([k, path]) => [path.split("/").pop(), k]));
+      treeRows.replaceChildren(...s.tree.map((name) => {
+        const li = document.createElement("li");
+        const k = letters[name.trim()] || "";
+        li.innerHTML = `<span class="nm${name.endsWith("/") ? " dir" : ""}"></span><span class="${k}">${k}</span>`;
+        li.querySelector(".nm").textContent = name;
         return li;
       }));
       fileTree.textContent = `Files · ${dir}`;
@@ -179,9 +207,11 @@
 
     const waiting = sessions.filter((o, n) => n !== current && step(o).status === "input");
     if (message) need.textContent = message;
-    else if (armed) need.textContent = "ctrl+a  …";
-    else if (waiting.length) need.textContent = `▲ ${waiting.map((o) => o.name).join(", ")} ${waiting.length > 1 ? "need" : "needs"} input`;
+        else if (waiting.length) need.textContent = waiting.map((o) => `▲ ${o.name} needs input`).join(" · ");
     else need.textContent = "";
+    need.classList.toggle("said", !!message);
+    root.classList.toggle("armed", armed);
+    keys.textContent = (s.queue.length ? `queue ${s.queue.length} · ` : "") + "ctrl+a ? help";
   }
 
   function say(text) {
@@ -202,7 +232,7 @@
       const n = (current + d) % sessions.length;
       if (step(sessions[n]).status === "input" && n !== current) return go(n);
     }
-    say("No session needs input");
+    say("no session needs input");
     render();
   }
 

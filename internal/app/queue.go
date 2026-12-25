@@ -15,6 +15,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -251,13 +252,7 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 		return nil
 	}
 
-	msg, _ := s.Dequeue()
-	m.queueCursor = max(min(m.queueCursor, len(s.Queue)-1), 0)
-	m.save()
-	// The turn this starts is the answer to a question from another session.
-	if msg.ReplyTo != "" {
-		s.Ask(msg)
-	}
+	msg := s.Queue[0]
 
 	text := msg.Text
 	if msg.Sender != "" {
@@ -269,15 +264,42 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 		text = session.AgentPrompt(name, msg)
 	}
 
-	return m.deliver(s, text, msg.From, "")
+	cmd, err := m.deliver(s, text, msg.From, "")
+	if err != nil {
+		m.say(err.Error() + ": the message stays in the queue")
+		return nil
+	}
+
+	s.Dequeue()
+	m.queueCursor = max(min(m.queueCursor, len(s.Queue)-1), 0)
+	m.save()
+	// The turn this starts is the answer to a question from another session.
+	if msg.ReplyTo != "" {
+		s.Ask(msg)
+	}
+
+	return cmd
 }
 
 // deliver gives a message to a running agent: pasted now, with enter
-// following shortly.
-func (m *Model) deliver(s *session.Session, text, from, src string) tea.Cmd {
+// following shortly. It fails, and gives nothing, when the agent cannot take
+// one now: an ACP agent takes one at a time, and only when it is idle.
+func (m *Model) deliver(s *session.Session, text, from, src string) (tea.Cmd, error) {
+	if isACP(s.Adapter) && s.Status != agent.Idle {
+		switch s.Status {
+		case agent.Starting:
+			return nil, errors.New(s.Name + " is still starting")
+		case agent.Working:
+			return nil, errors.New(s.Name + " is at work and takes one message at a time")
+		default:
+			return nil, errors.New(s.Name + " needs your input first")
+		}
+	}
+
 	now := time.Now()
 	m.delivered[s.ID] = now
 	m.recordText(s, session.Event{T: now, K: session.KindSend, V: from, Src: src}, text)
+	s.Thread.Sent(text, now)
 	s.NoteInput(now)
 	s.Term.Paste(text)
 	// From here the agent counts as working, so that nothing else is sent
@@ -286,7 +308,7 @@ func (m *Model) deliver(s *session.Session, text, from, src string) tea.Cmd {
 
 	id, t := s.ID, s.Term
 
-	return tea.Tick(submitAfter, func(time.Time) tea.Msg { return submitMsg{id, t} })
+	return tea.Tick(submitAfter, func(time.Time) tea.Msg { return submitMsg{id, t} }), nil
 }
 
 func (m *Model) queueKey(key string) tea.Cmd {

@@ -122,7 +122,7 @@ func graphWhen(sum summary, w int) []string {
 
 	out = append(out, hourAxis(6, wide))
 
-	for d, name := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+	for d, name := range weekdays {
 		var b strings.Builder
 		b.WriteString("  " + name + " ")
 

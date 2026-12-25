@@ -84,6 +84,9 @@ type LaunchOpts struct {
 	// Usage asks the agent to report how full its context is and how much
 	// of its usage limits is used, where it can.
 	Usage bool
+	// Light says the terminal has a light background, for the chat cicoria
+	// draws itself.
+	Light bool
 }
 
 // mcpServer returns the command and arguments that start cicoria's MCP
@@ -116,6 +119,7 @@ const (
 	NameClaude  = "claude"
 	NameCodex   = "codex"
 	NameCopilot = "copilot"
+	NameGrok    = "grok"
 )
 
 // hookTypeCommand is the type of a hook that runs a command.
@@ -129,6 +133,7 @@ const (
 	hookPostToolUse       = "PostToolUse"
 	hookPermissionRequest = "PermissionRequest"
 	hookNotification      = "Notification"
+	hookMessageDisplay    = "MessageDisplay"
 	hookStop              = "Stop"
 	hookStopFailure       = "StopFailure"
 	hookInterrupt         = "Interrupt"
@@ -154,13 +159,26 @@ type Update struct {
 	// TurnEnded says the agent finished answering and waits for the next
 	// message.
 	TurnEnded bool
+	// Background is how many subagents and workflows still run in the
+	// background when the turn ends, when the agent tells: it goes on by
+	// itself once they report back.
+	Background int
 	// Answer is what the agent said last in the turn that ended, if known.
 	Answer string
+	// Said is a piece of what the agent says as it works, in Markdown,
+	// SaidID its own name for the message the piece is part of, and SaidN
+	// the place of the piece in it, from 0.
+	Said   string
+	SaidID string
+	SaidN  int
 	// Failed says the turn ended on an error instead of an answer.
 	Failed bool
 	// Conversation is the agent's own name for the conversation it is in,
 	// when it tells. An agent can start a new one in the same process.
 	Conversation string
+	// Lost says the conversation that was to continue cannot be: the next
+	// start begins a new one.
+	Lost bool
 	// File is a file the agent just changed, if any.
 	File string
 	// Tool is what the agent is about to do, when it is about to use a

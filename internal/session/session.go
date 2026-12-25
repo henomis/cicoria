@@ -86,6 +86,11 @@ type Session struct {
 	// Unseen marks a status change that happened while the session was not
 	// the one on screen.
 	Unseen bool
+	// Background is how many subagents and workflows the agent left running
+	// when its last turn ended: it is not done before they are.
+	// shortcut: one the user stops by hand may count until the agent's next
+	// turn, clear it when the agent has a hook for that.
+	Background int
 	// Touched records when the agent last changed each file, by path relative
 	// to Dir.
 	Touched map[string]time.Time
@@ -104,6 +109,9 @@ type Session struct {
 	// Answer is what the agent said at the end of its last turn, for the
 	// agents that tell.
 	Answer string
+	// Thread is what was said and done in the conversation, for the web
+	// cockpit.
+	Thread Thread
 	// Web says the session is shared in the web cockpit, and WebWatch that
 	// the page may only watch it and queue messages: what the agent is sent
 	// at once, keys included, is left to the terminal.
@@ -343,12 +351,32 @@ func (s *Session) setStatus(st agent.Status, active bool) {
 	if st == s.Status {
 		return
 	}
-	// Starting work is not news; stopping or blocking is.
+	// Starting work is not news; stopping or blocking is, but for a stop
+	// with work left in the background.
 	if !active && st != agent.Working {
-		s.Unseen = true
+		s.Unseen = st != agent.Idle || s.Background == 0
 	}
 
 	s.become(st)
+}
+
+// InBackground says what an idle agent left running, as in "1 in
+// background", or "" when there is nothing.
+func (s *Session) InBackground() string {
+	if s.Status != agent.Idle || s.Background == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("%d in background", s.Background)
+}
+
+// StatusText is the status in words, with what runs in the background.
+func (s *Session) StatusText() string {
+	if b := s.InBackground(); b != "" {
+		return s.Status.String() + " · " + b
+	}
+
+	return s.Status.String()
 }
 
 // become records a status and when it began.
@@ -368,6 +396,12 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	// is not, as a status line refreshed on a timer keeps coming.
 	if u.Usage == nil {
 		s.lastOutput = now
+	}
+
+	s.Thread.follow(u, s.Tool, now)
+
+	if u.TurnStarted || u.TurnEnded || u.Failed {
+		s.Background = u.Background
 	}
 
 	if u.HasStatus && s.Status != agent.Exited {
@@ -395,6 +429,10 @@ func (s *Session) Apply(u agent.Update, active bool, now time.Time) {
 	// can be continued.
 	if u.Conversation != "" && u.TurnStarted {
 		s.Conversation, s.ForkFrom = u.Conversation, ""
+	}
+
+	if u.Lost {
+		s.Conversation, s.ForkFrom = "", ""
 	}
 
 	if u.Usage != nil {
@@ -559,6 +597,8 @@ func (s *Session) Ask(q Message) {
 // it started ended, which makes what the agent said its answer. A turn that
 // failed, that the user stopped, or that gave way to another message has
 // none.
+// shortcut: a turn that ends with work left in the background answers with
+// what the agent said then, wait for the last stop if such answers fall short.
 func (s *Session) Settle(u agent.Update) (q *Message, answered bool) {
 	q = s.Answering
 	switch {
@@ -609,7 +649,7 @@ func (s *Session) Sent(now time.Time) {
 
 // Exit records that the agent's process ended.
 func (s *Session) Exit(active bool) {
-	s.Answering = nil
+	s.Answering, s.Background = nil, 0
 	s.setStatus(agent.Exited, active)
 }
 

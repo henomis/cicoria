@@ -3,12 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cicoria: several coding agents, one terminal</title>
-<meta name="description" content="Run Claude Code, Copilot CLI, Codex CLI or any agent side by side in your terminal. See which one needs you, review what each one changed, and send your notes back.">
-<meta property="og:title" content="cicoria: several coding agents, one terminal">
-<meta property="og:description" content="Run several coding agents side by side in your terminal. See which one needs you, review what each one changed, and send your notes back.">
+<title>cicoria: Claude Code, Codex and Copilot CLI side by side in your terminal</title>
+<meta name="description" content="The cockpit for AI-first developers. Run Claude Code, Codex, Copilot and more in one terminal, with every agent in view and your attention where it counts.">
+<link rel="canonical" href="https://simonevellei.com/cicoria/">
+<meta property="og:site_name" content="cicoria">
+<meta property="og:title" content="cicoria: Claude Code, Codex and Copilot CLI side by side in your terminal">
+<meta property="og:description" content="The cockpit for AI-first developers. Run Claude Code, Codex, Copilot and more in one terminal, with every agent in view and your attention where it counts.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://henomis.github.io/cicoria/demo.jpg">
+<meta property="og:url" content="https://simonevellei.com/cicoria/">
+<meta property="og:image" content="https://simonevellei.com/cicoria/demo.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="cicoria in a terminal: two Claude Code sessions in a split, one at work in its own git worktree, beside the sessions, files and changes panels">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="cicoria: Claude Code, Codex and Copilot CLI side by side in your terminal">
+<meta name="twitter:description" content="The cockpit for AI-first developers. Run Claude Code, Codex, Copilot and more in one terminal, with every agent in view and your attention where it counts.">
+<meta name="twitter:image" content="https://simonevellei.com/cicoria/demo.jpg">
+<meta name="twitter:image:alt" content="cicoria in a terminal: two Claude Code sessions in a split, one at work in its own git worktree, beside the sessions, files and changes panels">
 <meta name="theme-color" content="#4f63e8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f63e8'/%3E%3Cg fill='%23fff'%3E%3Cpath id='p' d='M14.5 12.5 14.2 4.6 15.1 3.6 16 4.4 16.9 3.6 17.8 4.6 17.5 12.5z'/%3E%3Cuse href='%23p' transform='rotate(40 16 16)'/%3E%3Cuse href='%23p' transform='rotate(80 16 16)'/%3E%3Cuse href='%23p' transform='rotate(120 16 16)'/%3E%3Cuse href='%23p' transform='rotate(160 16 16)'/%3E%3Cuse href='%23p' transform='rotate(200 16 16)'/%3E%3Cuse href='%23p' transform='rotate(240 16 16)'/%3E%3Cuse href='%23p' transform='rotate(280 16 16)'/%3E%3Cuse href='%23p' transform='rotate(320 16 16)'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='3.2' fill='%231e1f2e'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -39,11 +50,11 @@
       <a href="https://github.com/henomis/cicoria">GitHub</a>
     </nav>
 
-    <h1><span class="squeeze">Work with several coding agents at once.</span> <span class="spread">Know which one needs you.</span></h1>
-    <p class="lede">cicoria is a terminal workspace for the coding agents you already use. Each one runs in a session of its own. cicoria tells you which one is waiting, shows what each one changed, and sends your review back as one message.</p>
+    <h1><span class="squeeze">Your agents scale.</span> <span class="spread">Your attention doesn't.</span></h1>
+    <p class="lede">cicoria is a cockpit for the coding agents you already use. Each one runs in a session of its own. cicoria shows which one needs you and what each one changed, and helps you keep your attention where it counts.</p>
 
     <div class="install">
-      <code id="install">curl -fsSL https://henomis.github.io/cicoria/install.sh | sh</code>
+      <code id="install">curl -fsSL https://simonevellei.com/cicoria/install.sh | sh</code>
       <button type="button" data-copy="install">Copy</button>
     </div>
     <p class="links"><a href="docs.html">Read the guide</a><a href="https://github.com/henomis/cicoria">Source on GitHub</a></p>
@@ -53,11 +64,8 @@
         <div class="ws-grid">
           <div class="ws-col ws-left">
             <div class="tp"><span class="tp-t">Sessions</span><ul class="ws-sessions"></ul></div>
-            <div class="tp"><span class="tp-t ws-tree">Files</span><pre class="s-idle">▾ api/
-  orders.go
-  receipt_test.go
-▸ web/
-  openapi.yaml</pre></div>
+            <div class="tp"><span class="tp-t ws-tree">Files</span><ul class="ws-files ws-rows"></ul></div>
+            <div class="tp"><span class="tp-t">Load</span><div class="ws-load"><span>··········</span> <span class="s-working">low</span></div></div>
           </div>
           <div class="tp lit ws-pane"><span class="tp-t">session</span><div class="ws-out" aria-live="polite"></div><div class="ws-prompt">›</div></div>
           <div class="ws-col ws-right">
@@ -65,7 +73,7 @@
             <div class="tp"><span class="tp-t ws-queue-t">Queue</span><ul class="ws-files ws-queue"></ul></div>
           </div>
         </div>
-        <div class="ws-status"><span class="need" role="status"></span><span class="keys">ctrl+a a  next that needs you</span></div>
+        <div class="ws-status"><span class="left"><span class="on">◉ notify</span><span class="need" role="status"></span></span><span class="keys">ctrl+a ? help</span></div>
       </div>
       <p class="ws-hint">This workspace is running. When a session turns ▲, press <kbd>ctrl+a</kbd> then <kbd>a</kbd> to go to it, or click it, and answer. <kbd>ctrl+a</kbd> <kbd>1</kbd>–<kbd>4</kbd> goes to a session by its number.</p>
     </div>
@@ -88,17 +96,19 @@
   <section class="band band-shade" aria-labelledby="run">
     <div class="wrap">
       <div class="intro">
-        <h2 id="run">Run them side by side, each one untouched</h2>
-        <p>An agent in cicoria is the same program you run on its own, in a real terminal. Its interface, its keys and its slash commands all work as they always do.</p>
+        <h2 id="run">Run the agents you already use, side by side</h2>
+        <p>A command-line agent in cicoria is the same program you run on its own, in a real terminal. Its interface, its keys and its slash commands work as they always do. For an agent that speaks the Agent Client Protocol (ACP), cicoria draws the chat.</p>
       </div>
 
       <ul class="agents">
         <li><b>Claude Code</b><span>Status, end of turn and the files it edits, reported through hooks. Its conversation resumes after a restart.</span></li>
         <li><b>GitHub Copilot CLI</b><span>Status and edited files through a plugin cicoria loads only for the sessions it starts.</span></li>
         <li><b>Codex CLI</b><span>Status, answers and patched files through hooks passed on its command line.</span></li>
+        <li><b>Grok CLI</b><span>Status, answers and edited files, reported through hooks.</span></li>
+        <li><b>ACP agents</b><span>Any agent that speaks the <a href="docs.html#acp">Agent Client Protocol</a>, such as OpenCode. cicoria draws the chat, and the agent reports its status, answers and edited files.</span></li>
         <li><b>Anything else</b><span>Any command line, such as aider. Its status is read from the terminal: output, quiet, or the bell.</span></li>
       </ul>
-      <p style="color:var(--soft);margin-top:1.4rem;font-size:0.9375rem">Your own agent settings are never touched. The hooks are given to the processes cicoria launches, and to nothing else.</p>
+      <p style="color:var(--soft);margin-top:1.4rem;font-size:0.9375rem">Your own agent settings are never touched. The hooks are given to the processes cicoria launches, and to nothing else. A <a href="docs.html#usage">usage box</a> takes the place of Claude Code's status line, unless you turn it off.</p>
 
       <div class="ability" style="margin-top:clamp(2rem,5vw,3.5rem)">
         <div>
@@ -107,7 +117,7 @@
         </div>
         <div class="term">
           <div class="tp lit"><span class="tp-t">api · claude · working · ~/src/shop · main</span><pre>● Adding the empty-cart case to GET /orders…</pre></div>
-          <div class="tp"><span class="tp-t">web · codex · idle · ~/src/web · main</span><pre>● The client now shows an empty cart.</pre></div>
+          <div class="tp"><span class="tp-t">web · codex · idle · ~/src/web</span><pre>• The client now shows an empty cart.</pre></div>
         </div>
       </div>
 
@@ -117,10 +127,8 @@
           <p>Start a session where another one already works and cicoria offers it a git worktree of its own, so two agents never write over each other. Closing the session offers to remove the worktree. A branch is made only if you or the agent make one, and it stays.</p>
         </div>
         <div class="term">
-          <pre><span class="w">api already works in this repository: give
-this session a worktree of its own?</span> [y/N] y</pre>
-          <div class="tp lit"><span class="tp-t">fix-login · claude · starting</span><pre><span class="d">~/src/shop.worktrees/fix-login</span>
-<span class="g">3f9c2e1</span></pre></div>
+          <pre class="wrap-ok"><span class="w"> api already works in this repository: give this session a worktree of its own?</span> [y/N]</pre>
+          <div class="tp lit"><span class="tp-t">fix-login · claude · starting · …ees/fix-login · 3f9c2e1</span><pre></pre></div>
         </div>
       </div>
 
@@ -130,10 +138,10 @@ this session a worktree of its own?</span> [y/N] y</pre>
           <p><kbd>ctrl+a</kbd> <kbd>!</kbd> runs a command such as <code>make build</code> in the background, in the directory of the session on screen, with its port. The status bar says when it is done or how it failed, and <kbd>ctrl+a</kbd> <kbd>.</kbd> shows its output.</p>
         </div>
         <div class="term">
-          <pre><span class="d">run in ~/src/shop ›</span> make build</pre>
-          <pre><span class="d">▸ make build</span>
-<span class="g">✓ make build done (4s)</span>
-<span class="r">✕ make test: exit 2 (11s)</span></pre>
+          <pre> <span class="a">run in api: </span>make build<span class="rv"> </span></pre>
+          <pre> <span class="b">◉ notify</span><span class="d"> · </span><span class="b">▸ make build</span>                        <span class="d">ctrl+a ? help</span></pre>
+          <pre> <span class="b">◉ notify</span><span class="d"> · </span><span class="g">✓</span> make build <span class="d">done (4s)</span>              <span class="d">ctrl+a ? help</span></pre>
+          <pre> <span class="b">◉ notify</span><span class="d"> · </span><span class="r">✕</span> make test: exit 2 (11s)<span class="d"> · ctrl+a . output</span></pre>
         </div>
       </div>
     </div>
@@ -156,12 +164,13 @@ this session a worktree of its own?</span> [y/N] y</pre>
       <div class="ability" style="margin-top:clamp(2rem,5vw,3.5rem)">
         <div>
           <h3>Close the terminal, pick up where you left off</h3>
-          <p>Sessions come back with their names, directories, notes and queues, and Claude Code, Copilot CLI and Codex CLI resume their conversation. Queues return paused, so opening cicoria never sends anything by itself. <kbd>ctrl+a</kbd> <kbd>w</kbd> opens another saved workspace.</p>
+          <p>Sessions come back with their names, directories, notes and queues, and Claude Code, Copilot CLI, Codex CLI and Grok CLI resume their conversation. So do ACP agents that can. Queues return paused, so opening cicoria never sends anything by itself. <kbd>ctrl+a</kbd> <kbd>w</kbd> opens another saved workspace.</p>
         </div>
         <div class="term">
-          <pre><span class="d">workspace ›</span> <span class="hl">~/src/shop       3 sessions</span>
-             ~/src/worker     1 session
-             ~/src/site       1 session  <span class="d">open elsewhere</span></pre>
+          <div class="tp lit"><pre><span class="a">workspace › </span><span class="rv"> </span>
+<span class="rv"> ~/src/shop                         3 session(s), 2 card(s) </span>
+ ~/src/worker                                  <span class="d">1 session(s)</span>
+ ~/src/site                   <span class="d">1 session(s) · open elsewhere</span></pre></div>
         </div>
       </div>
 
@@ -171,12 +180,27 @@ this session a worktree of its own?</span> [y/N] y</pre>
           <p><kbd>ctrl+a</kbd> <kbd>v</kbd> shows a QR code: scan it, and the sessions you share are on your phone, with their status, what each agent said last and what it changed. Reply, queue the next message or answer a permission from there. It runs only while you want it, behind a token that is new each time.</p>
         </div>
         <div class="term">
-          <pre><span class="d">Web cockpit</span>
-<span class="b">http://100.64.0.7:7777/#t=…</span>
+          <div class="tp lit"><span class="tp-t">Web cockpit</span><pre>                 <span class="qr">                         </span>
+                 <span class="qr">  <i class="k"></i><i class="k up" style="--n:5"></i><i class="k"></i>  <i class="k"></i><i class="k" style="--h:4"></i><i class="k"></i><i class="k up"></i> <i class="k"></i><i class="k up" style="--n:5"></i><i class="k"></i>  </span>
+                 <span class="qr">  <i class="k"></i> <i class="k" style="--n:3"></i> <i class="k"></i> <i class="k up"></i><i class="k"></i> <i class="k"></i><i class="k up"></i> <i class="k"></i> <i class="k" style="--n:3"></i> <i class="k"></i>  </span>
+                 <span class="qr">  <i class="k"></i> <i class="k up" style="--n:3"></i> <i class="k"></i>   <i class="k up"></i> <i class="k"></i> <i class="k"></i> <i class="k up" style="--n:3"></i> <i class="k"></i>  </span>
+                 <span class="qr">  <i class="k up" style="--n:7"></i> <i class="k"></i><i class="k" style="--h:4"></i><i class="k up"></i><i class="k" style="--h:4"></i><i class="k"></i> <i class="k up" style="--n:7"></i>  </span>
+                 <span class="qr">  <i class="k up" style="--n:3"></i> <i class="k"></i><i class="k up" style="--n:2"></i><i class="k"></i><i class="k up" style="--n:4"></i> <i class="k up"></i><i class="k"></i><i class="k" style="--h:4"></i> <i class="k" style="--h:4"></i><i class="k"></i><i class="k" style="--n:2;--h:4"></i>  </span>
+                 <span class="qr">  <i class="k up" style="--n:2"></i><i class="k"></i><i class="k up"></i><i class="k" style="--n:2;--h:4"></i><i class="k up"></i><i class="k"></i><i class="k" style="--h:4"></i><i class="k"></i>  <i class="k up"></i> <i class="k" style="--h:4"></i> <i class="k up" style="--n:4"></i><i class="k"></i>  </span>
+                 <span class="qr">     <i class="k up" style="--n:5"></i><i class="k"></i><i class="k" style="--h:4"></i><i class="k up"></i><i class="k" style="--h:4"></i><i class="k up"></i><i class="k" style="--h:4"></i><i class="k up"></i><i class="k" style="--h:4"></i><i class="k"></i><i class="k" style="--h:4"></i> <i class="k" style="--h:4"></i><i class="k"></i>  </span>
+                 <span class="qr">  <i class="k"></i><i class="k up" style="--n:5"></i><i class="k"></i> <i class="k"></i><i class="k up"></i><i class="k" style="--h:4"></i><i class="k"></i><i class="k" style="--h:4"></i><i class="k"></i><i class="k up" style="--n:4"></i> <i class="k up"></i><i class="k"></i>  </span>
+                 <span class="qr">  <i class="k"></i> <i class="k" style="--n:3"></i> <i class="k"></i> <i class="k up"></i><i class="k"></i><i class="k" style="--h:4"></i><i class="k up"></i> <i class="k up"></i><i class="k"></i><i class="k" style="--n:2;--h:4"></i> <i class="k" style="--h:4"></i><i class="k"></i><i class="k up"></i>  </span>
+                 <span class="qr">  <i class="k"></i> <i class="k up" style="--n:3"></i> <i class="k"></i> <i class="k"></i> <i class="k" style="--h:4"></i> <i class="k up"></i> <i class="k" style="--h:4"></i><i class="k" style="--n:2"></i><i class="k up"></i> <i class="k" style="--h:4"></i><i class="k up"></i>  </span>
+                 <span class="qr">  <i class="k up" style="--n:7"></i> <i class="k up"></i> <i class="k up"></i> <i class="k up"></i> <i class="k up"></i> <i class="k up" style="--n:2"></i> <i class="k up" style="--n:2"></i>  </span>
+                 <span class="qr">                         </span>
 
-[x] <span class="mk-input">▲</span> api      needs input
-[x] <span class="mk-working">●</span> client   working
-[ ] <span class="mk-idle">○</span> docs     idle</pre>
+ <span class="a">http://100.64.0.7:7777/#t=07504ac8d5886019fa999d86969c1a1f…</span>
+
+<span class="rv"> [x] ▲ api needs input                                     </span>
+ <span class="b">[x]</span> <span class="g">●</span> client <span class="d">working</span>
+ [ ] <span class="d">○</span> docs <span class="d">idle</span>
+
+<span class="d"> space share ⇄ stop sharing · w watch only ⇄ control · x st…</span></pre></div>
         </div>
       </div>
     </div>
@@ -191,13 +215,47 @@ this session a worktree of its own?</span> [y/N] y</pre>
 
       <div class="ability">
         <div>
-          <h3>A board of what each session needs</h3>
-          <p><kbd>ctrl+a</kbd> <kbd>0</kbd> shows your backlog next to every session, in a column for what it needs from you. Write a card for work not started yet; it becomes a session, in a worktree of its own if you like, only when you start it.</p>
+          <h3>A load meter, and a hold for a real break</h3>
+          <p>See when you're stretched across too many agents. A meter under the files turns yellow, then red, when you switch between sessions too often or four agents work at once. Supervising many agents tires in a way of its own. <kbd>ctrl+a</kbd> <kbd>y</kbd> shows why the meter is up, with long stretches without a pause, hours active in a day and changes you have not read; <kbd>ctrl+a</kbd> <kbd>z</kbd> hides the agents and pauses everything for a break, and <kbd>enter</kbd> puts it all back.</p>
         </div>
         <div class="term">
-          <pre><span class="d">Backlog         ▲ Needs you      ● Working        ✓ To review</span>
-□ rate limiter  <span class="w">api         2m</span>   <span class="g">web        12m</span>   <span class="b">docs</span>
-□ dark mode     <span class="d">Bash: npm test</span>   <span class="d">wt · 3 files</span>     <span class="d">2 commits</span></pre>
+          <div class="tp snug"><span class="tp-t">Load</span><pre><span class="w"><i class="k" style="--n:3"></i></span><span class="d">···</span> <span class="w">raised</span><span class="d"> · switches, 1 h</span> </pre></div>
+          <pre><span class="rv"> health  shop · load now: raised (acts in another session…</span>
+
+<span class="d">─ load now · live <i class="k hr" style="--n:40"></i></span>
+ · 4+ agents, 1 h – · raised at 10m
+ ▲ switches, 1 h 12 · high at 20
+<span class="d">   stay longer on one session</span>
+
+<span class="d">─ general workload · not in the load meter <i class="k hr" style="--n:15"></i></span>
+ ▲ no 15-min pause 1h52m · high at 3h
+<span class="d">   a 15-minute pause ends it; z holds everything</span>
+ · active, 24 h 1h52m · raised at 4h
+ ◇ not read 8 · raised at 10</pre>
+        </div>
+      </div>
+
+      <div class="ability">
+        <div>
+          <h3>A board of what each session needs</h3>
+          <p><kbd>ctrl+a</kbd> <kbd>0</kbd> shows your backlog next to every session, grouped by what it needs from you. Write a card for work not started yet; it becomes a session, in a worktree of its own if you like, only when you start it.</p>
+        </div>
+        <div class="term">
+          <pre><span class="rv"> board  2 card(s) · 3 session(s) · 2 wait for you             </span></pre>
+          <div class="tp lit"><pre><span class="d"><i class="k hr" style="--n:2"></i> Backlog (2) <i class="k hr" style="--n:45"></i></span>
+ □ <span class="bo">rate limiter</span>
+<span class="d">   ~/src/shop · Limit each token to 60 requests a minute</span>
+ □ <span class="bo">dark mode</span>
+<span class="d">   ~/src/web</span>
+<span class="d"><i class="k hr" style="--n:2"></i> ▲ Needs you (1) <i class="k hr" style="--n:41"></i></span>
+<span class="rv"> ▲ api                                                   2m </span>
+<span class="d">   claude · ⎇ main · 2 files · › The tests need the network…</span>
+<span class="d"><i class="k hr" style="--n:2"></i> ● Working (1) <i class="k hr" style="--n:43"></i></span>
+ <span class="g">●</span> web                                                  <span class="d">12m</span>
+<span class="d">   codex · ⎇ cart · wt · 3 files</span>
+<span class="d"><i class="k hr" style="--n:2"></i> ✓ To review (1) <i class="k hr" style="--n:41"></i></span>
+ <span class="g">✓</span> docs                                                 <span class="d">20m</span>
+<span class="d">   claude · ⎇ main · 1 file · 2 commits · › Fixed 4 links i…</span></pre></div>
         </div>
       </div>
 
@@ -207,11 +265,21 @@ this session a worktree of its own?</span> [y/N] y</pre>
           <p><kbd>ctrl+a</kbd> <kbd>e</kbd> draws a bar for each session over time, in the colour of what its agent did, and under it a log in words of your answers, messages and notes, with what came of each one and how long agents waited for you.</p>
         </div>
         <div class="term">
-          <pre><span class="d">timeline  12:39 → now · agents waited for you 11m</span>
-api  <span class="g">██████</span><span class="w">███</span><span class="g">███████</span><span class="b">█</span><span class="d">█████</span><span class="g">████</span><span class="w">██</span>
-web  <span class="g">█████████</span><span class="b">█</span><span class="d">███████</span><span class="g">███████</span><span class="r">█</span>
-<span class="d">13:05</span> api ↵ answered “Yes” · it waited 6m
-<span class="d">13:41</span> api › sent review notes → done in 28m, 3 files</pre>
+          <pre><span class="rv"> timeline  14:42 → now, 2h20m, since you were away · agents w…</span>
+<span class="d">              ┊15:00                 ┊16:00                </span><span class="a">▼<i class="k hr" style="--n:2"></i></span>
+<span class="rv"> api ▲  </span><span class="g"><i class="k" style="--n:7"></i></span><span class="w"><i class="k" style="--n:3"></i></span><span class="g"><i class="k" style="--n:8"></i></span><span class="b"><i class="k"></i></span><span class="d"><i class="k" style="--n:4"></i></span><span class="g"><i class="k" style="--n:11"></i></span><span class="b"><i class="k"></i></span><span class="d"><i class="k" style="--n:11"></i></span><span class="g"><i class="k" style="--n:5"></i></span><span class="w"><i class="k" style="--n:3"></i></span>
+ web ●   <span class="g"><i class="k" style="--n:20"></i></span><span class="b"><i class="k"></i></span><span class="d"><i class="k" style="--n:23"></i></span><span class="g"><i class="k" style="--n:9"></i></span>
+<span class="d"><i class="k hr" style="--n:62"></i></span>
+<span class="rv">▸now   api ▲ waits for you 5m                                 </span>
+ now   web <span class="d">●</span> <span class="d">working 20m on “now the cart page”</span>
+<span class="d"><i class="k hr" style="--n:62"></i></span>
+ 16:44 api <span class="a">›</span> typed “fix the 500 on empty orders” → worked 13m…
+ 16:42 web <span class="a">›</span> typed “now the cart page” → working, 20m so far
+ 15:44 api <span class="a">›</span> sent review notes → done in 28m, 3 files
+ 15:08 api <span class="a">↵</span> answered “Yes” · it waited 6m
+ 14:47 web <span class="a">›</span> typed “use the shared Button component” → done i…
+ 14:43 api <span class="a">›</span> typed “add pagination to GET /orders” → done in …
+<span class="d"><i class="k hr" style="--n:2"></i></span> <span class="g"><i class="k"></i></span><span class="d"> working</span> <span class="w"><i class="k"></i></span><span class="d"> waits</span> <span class="d"><i class="k"></i> idle</span> <span class="b"><i class="k"></i></span><span class="d"> done</span> <span class="r"><i class="k"></i></span><span class="d"> failed</span> <span class="d"><i class="k hr" style="--n:18"></i></span></pre>
         </div>
       </div>
 
@@ -221,31 +289,26 @@ web  <span class="g">█████████</span><span class="b">█</span
           <p><kbd>ctrl+a</kbd> <kbd>i</kbd> charts today, the last week or the last month: when you work with agents, how long their turns take, how long they wait for you and sit idle after a turn, how often more than one works at once, and how the agents you run compare.</p>
         </div>
         <div class="term">
-          <pre><span class="d">turns per day</span>
-<span class="d">60 ┤</span>                 <span class="b">███</span>
-<span class="d">   ┤</span> <span class="b">▃▃▃</span>             <span class="b">███</span>
-<span class="d"> 0 ┤</span> <span class="b">███</span>         <span class="b">▅▅▅</span> <span class="b">███</span>
-<span class="d">     Fri Sat Sun Mon Tue</span>
+          <pre><span class="rv"> stats  shop · the last 7 days · 191 turn(s) · 4 session(s)   </span>
+<span class="d">─ turns per day <i class="k hr" style="--n:46"></i></span>
+<span class="d"> 51 ┤ </span>                  <span class="b"><i class="k" style="--n:5"></i></span>
+<span class="d">    ┤ </span><span class="b"><i class="k" style="--n:5;--h:2"></i></span>             <span class="b"><i class="k" style="--n:5"></i></span> <span class="b"><i class="k" style="--n:5"></i></span>       <span class="b"><i class="k" style="--n:5;--h:2"></i></span>
+<span class="d">    ┤ </span><span class="a"><i class="k" style="--n:5"></i></span>             <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span> <span class="b"><i class="k" style="--n:5;--h:5"></i></span> <span class="b"><i class="k" style="--n:5"></i></span>
+<span class="d">    ┤ </span><span class="a"><i class="k" style="--n:5"></i></span>             <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span>
+<span class="d">  0 ┤ </span><span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5;--h:3"></i></span>       <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span> <span class="a"><i class="k" style="--n:5"></i></span>
+<span class="d">      Fri   Sat   Sun   Mon   Tue   Wed   Thu</span>
+<span class="d">      18    19    20    21    22    23    24</span>
 
-<span class="d">agents at once, the most in a day</span>
-<span class="d"> 2 ┤</span> <span class="g">███</span>
-<span class="d"> 1 ┤</span> <span class="g">███</span>         <span class="g">███ ███</span>
-<span class="d">     Fri Sat Sun Mon Tue</span></pre>
-        </div>
-      </div>
+  <span class="a"><i class="k" style="--n:2"></i></span> typed by you  <span class="b"><i class="k" style="--n:2"></i></span> sent by cicoria
 
-      <div class="ability">
-        <div>
-          <h3>A load meter, and a hold for a real break</h3>
-          <p>Supervising many agents tires in a way of its own. A meter under the files counts what you do, switching between sessions and four agents at once, and turns yellow or red. <kbd>ctrl+a</kbd> <kbd>y</kbd> shows why, with long stretches without a pause, hours active in a day and changes you have not read; <kbd>ctrl+a</kbd> <kbd>z</kbd> hides the agents and pauses everything for a break, and <kbd>enter</kbd> puts it all back.</p>
-        </div>
-        <div class="term">
-          <pre><span class="d">─ load now · live ─────────────────────────────────</span>
-<span class="w">▲ raised</span>  acts in another session, last hour   12
-<span class="g">· low</span>     4+ agents at once, last hour        4m
-<span class="d">─ general workload · not in the load meter ────────</span>
-<span class="w">▲ raised</span>  acting without a 15-minute pause  1h52
-<span class="d">◇ near</span>    changed files not read               8</pre>
+<span class="d">─ turn length · median 2m <i class="k hr" style="--n:36"></i></span>
+  &lt;10s    <span class="a"><i class="k"></i></span> <span class="d">2</span>
+  10–30s  <span class="a"><i class="k" style="--n:18"></i></span> <span class="d">28</span>
+  30s–1m  <span class="a"><i class="k" style="--n:21"></i></span> <span class="d">33</span>
+  1–2m    <span class="a"><i class="k" style="--n:22"></i></span> <span class="d">35</span>
+  2–5m    <span class="a"><i class="k" style="--n:40"></i></span> <span class="d">62</span>
+  5–15m   <span class="a"><i class="k" style="--n:18"></i></span> <span class="d">28</span>
+  15m+     <span class="d">0</span></pre>
         </div>
       </div>
     </div>
@@ -263,12 +326,12 @@ web  <span class="g">█████████</span><span class="b">█</span
           <h3>Everything it changed, commits included</h3>
           <p>The changes panel shows what is not committed, or with one key everything since the commit the session started on, so work the agent already committed is still there to read. Under it, the commits it made, each one a key away from its own diff. Diffs open on the whole screen, with search and jumps between hunks.</p>
         </div>
-        <div class="term">
-          <div class="tp"><span class="tp-t">Changes (3) · 2 commits</span><pre><span class="w">M</span> api/orders.go          <span class="g">+42</span> <span class="r">-3</span>
-<span class="g">A</span> api/receipt_test.go    <span class="g">+58</span>
-<span class="w">M</span> openapi.yaml           <span class="g">+24</span></pre></div>
-          <div class="tp lit"><span class="tp-t">Commits (2)</span><pre><span class="hl"><span class="d">e41a07c</span> Document the receipt endpoint  <span class="d">4m</span></span>
-<span class="d">9b2f3d1</span> Add GET /orders/{id}/receipt   <span class="d">9m</span></pre></div>
+        <div class="term fit">
+          <div class="tp snug"><span class="tp-t">Changes (3) · 2 commits ·…</span><pre><span class="w bo">M</span> api/orders.go        <span class="g"> +42</span><span class="r"> -3</span>
+<span class="g">A</span><span class="a">•</span>api/receipt_test.go     <span class="g"> +58</span>
+<span class="w">M</span> openapi.yaml            <span class="g"> +24</span></pre></div>
+          <div class="tp snug"><span class="tp-t">Commits (2)</span><pre> <span class="d bo">e41a07c</span> Document the rece…<span class="d"> 4m</span>
+ <span class="d">9b2f3d1</span> Add GET /orders/{…<span class="d"> 9m</span></pre></div>
         </div>
       </div>
 
@@ -278,16 +341,21 @@ web  <span class="g">█████████</span><span class="b">█</span
           <p>Select lines in a file or a diff and write what you think. When you are done, <kbd>t</kbd> sends every note to the agent together: each file, its lines, the code quoted and your words.</p>
         </div>
         <div class="term">
-          <pre> 41    if tok == "" {
-<span class="w">*</span><span class="hl"> 42        return nil</span>
-<span class="w">*</span><span class="hl"> 43    }</span>
-<span class="d">note on api/auth.go:42-43 ›</span> return an error, the caller ignores nil</pre>
-          <pre><span class="d">Review notes:
+          <pre><span class="rv"> file  api/auth.go                                 ~/src/shop </span>
+  <span class="d">36</span>
+  <span class="d">37 </span><span style="color:#6c6c6c">// check refuses a request with no token.</span>
+  <span class="d">38 </span><span style="color:#5fd7ff">func</span> <span style="color:#afd700">check</span>(<span style="color:#afd700">r</span> <span style="color:#ff005f">*</span><span style="color:#afd700">http</span>.<span style="color:#afd700">Request</span>) <span style="color:#5fd7ff">error</span> {
+  <span class="d">39 </span>    <span style="color:#afd700">tok</span> <span style="color:#ff005f">:=</span> <span style="color:#afd700">r</span>.<span style="color:#afd700">Header</span>.<span style="color:#afd700">Get</span>(<span style="color:#d7d787">"Authorization"</span>)
+  <span class="d">40 </span>    <span style="color:#5fd7ff">if</span> <span style="color:#afd700">tok</span> <span style="color:#ff005f">==</span> <span style="color:#d7d787">""</span> {
+ <span class="a"><i class="k lh"></i></span><span class="d">41 </span>        <span style="color:#5fd7ff">return</span> <span style="color:#5fd7ff">nil</span>
+ <span class="a"><i class="k lh"></i></span><span class="d">42 </span>    }
+ <span class="a">note on api/auth.go:41-42: </span>return an error here<span class="rv"> </span></pre>
+          <pre>Review notes:
 
-api/auth.go:42-43
+api/auth.go:41-42
 &gt;         return nil
-&gt;     }</span>
-return an error, the caller ignores nil</pre>
+&gt;     }
+return an error here</pre>
         </div>
       </div>
 
@@ -296,23 +364,23 @@ return an error, the caller ignores nil</pre>
           <h3>Line up what comes next</h3>
           <p>Stop waiting for a turn to end before you type the next thing. <kbd>ctrl+a</kbd> <kbd>m</kbd> queues a message, and each one goes out when the agent ends its turn. Nothing is sent while it waits for a permission.</p>
         </div>
-        <div class="term">
-          <div class="tp"><span class="tp-t">Queue (2)</span><pre><span class="b">▸</span> then run the linter
-  update the changelog</pre></div>
+        <div class="term fit">
+          <div class="tp snug"><span class="tp-t">Queue (2)</span><pre><span class="a">▸ </span>then run the linter         
+  update the changelog        </pre></div>
         </div>
       </div>
 
       <div class="ability">
         <div>
           <h3>Ask one session about another's work</h3>
-          <p><kbd>ctrl+a</kbd> <kbd>k</kbd> puts your question to another session. Its answer comes back to the session you asked from, with your question and what to do with it, so you stop copying between panes. You can also tell an agent to do it, as in "ask the session api which port it listens on": cicoria gives the agents it launches the tools to message other sessions, and the agent asks your permission for them as for any other tool.</p>
+          <p><kbd>ctrl+a</kbd> <kbd>k</kbd> puts your question to another session. Its answer comes back to the session you asked from, with your question and what to do with it, so you stop copying between panes. An agent that does not report its answers, such as Copilot CLI, cannot be asked. You can also tell an agent to do it, as in "ask the session api which port it listens on": cicoria gives the agents it launches the tools to message other sessions, and the agent asks your permission for them as for any other tool.</p>
         </div>
         <div class="term">
-          <pre><span class="d">I asked the session "api":</span>
-<span class="b">&gt;</span> What does GET /orders return when the cart is empty?
+          <pre>I asked the session "api":
+&gt; What does GET /orders return when the cart is empty?
 
-<span class="d">It answered:</span>
-<span class="b">&gt;</span> A 200 with an empty `items` array, never a 404.
+It answered:
+&gt; A 200 with an empty `items` array, never a 404.
 
 Update the client to handle it.</pre>
         </div>
@@ -326,7 +394,7 @@ Update the client to handle it.</pre>
       <div class="facts">
         <p><b>Every message is yours.</b> An agent gets what you write or queue, or what another agent sends when you tell it to. No workflow runs between agents.</p>
         <p><b>Agents talk only when you say so.</b> A question goes from one session to another when you ask it, or tell an agent to, and every tool call goes through your agent's own permission prompt.</p>
-        <p><b>Nothing runs without you.</b> The agents stop when cicoria closes, and queues come back paused.</p>
+        <p><b>You decide what keeps running.</b> With <a href="docs.html#keep">keep-alive</a> on, agents carry on when the terminal closes. When you quit, they stop, and queues come back paused.</p>
       </div>
     </div>
   </section>
@@ -336,8 +404,8 @@ Update the client to handle it.</pre>
       <h2 id="start" style="margin-bottom:clamp(1.75rem,4vw,2.75rem)">The first minute</h2>
       <ol class="steps">
         <li><div>
-          <p>Install it. You need git and the agents you want to run. It is tested on Linux, has builds for macOS, and runs on Windows in WSL2.</p>
-          <div class="term"><pre>curl -fsSL https://henomis.github.io/cicoria/install.sh | sh</pre></div>
+          <p>Install it. You need git and the agents you want to run. It runs on Linux and macOS, and on Windows in WSL2.</p>
+          <div class="term"><pre>curl -fsSL https://simonevellei.com/cicoria/install.sh | sh</pre></div>
         </div></li>
         <li><div>
           <p>Open it on a project. The first session starts with Claude Code, and what you type goes to the agent.</p>
@@ -354,7 +422,7 @@ cicoria</pre></div>
     <div class="wrap">
       <h2>Start the agents, keep working, and switch to the one that needs you.</h2>
       <div class="install">
-        <code id="install-again">curl -fsSL https://henomis.github.io/cicoria/install.sh | sh</code>
+        <code id="install-again">curl -fsSL https://simonevellei.com/cicoria/install.sh | sh</code>
         <button type="button" data-copy="install-again">Copy</button>
       </div>
     </div>

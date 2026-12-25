@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command cicoria is a terminal workspace for supervising coding agents.
+// Command cicoria is a cockpit for supervising coding agents.
 package main
 
 import (
@@ -33,6 +33,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/henomis/cicoria/internal/acp"
 	"github.com/henomis/cicoria/internal/app"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/ipc"
@@ -40,13 +41,16 @@ import (
 	"github.com/henomis/cicoria/internal/mcp"
 )
 
-const usage = `cicoria — a terminal workspace for supervising coding agents
+const usage = `cicoria — a cockpit for supervising coding agents
 
 Usage:
   cicoria [flags] [directory]   open the workspace of a project (default: .)
   cicoria ls                    list the cicorias kept alive on this machine
   cicoria keep [-config PATH] [-stop-after DURATION] directory
                                 hold cicoria for keep-alive (started by cicoria)
+  cicoria acp -- command...     chat with an agent that speaks the Agent Client
+                                Protocol (started by cicoria for an agent
+                                with acp = true)
   cicoria hook [name]           report an agent hook event (used by agents)
   cicoria mcp -session ID -socket PATH
                                 the MCP server through which an agent messages
@@ -76,6 +80,15 @@ func main() {
 		stop()
 
 		if err != nil {
+			fmt.Fprintln(os.Stderr, "cicoria:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "acp" {
+		if err := acp.Serve(os.Args[2:], version()); err != nil {
 			fmt.Fprintln(os.Stderr, "cicoria:", err)
 			os.Exit(1)
 		}

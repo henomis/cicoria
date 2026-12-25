@@ -1,0 +1,70 @@
+# Runs chosen tests many times on one system and counts how often each
+# fails, to tell a flaky test from a broken one. Started by hand from the
+# Actions tab, or by pushing a branch named flaky/something, which runs the
+# usual tests on macOS. Never on a pull request.
+name: Flaky tests
+
+on:
+  push:
+    branches: ["flaky/**"]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Tests to run, as a go test -run pattern; empty for the usual ones
+      count:
+        description: How many times to run each test
+        default: "20"
+      os:
+        description: The runner
+        type: choice
+        options:
+          - macos-latest
+          - ubuntu-latest
+        default: macos-latest
+
+permissions:
+  contents: read
+
+jobs:
+  flaky:
+    name: flaky (${{ inputs.os || 'macos-latest' }})
+    runs-on: ${{ inputs.os || 'macos-latest' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # The inputs go through the environment, never into the script itself.
+      - name: Run
+        env:
+          RUN: ${{ inputs.run }}
+          COUNT: ${{ inputs.count }}
+        run: |
+          RUN=${RUN:-TestOutputReachesScreen|TestOutputBeforeALateExit|TestPrefixInView|TestFilePaletteOnceFilesShow|TestWorktreePorts|TestBoardCardForQuietAgent|TestOtherWorkspaces|TestTurn$}
+          COUNT=${COUNT:-20}
+          case "$COUNT" in
+          '' | *[!0-9]*) echo "count must be a number" >&2; exit 1 ;;
+          esac
+          # As make test does on macOS: a short temp folder, not under a link.
+          if [ "$(uname)" = Darwin ]; then export TMPDIR=/private/tmp; fi
+          go test -timeout 100m -count "$COUNT" -run "$RUN" -v ./... > out.txt 2>&1 || true
+          {
+            echo "## Runs of each test ($COUNT asked)"
+            echo
+            echo '| Test | Passed | Failed |'
+            echo '|---|---|---|'
+            grep -E '^\s*--- (PASS|FAIL): ' out.txt |
+              awk '{ n[$3]++; if ($2 == "FAIL:") f[$3]++ } END { for (t in n) printf "| %s | %d | %d |\n", t, n[t] - f[t], f[t] }' |
+              sort
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
+      # The whole output, with the screens of each failure.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flaky-${{ inputs.os || 'macos-latest' }}
+          path: out.txt

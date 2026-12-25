@@ -611,6 +611,12 @@ func isShell(a agent.Adapter) bool {
 	return a.Name() == config.Shell
 }
 
+// isACP tells an agent whose chat cicoria draws itself.
+func isACP(a agent.Adapter) bool {
+	_, ok := a.(*agent.ACP)
+	return ok
+}
+
 // sharing returns a session that works in the git work tree of dir, if any.
 // A shell is not one.
 func (m *Model) sharing(dir string) *session.Session {
@@ -1027,12 +1033,13 @@ func (m *Model) askNewSession() tea.Cmd {
 		return m.askDir(m.adapters[0], nil)
 	}
 
-	var items []ui.Item
-	for _, a := range m.adapters {
-		items = append(items, ui.Item{Label: a.Name(), Value: a})
+	prompt := "agent › "
+	// A workspace opens with no session when its default agent is missing.
+	if a := m.adapter(m.cfg.DefaultAgent); len(m.sessions) == 0 && a != nil && agentPath(a, m.cfg, m.dir) == "" {
+		prompt = a.Name() + " is not found: pick an agent › "
 	}
 
-	m.openPalette("agent › ", items)
+	m.pickAgent(prompt, m.adapters, func(a agent.Adapter) any { return a })
 
 	return nil
 }
@@ -1056,7 +1063,17 @@ func (m *Model) askCommand() tea.Cmd {
 	return nil
 }
 
+// filePrompt heads the file palette.
+const filePrompt = "file › "
+
 func (m *Model) askFile() tea.Cmd {
+	m.openPalette(filePrompt, m.fileItems())
+
+	return nil
+}
+
+// fileItems lists the files of the project for the file palette.
+func (m *Model) fileItems() []ui.Item {
 	var items []ui.Item
 
 	for _, f := range slices.Concat(m.files, m.ignored) {
@@ -1065,9 +1082,7 @@ func (m *Model) askFile() tea.Cmd {
 		}
 	}
 
-	m.openPalette("file › ", items)
-
-	return nil
+	return items
 }
 
 func (m *Model) openPalette(prompt string, items []ui.Item) {
@@ -1166,6 +1181,26 @@ func (m *Model) restart() tea.Cmd {
 	return m.start(s)
 }
 
+// unsent says how many queued messages and notes the sessions hold, or ""
+// when they hold none.
+func unsent(sessions []*session.Session) string {
+	queued, notes := 0, 0
+	for _, s := range sessions {
+		queued, notes = queued+len(s.Queue), notes+len(s.Notes)
+	}
+
+	var held []string
+	if queued > 0 {
+		held = append(held, fmt.Sprintf("%d queued message(s)", queued))
+	}
+
+	if notes > 0 {
+		held = append(held, fmt.Sprintf("%d note(s)", notes))
+	}
+
+	return strings.Join(held, " and ")
+}
+
 func (m *Model) askClose() tea.Cmd {
 	s := m.target()
 	if s == nil {
@@ -1182,7 +1217,9 @@ func (m *Model) askClose() tea.Cmd {
 
 		return nil
 	}
-	if s.Status == agent.Exited && len(s.Queue) == 0 {
+
+	drop := unsent(append(m.setupsOf(s), s))
+	if s.Status == agent.Exited && drop == "" {
 		return closeIt()
 	}
 	// What keeps its worktree, if anything, is asked about once its agent
@@ -1196,9 +1233,13 @@ func (m *Model) askClose() tea.Cmd {
 		stop += " and the setup of its worktree"
 	}
 
-	question := fmt.Sprintf("close %s and stop %s?", s.Name, stop)
-	if n := len(s.Queue); n > 0 {
-		question = fmt.Sprintf("close %s, stop %s and drop %d queued message(s)?", s.Name, stop, n)
+	question := fmt.Sprintf("close %s, stop %s and drop %s?", s.Name, stop, drop)
+
+	switch {
+	case drop == "":
+		question = fmt.Sprintf("close %s and stop %s?", s.Name, stop)
+	case s.Status == agent.Exited:
+		question = fmt.Sprintf("close %s and drop %s?", s.Name, drop)
 	}
 
 	m.confirm = &confirm{question: question, yes: closeIt}
@@ -1274,7 +1315,7 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 	working := 0
 
 	for _, s := range m.sessions {
-		if s.Status == agent.Working && s.Adapter.ReportsStatus() {
+		if (s.Status == agent.Working || s.InBackground() != "") && s.Adapter.ReportsStatus() {
 			working++
 		}
 	}
@@ -1291,7 +1332,17 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 	}
 
 	running := len(m.runs) + len(m.leftBehind)
-	if working == 0 && running == 0 {
+	// The setup of a worktree is not saved, nor is what it holds.
+	var setups []*session.Session
+
+	for _, s := range m.sessions {
+		if s.Setup {
+			setups = append(setups, s)
+		}
+	}
+
+	lost := unsent(setups)
+	if working == 0 && running == 0 && lost == "" {
 		return quit()
 	}
 
@@ -1304,10 +1355,16 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 		stopped = append(stopped, fmt.Sprintf("%d command(s) still running", running))
 	}
 
-	m.confirm = &confirm{
-		question: fmt.Sprintf("%s will be stopped. %s", strings.Join(stopped, " and "), question),
-		yes:      quit,
+	var warnings []string
+	if len(stopped) > 0 {
+		warnings = append(warnings, strings.Join(stopped, " and ")+" will be stopped.")
 	}
+
+	if lost != "" {
+		warnings = append(warnings, lost+" of a worktree setup will be lost.")
+	}
+
+	m.confirm = &confirm{question: strings.Join(append(warnings, question), " "), yes: quit}
 
 	return nil
 }

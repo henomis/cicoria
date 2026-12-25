@@ -51,6 +51,18 @@ while read -r cmd arg; do
           read -r ans
           printf 'answer %s\n' "$ans" | cat -v
           hook '{"hook_event_name":"PostToolUse"}' ;;
+    field) hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Which?"}'
+          printf 'Which colour?\n\342\235\257 1. Blue\n  2. Type something else\n'
+          read -r ans
+          printf 'colour %s\n' "$ans" | cat -v
+          hook '{"hook_event_name":"PostToolUse"}' ;;
+    days) hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Which days?"}'
+          printf 'Which days?\n\342\235\257 1. [ ] Mon\n  2. [ ] Tue\n     Next\n'
+          read -r tick
+          printf 'Which days?\n  1. [ ] Mon\n\342\235\257 2. [\342\234\224] Tue\n     Next\n'
+          read -r go
+          printf 'ticked %s then %s\n' "$tick" "$go" | cat -v
+          hook '{"hook_event_name":"PostToolUse"}' ;;
     stop) hook '{"hook_event_name":"Stop"}' ;;
     delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
     after) (sleep 2; hook "$arg") & ;;
@@ -60,6 +72,7 @@ while read -r cmd arg; do
           echo "$how $resume" ;;
     exit) exit 0 ;;
     reply) hook "{\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"$arg\"}" ;;
+    speak)  hook "{\"hook_event_name\":\"MessageDisplay\",\"message_id\":\"m1\",\"index\":${arg%% *},\"delta\":\"${arg#* }\\n\"}" ;;
     fail) hook '{"hook_event_name":"StopFailure"}' ;;
     news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
     edit) echo "hello from the agent" > "$arg"
@@ -112,6 +125,64 @@ while read -r cmd arg; do
     edit) echo "hello from codex" > "$arg"
           hook PostToolUse "\"tool_name\":\"apply_patch\",\"tool_input\":{\"command\":\"*** Begin Patch\\n*** Add File: $arg\\n+hello\\n*** End Patch\"}" ;;
     *)    echo "got $cmd" ;;
+  esac
+done
+`
+
+// fakeGrok stands in for Grok CLI: its hooks come from the agent file it is
+// given, and it stops once more as it exits.
+const fakeGrok = `
+hook() { printf '{"hookEventName":"%s","hook_event_name":"%s","session_id":"conv",%s}' "$1" "$1" "$2" | "$CICORIA_BIN" hook; }
+prev=; for a in "$@"; do [ "$prev" = --agent ] && [ -f "$a" ] && echo "agent file found"; prev=$a; done
+echo "grok ready"
+hook SessionStart '"source":"startup"'
+while read -r cmd arg; do
+  case "$cmd" in
+    work) hook UserPromptSubmit '"prompt":"work"' ;;
+    ask)  hook Notification '"notification_type":"permission_prompt","message":"May I run it?"' ;;
+    stop) hook Stop '"reason":"end_turn","last_assistant_message":"Done."' ;;
+    shutdown) hook Stop '"reason":"shutdown"'
+          echo "shut down" ;;
+    edit) echo "hello from grok" > "$arg"
+          hook PostToolUse "\"cwd\":\"$PWD\",\"tool_name\":\"write\",\"tool_input\":{\"file_path\":\"$arg\"}" ;;
+    *)    echo "got $cmd" ;;
+  esac
+done
+`
+
+// fakeACP is an agent that speaks the Agent Client Protocol: one line of JSON
+// for each message, and nothing on a screen.
+const fakeACP = `
+send() { printf '{"jsonrpc":"2.0",%s}\n' "$1"; }
+update() { send "\"method\":\"session/update\",\"params\":{\"sessionId\":\"conv\",\"update\":{\"sessionUpdate\":$1}}"; }
+say() { update "\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}"; }
+end() { send "\"id\":$turn,\"result\":{\"stopReason\":\"$1\"}"; }
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*) send "\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true},\"authMethods\":[]}" ;;
+    *'"method":"session/new"'*) send "\"id\":$id,\"result\":{\"sessionId\":\"conv\"}" ;;
+    *'"method":"session/load"'*)
+      update '"user_message_chunk","content":{"type":"text","text":"old question"}'
+      update "\"tool_call\",\"toolCallId\":\"o\",\"title\":\"Write main.go\",\"kind\":\"edit\",\"status\":\"completed\",\"locations\":[{\"path\":\"$PWD/main.go\"}]"
+      say "old answer"
+      send "\"id\":$id,\"result\":{}" ;;
+    *'"method":"session/cancel"'*) end cancelled ;;
+    *'"method":"session/prompt"'*)
+      turn=$id
+      text=$(printf '%s' "$line" | sed -n 's/.*"text":"\([^"]*\)".*/\1/p')
+      case "$text" in
+        work) say "on it" ;;
+        edit) update '"tool_call","toolCallId":"t","title":"Write notes.txt","kind":"edit","status":"pending"'
+              send '"id":99,"method":"session/request_permission","params":{"sessionId":"conv","toolCall":{"toolCallId":"t"},"options":[{"optionId":"yes","name":"Allow once","kind":"allow_once"},{"optionId":"no","name":"Reject","kind":"reject_once"}]}' ;;
+        usage) update '"usage_update","used":42000,"size":1000000'; end end_turn ;;
+        fail) send "\"id\":$turn,\"error\":{\"code\":-32603,\"message\":\"the model is away\"}" ;;
+        *)    say "got $text"; end end_turn ;;
+      esac ;;
+    *'"optionId":"yes"'*)
+      echo "hello from acp" > notes.txt
+      update "\"tool_call_update\",\"toolCallId\":\"t\",\"status\":\"completed\",\"locations\":[{\"path\":\"$PWD/notes.txt\"}]"
+      say "Written."; sleep 1; end end_turn ;;
   esac
 done
 `
@@ -175,6 +246,8 @@ func newWorkspace(t *testing.T) *workspace {
 	// Any other command line, which is offered a worktree as an agent is.
 	config += "\n[agents.aider]\ncommand = [\"sh\"]\n"
 	config += fmt.Sprintf("\n[agents.codex]\ncommand = [\"sh\", \"-c\", %q, \"fake-codex\"]\n", fakeCodex)
+	config += fmt.Sprintf("\n[agents.grok]\ncommand = [\"sh\", \"-c\", %q, \"fake-grok\"]\n", fakeGrok)
+	config += fmt.Sprintf("\n[agents.acme]\ncommand = [\"sh\", \"-c\", %q, \"fake-acp\"]\nacp = true\n", fakeACP)
 	must(os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o644))
 	must(os.MkdirAll(filepath.Join(home, "run"), 0o700))
 
@@ -236,10 +309,18 @@ func (w *workspace) see(wants ...string) {
 	w.t.Helper()
 
 	deadline := time.After(10 * time.Second)
+	// The status lines seen while waiting, so a failure shows a message
+	// that came and went, not only the last screen.
+	var status []string
 
 	for {
 		screen := plain(w.tm.String())
 		missing := ""
+
+		lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+		if last := strings.TrimSpace(lines[len(lines)-1]); len(status) == 0 || status[len(status)-1] != last {
+			status = append(status, last)
+		}
 
 		for _, want := range wants {
 			if !strings.Contains(screen, plain(want)) {
@@ -256,7 +337,8 @@ func (w *workspace) see(wants ...string) {
 		case <-w.tm.Updates():
 		case <-time.After(50 * time.Millisecond):
 		case <-deadline:
-			w.t.Fatalf("screen never showed %q; got:\n%s", missing, screen)
+			w.t.Fatalf("screen never showed %q; status lines seen, oldest first:\n  %s\ngot:\n%s",
+				missing, strings.Join(status, "\n  "), screen)
 		}
 	}
 }
@@ -700,6 +782,63 @@ func TestNotifyOn(t *testing.T) {
 	}
 }
 
+// TestDoneAfterBackground checks that a turn that ends with a subagent still
+// at work is not notified as done, and that the one Claude Code ends once the
+// subagent has reported back is.
+func TestDoneAfterBackground(t *testing.T) {
+	w := newWorkspace(t)
+	out := filepath.Join(filepath.Dir(w.dir), "notified")
+	w.set(fmt.Sprintf(`notify_command = ["sh", "-c", "echo $CICORIA_EVENT >> \"$0\"", %q]`, out))
+	w.set(`notify_on = ["done"]`)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+	w.newShell()
+	w.prefix('1')
+	w.see("claude-1 · claude · idle")
+
+	runs := func() string {
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.line(`after {"hook_event_name":"Stop","background_tasks":[{"id":"a","type":"subagent","status":"running"}]}`)
+	w.prefix('2')
+	w.see("○ claude-1", "1 in background")
+	// Longer than a status must hold to be notified.
+	time.Sleep(2 * time.Second)
+
+	if r := runs(); r != "" {
+		t.Fatalf("notified with a subagent at work: %q", r)
+	}
+
+	w.prefix('0')
+	w.see("Working (1)", "idle · 1 in background")
+	w.prefix('0')
+
+	// The subagent is done: Claude Code starts a turn by itself, and ends it.
+	w.prefix('1')
+	w.see("claude-1 · claude · idle · 1 in background")
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.line(`after {"hook_event_name":"Stop","background_tasks":[]}`)
+	w.prefix('2')
+	w.see("✓ claude-1")
+	w.gone("in background")
+
+	deadline := time.Now().Add(10 * time.Second)
+	for runs() == "" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if r := runs(); r != "done\n" {
+		t.Errorf("notified %q, want one done", r)
+	}
+
+	w.quit()
+}
+
 func TestWorkTreeLeftAloneWhileAway(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
@@ -730,11 +869,17 @@ func TestOpenWithTheSystem(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "opened")
 
-	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD $1\" >> %q\n", log)
-	for _, name := range []string{"xdg-open", "open"} {
+	// On WSL the path comes as ./main.go, which is the same file.
+	script := fmt.Sprintf("#!/bin/sh\necho \"$PWD ${1#./}\" >> %q\n", log)
+	for _, name := range []string{"xdg-open", "open", "explorer.exe"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// wslpath -w PATH, leaving the path as it is.
+	if err := os.WriteFile(filepath.Join(bin, "wslpath"), []byte("#!/bin/sh\necho \"$2\"\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 
 	w.env = append(w.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -1668,6 +1813,200 @@ func TestCodex(t *testing.T) {
 	w.quit()
 }
 
+// TestGrok runs a Grok CLI session: its hooks come from the agent file it is
+// given, and the Stop it sends as it exits ends no turn.
+func TestGrok(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText("grok")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("grok in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: grok-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+
+	w.see("agent file found", "grok ready", "grok-1 · grok · idle")
+
+	w.line("work")
+	w.see("grok-1 · grok · working")
+	w.line("ask")
+	w.see("grok-1 · grok · needs input")
+	w.line("edit notes.txt")
+	w.see("grok-1 · grok · working", "? notes.txt")
+
+	// The Stop of an exit ends no turn: what waits in the queue stays.
+	w.queue("next")
+	w.see("Queue (1)")
+	w.line("shutdown")
+	w.see("shut down", "grok-1 · grok · working", "Queue (1)")
+	w.line("stop")
+	w.see("got next", "grok-1 · grok · working")
+	w.line("stop")
+	w.see("grok-1 · grok · idle")
+	w.quit()
+}
+
+// TestACP runs an agent that speaks the Agent Client Protocol: cicoria draws
+// the chat, and its status comes from the protocol.
+func TestACP(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.newACP()
+
+	// esc stops a turn, and what waits in the queue stays.
+	w.line("work")
+	w.see("› work", "on it", "acme-1 · acme · working")
+	w.queue("next")
+	w.see("Queue (1)")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("Stopped.", "acme-1 · acme · idle", "Queue (1)")
+
+	// The end of a turn sends it. Before that, the agent asks and edits.
+	w.line("edit")
+	w.see("Allow? Write notes.txt", "❯ 1. Allow once", "acme-1 · acme · needs input")
+	// The chat takes no answer within a second of the last key typed.
+	time.Sleep(1100 * time.Millisecond)
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("✓ Write notes.txt", "acme-1 · acme · working", "? notes.txt")
+	w.see("Written.", "› next", "got next", "acme-1 · acme · idle")
+	w.gone("Queue (1)")
+
+	w.line("fail")
+	w.see("the model is away", "acme-1 · acme · idle", "acme-1: the turn ended on an error")
+
+	w.gone("─ Usage ─")
+	w.line("usage")
+	w.see("─ Usage ─", "4% · 42k/1M", "acme-1 · acme · idle")
+	w.quit()
+
+	turns := w.turns()
+
+	// The conversation goes on when cicoria opens again. What the agent did
+	// before is on the screen, and is not taken for a turn.
+	w.launch(140, 40)
+	w.see("› old question", "✓ Write main.go", "old answer", "enter sends", "acme-1 · acme · idle")
+
+	w.quit()
+
+	if now := w.turns(); turns == 0 || now != turns {
+		t.Errorf("events of turns in the ledger: %d before, %d after", turns, now)
+	}
+}
+
+// turns counts the events of turns in the ledger, once cicoria has ended.
+func (w *workspace) turns() int {
+	w.t.Helper()
+
+	n := 0
+
+	err := filepath.WalkDir(filepath.Join(filepath.Dir(w.dir), "state"), func(path string, _ os.DirEntry, err error) error {
+		if err != nil || filepath.Base(path) != "events.jsonl" {
+			return err
+		}
+
+		b, err := os.ReadFile(path)
+		n += strings.Count(string(b), `"k":"turn_`)
+
+		return err
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+
+	return n
+}
+
+// newACP adds a session of the ACP agent, and waits until it is ready.
+func (w *workspace) newACP() {
+	w.t.Helper()
+	w.see("claude-1 · claude · idle")
+
+	w.prefix('c')
+	w.see("agent ›")
+	w.typeText("acme")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("acme in directory: ")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.sameTree()
+	w.see("session name: acme-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("enter sends", "acme-1 · acme · idle")
+}
+
+// TestACPAnswersSession sends a question to an ACP agent from another
+// session, which gets what it says.
+func TestACPAnswersSession(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.newACP()
+
+	w.prefix('1')
+	w.see("agent ready")
+	w.prefix('k')
+	w.see("message for ›", "acme-1")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("Ask, and get the answer here")
+	w.tm.SendKey(uv.Key{Code: uv.KeyDown})
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("ask acme-1:")
+	w.line("ping")
+	w.see("then tell claude-1 (optional):")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("acme-1 answered claude-1", `got I asked the session "acme-1":`, "got > got ping")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+}
+
+// TestACPFromTheWeb answers a permission from the page, which can send
+// nothing while the agent is in a turn.
+func TestACPFromTheWeb(t *testing.T) {
+	w := newWorkspace(t)
+	w.set(`web_address = "127.0.0.1:0"`)
+	w.launch(160, 50)
+	w.newACP()
+
+	_, snapshot, _, ask := w.openWeb()
+
+	w.line("edit")
+	snapshot(`"status":"needs input"`, `"question":"Write notes.txt"`, `"prompt":"Allow? Write notes.txt"`,
+		`"choices":["Allow once","Reject","Cancel"]`)
+
+	if code := ask("send", `{"text":"hello"}`); code != http.StatusConflict {
+		t.Errorf("send while it asks: %d", code)
+	}
+
+	if code := ask("choose", `{"text":"Allow once","index":0}`); code != http.StatusNoContent {
+		t.Errorf("choose: %d", code)
+	}
+
+	w.see("✓ Write notes.txt", "Written.")
+	snapshot(`"status":"idle"`, `"answer":"Written."`)
+
+	w.line("edit")
+	snapshot(`"status":"needs input"`, `"choices":["Allow once","Reject","Cancel"]`)
+
+	// Cancel is reached with the arrows.
+	if code := ask("choose", `{"text":"Cancel","index":2}`); code != http.StatusNoContent {
+		t.Errorf("choose: %d", code)
+	}
+
+	snapshot(`"status":"working"`)
+
+	if code := ask("send", `{"text":"hello"}`); code != http.StatusConflict {
+		t.Errorf("send while it works: %d", code)
+	}
+
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("acme-1 · acme · idle")
+	w.quit()
+}
+
 // TestRealAgent embeds the real Claude Code and checks that its hooks reach
 // cicoria. It is a manual check, since it needs a logged-in Claude Code and a
 // folder it already trusts: set CICORIA_E2E_REAL to that folder. No prompt is
@@ -2377,13 +2716,29 @@ func TestKeptCommandsInView(t *testing.T) {
 	w.quit()
 }
 
+// TestFilePaletteOnceFilesShow opens the file palette only once the files
+// panel lists the project. If this passes where TestPrefixInView fails, as on
+// macOS, the palette opened before the files were read.
+func TestFilePaletteOnceFilesShow(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "main.go")
+	w.prefix('/')
+	w.see("file ›")
+	w.typeText("main")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("file  main.go")
+	w.quit()
+}
+
 // TestPrefixInView runs commands from a full-screen file: help and the
 // palettes open over it and go back to it, a reply keeps the file on screen,
 // and the commands that show the workspace leave it.
 func TestPrefixInView(t *testing.T) {
 	w := newWorkspace(t)
 	w.launch(140, 40)
-	w.see("claude-1 · claude · idle")
+	// enter picks a file only once the palette lists it.
+	w.see("claude-1 · claude · idle", "main.go")
 	w.prefix('/')
 	w.see("file ›")
 	w.typeText("main")
@@ -2694,6 +3049,30 @@ func TestWorktreeSetup(t *testing.T) {
 	w.quit()
 }
 
+// quietPorts returns the first of n free ports below those Linux and macOS
+// hand out by themselves, which another program could be given meanwhile.
+func quietPorts(t *testing.T, n int) int {
+	t.Helper()
+
+next:
+	for base := 21000; base+n <= 32768; base += n {
+		for p := base; p < base+n; p++ {
+			l, err := net.Listen("tcp", fmt.Sprintf(":%d", p))
+			if err != nil {
+				continue next
+			}
+
+			_ = l.Close()
+		}
+
+		return base
+	}
+
+	t.Fatalf("no %d free ports in a row", n)
+
+	return 0
+}
+
 // Each session has ports of its own, kept across restarts, which the setup
 // of its worktree shares. The teardown runs before a worktree is removed,
 // and one that fails keeps it. A setup that failed closes with its session.
@@ -2701,17 +3080,7 @@ func TestWorktreePorts(t *testing.T) {
 	w := newWorkspace(t)
 	home := filepath.Dir(w.dir)
 
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	base := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-
-	if base+10 > 65535 {
-		base -= 10
-	}
+	base := quietPorts(t, 4)
 
 	w.set(fmt.Sprintf("port_base = %d\nports_per_session = 2", base))
 	// Out of the worktree, which a file it does not ignore would keep.
@@ -2800,7 +3169,9 @@ func TestWorktreePorts(t *testing.T) {
 	closeIt("second")
 	w.see("open a shell in the worktree second? it is kept: its teardown failed: exit status 4: containers still up")
 	w.typeText("n")
-	w.see("worktree kept at", "its teardown failed: exit status 4: containers still up")
+	// The end of the reason can go past the status line when the path is
+	// long, as under macOS's /private/tmp.
+	w.see("worktree kept at", "its teardown failed: exit status 4")
 
 	if _, err = os.Stat(tree); err != nil {
 		t.Error(err)
@@ -3064,13 +3435,15 @@ func TestShellIsNotAtWork(t *testing.T) {
 	w.quit()
 }
 
-// TestWebCockpit opens the web cockpit, follows a session from a client
-// that opened its link, and directs the agent from there.
-func TestWebCockpit(t *testing.T) {
-	w := newWorkspace(t)
-	w.set(`web_address = "127.0.0.1:0"`)
-	w.launch(160, 50)
-	w.see("claude-1 · claude · idle")
+// openWeb opens the web cockpit, which shares the session on screen, and
+// returns its address, a wait for a snapshot of that session, another for its
+// conversation, and a way to ask something of it.
+func (w *workspace) openWeb() (
+	base string, snapshot func(wants ...string) string, conversation func(wants ...string),
+	ask func(kind, body string) int,
+) {
+	t := w.t
+	t.Helper()
 
 	w.prefix('v')
 	w.see("Web cockpit", "[x]", "only this machine can open it", "http://127.0.0.1:")
@@ -3085,7 +3458,8 @@ func TestWebCockpit(t *testing.T) {
 	w.see("↗", "web")
 
 	u, _ := url.Parse(link)
-	base, token := "http://"+u.Host, strings.TrimPrefix(u.Fragment, "t=")
+	token := strings.TrimPrefix(u.Fragment, "t=")
+	base = "http://" + u.Host
 
 	get, _ := http.NewRequest(http.MethodGet, base+"/events", nil)
 	get.Header.Set("Authorization", "Bearer "+token)
@@ -3094,14 +3468,15 @@ func TestWebCockpit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = events.Body.Close() }()
+
+	t.Cleanup(func() { _ = events.Body.Close() })
 
 	stream := bufio.NewScanner(events.Body)
 	stream.Buffer(nil, 1<<20)
 
 	var id string
 	// snapshot waits for an event that has every one of the texts.
-	snapshot := func(wants ...string) string {
+	snapshot = func(wants ...string) string {
 		t.Helper()
 
 		deadline := time.Now().Add(10 * time.Second)
@@ -3129,7 +3504,7 @@ func TestWebCockpit(t *testing.T) {
 
 		return ""
 	}
-	ask := func(kind, body string) int {
+	ask = func(kind, body string) int {
 		t.Helper()
 
 		req, _ := http.NewRequest(http.MethodPost, base+"/api/sessions/"+id+"/"+kind, strings.NewReader(body))
@@ -3144,6 +3519,62 @@ func TestWebCockpit(t *testing.T) {
 
 		return r.StatusCode
 	}
+
+	// conversation looks at the session until its conversation has had every
+	// one of the texts, in order.
+	conversation = func(wants ...string) {
+		t.Helper()
+
+		req, _ := http.NewRequest(http.MethodGet, base+"/events?watch="+id, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+
+		r, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatal(doErr)
+		}
+		defer func() { _ = r.Body.Close() }()
+
+		stop := time.AfterFunc(10*time.Second, func() { _ = r.Body.Close() })
+		defer stop.Stop()
+
+		lines := bufio.NewScanner(r.Body)
+		lines.Buffer(nil, 1<<20)
+
+		got := ""
+
+		for lines.Scan() {
+			if lines.Text() != "event: thread" || !lines.Scan() {
+				continue
+			}
+
+			got += lines.Text()
+
+			rest, all := got, true
+			for _, want := range wants {
+				_, after, found := strings.Cut(rest, want)
+				rest, all = after, all && found
+			}
+
+			if all {
+				return
+			}
+		}
+
+		t.Fatalf("the conversation lacks one of %q:\n%s", wants, got)
+	}
+
+	return base, snapshot, conversation, ask
+}
+
+// TestWebCockpit opens the web cockpit, follows a session from a client
+// that opened its link, and directs the agent from there.
+func TestWebCockpit(t *testing.T) {
+	w := newWorkspace(t)
+	w.set(`web_address = "127.0.0.1:0"`)
+	w.launch(160, 50)
+	w.see("claude-1 · claude · idle")
+
+	base, snapshot, conversation, ask := w.openWeb()
 	post := func(kind, body string) {
 		t.Helper()
 
@@ -3163,6 +3594,13 @@ func TestWebCockpit(t *testing.T) {
 	post("send", `{"text":"reply all-done"}`)
 	snapshot(`"answer":"all-done"`, `"status":"idle"`)
 
+	// What it says as it works joins the conversation, its pieces in order
+	// however they come.
+	w.line("speak 1 Found it.")
+	w.line("speak 0 Looking.")
+	conversation(`"kind":"user","text":"hello web"`, `"html":"\u003cp\u003eall-done\u003c/p\u003e\n"`,
+		`"html":"\u003cp\u003eLooking.\nFound it.\u003c/p\u003e\n"`)
+
 	// A question drawn as a menu is answered with one of its choices, and
 	// only if it is still the one on the screen.
 	w.line("menu")
@@ -3181,6 +3619,31 @@ func TestWebCockpit(t *testing.T) {
 	post("choose", `{"text":"No, and tell me what to do","index":1}`)
 	w.see("answer ^[[B")
 	snapshot(`"status":"working"`)
+	w.line("stop")
+	snapshot(`"status":"idle"`)
+
+	// A choice that is a field takes the words of the page, and needs them.
+	w.line("field")
+	snapshot(`"choices":["Blue","Type something else"]`)
+
+	if code := ask("choose", `{"text":"Type something else","index":1}`); code != http.StatusConflict {
+		t.Errorf("a field with no words: %d", code)
+	}
+
+	post("choose", `{"text":"Type something else","index":1,"words":"Violet\nlike chicory"}`)
+	w.see("colour ^[[BViolet like chicory")
+	w.line("stop")
+	snapshot(`"status":"idle"`)
+
+	// Of several answers one is ticked, which answers nothing yet, and then
+	// what is ticked is sent.
+	w.line("days")
+	snapshot(`"choices":["[ ] Mon","[ ] Tue","Next"]`)
+	post("choose", `{"text":"[ ] Tue","index":1}`)
+	snapshot(`"choices":["[ ] Mon","[x] Tue","Next"]`)
+	post("choose", `{"text":"Next","index":2}`)
+	w.see("ticked ^[[B then ^[[B")
+	conversation(`"kind":"answer","text":"Violet like chicory"`, `"kind":"answer","text":"Tue"`)
 	w.line("stop")
 	snapshot(`"status":"idle"`)
 
@@ -3627,7 +4090,7 @@ func TestSettingsPage(t *testing.T) {
 	}
 
 	w.env = append(w.env, "VISUAL=", "EDITOR="+editor)
-	w.launch(140, 52)
+	w.launch(140, 80)
 	w.see("claude-1 · claude · idle")
 	w.prefix('S')
 	w.see("settings  "+path, "animations", "aider", "yours", "e edit config.toml")

@@ -372,6 +372,9 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		lines := []string{""}
 		if s.Err != nil {
 			lines = append(lines, ui.Bad.Render("  could not start: "+s.Err.Error()))
+			if cmd := m.missingCommand(s); cmd != "" {
+				lines = append(lines, "", "  "+m.installHint(cmd))
+			}
 		}
 
 		if inner == box {
@@ -391,7 +394,7 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 		return ui.Block(lines, inner.w, inner.h)
 	}
 
-	status := s.Status.String()
+	status := s.StatusText()
 	if s.Stalled(time.Now()) {
 		status += "?"
 	}
@@ -410,12 +413,32 @@ func (m *Model) renderPane(s *session.Session, box, inner rect, focused bool) []
 	return ui.Box(paneTitle(head, tilde(s.Dir), branch, box.w-6), lines, box.w, box.h, focused)
 }
 
+// missingCommand is the command of a session that could not start because it
+// is not installed, or "".
+func (m *Model) missingCommand(s *session.Session) string {
+	if s.Err == nil || agentPath(s.Adapter, m.cfg, s.Dir) != "" {
+		return ""
+	}
+
+	return argv(s.Adapter, m.cfg)[0]
+}
+
+// installHint says what to do about a command that is not found.
+func (m *Model) installHint(cmd string) string {
+	return fmt.Sprintf("%s is not found — install it, or %s c picks another agent", cmd, m.cfg.Prefix)
+}
+
 // paneTitle heads the agent pane with the session, its directory and the
 // branch that directory is on, in the room there is. The directory gives way
 // first, keeping its end, then the branch, and what is left of the directory
 // last.
 func paneTitle(head, dir, branch string, room int) string {
 	if branch == "" {
+		// The end of a path says more than its start.
+		if free, w := room-ansi.StringWidth(head+" · "), ansi.StringWidth(dir); w > free && free > 1 {
+			dir = "…" + ansi.TruncateLeft(dir, w-free+1, "")
+		}
+
 		return head + " · " + dir
 	}
 
@@ -543,7 +566,13 @@ func (m *Model) renderSessions(r rect) []string {
 		}
 		// How long it has been so and its project go at the right edge, as
 		// far as there is room: the time first.
-		for _, tail := range []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)} {
+		tails := []string{strings.TrimSpace(lasting(s) + " " + filepath.Base(s.Dir)), lasting(s)}
+		if b := s.InBackground(); b != "" {
+			// The mark says idle where there is no room for the word.
+			tails = append([]string{s.StatusText(), b}, tails...)
+		}
+
+		for _, tail := range tails {
 			if tail != "" && ansi.StringWidth(row)+ansi.StringWidth(tail)+1 < r.w-3 {
 				row = ui.Fit(row, r.w-3-ansi.StringWidth(tail)) + ui.Dim.Render(tail)
 				break
@@ -840,6 +869,8 @@ func (m *Model) renderHelp() []string {
 		"",
 	)
 	lines = append(lines, helpSessions(p)...)
+	lines = append(lines, helpScreen(p)...)
+	lines = append(lines, helpACP()...)
 	lines = append(lines, helpPanels(p)...)
 	// The text scrolls when it is longer than the screen.
 	height := max(m.height-1, 2)
@@ -1032,7 +1063,9 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		}
 	default:
 		if s := m.current(); s != nil {
-			if s.Status == agent.Exited {
+			if cmd := m.missingCommand(s); cmd != "" {
+				left = append(left, m.installHint(cmd))
+			} else if s.Status == agent.Exited {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
 
@@ -1062,7 +1095,8 @@ const hintEscBack = "esc back"
 func helpSessions(p string) []string {
 	return []string{
 		ui.Bold.Render("  New session"),
-		"    pick the agent, the directory it works in and a name: tab completes the",
+		"    pick the agent, the directory it works in and a name. The agents that",
+		"    are not installed come last, marked not found. tab completes the",
 		"    directory, ctrl+w deletes a path component, ctrl+u clears. When several",
 		"    directories match, tab lists them above the prompt, and tab again shows",
 		"    the next ones. The side panels follow the session on screen.",
@@ -1075,6 +1109,12 @@ func helpSessions(p string) []string {
 		"    keep it: once its agent has ended, y removes it anyway when that loses",
 		"    changes or commits, and opens a shell there otherwise, to fix it.",
 		"",
+		ui.Bold.Render("  Background work"),
+		"    \"idle · 1 in background\" says Claude Code ended its turn with a subagent",
+		"    or a workflow still running. It counts as done, with a ✓ and a notice,",
+		"    only once they have reported back and its last turn ends. Quitting",
+		"    before that asks first.",
+		"",
 		ui.Bold.Render("  Run a command"),
 		"    " + p + " ! runs a command in the directory of the session on screen.",
 		"    tab completes a path and, when several match, lists them above the",
@@ -1084,10 +1124,11 @@ func helpSessions(p string) []string {
 		ui.Bold.Render("  Fork"),
 		"    " + p + " C starts a new session that goes on from a copy of the",
 		"    conversation of the one on screen, in its directory or a new worktree.",
-		"    Claude Code and Codex CLI only, once the session has a conversation.",
-		"    The queue, notes and description stay with the first session. Until",
-		"    the fork has its first message, opening it again copies the",
-		"    conversation as it is then. A fork goes in the group of its session.",
+		"    Claude Code, Codex CLI and Grok CLI only, once the session has a",
+		"    conversation. The queue, notes and description stay with the first",
+		"    session. Until the fork has its first message, opening it again",
+		"    copies the conversation as it is then. A fork goes in the group of",
+		"    its session.",
 		"",
 		ui.Bold.Render("  Descriptions"),
 		"    a session can have a description, of any length. While the sessions",
@@ -1116,13 +1157,14 @@ func helpSessions(p string) []string {
 		"    session), 4 or more agents at once. " + p + " y shows the rules and the",
 		"    numbers behind them, and, not in the meter, a long stretch without a",
 		"    pause, hours active in a day and changed files you have not read:",
-		"    h/l time · z hold. The numbers are guesses, or sourced in the README.",
+		"    h/l time · z hold. The guide gives the source of each number, or calls",
+		"    it a guess.",
 		"    " + p + " z holds everything for a break of 15 minutes: queues pause, no",
 		"    notification, the web cockpit stops, the agents go out of sight, and",
 		"    what is in your head is written down on the hold screen. Agents mid-turn",
 		"    finish. enter ends it and puts everything back as it was: the queues",
-		"    resume and the cockpit starts again, the same sessions shared. " + p + " e",
-		"    shows what happened meanwhile.",
+		"    resume and the web cockpit starts again, the same sessions shared.",
+		"    " + p + " e shows what happened meanwhile.",
 		"    A 4th agent at once is warned of before it starts.",
 		"    In the changes panel a • after the mark, as M•api.go, marks a file the",
 		"    agent changed since you last read its diff (5 s on screen, or a",
@@ -1134,8 +1176,17 @@ func helpSessions(p string) []string {
 		"    full the context is and how much of each usage limit is used, with how",
 		"    long until it resets, under the model and effort. cicoria is",
 		"    the agent's status line, to get the numbers, so your own is not shown.",
-		"    usage = false hides the box and keeps yours.",
+		"    usage = false hides the box and keeps yours. Grok CLI reports no",
+		"    usage, so its sessions have no box. An ACP agent has a box with its",
+		"    context alone, when it reports it.",
 		"",
+	}
+}
+
+// helpScreen is the part of help about workspaces, updates and what is on
+// screen.
+func helpScreen(p string) []string {
+	return []string{
 		ui.Bold.Render("  Workspaces"),
 		"    sessions are saved for the directory cicoria was opened on, wherever they",
 		"    work, and only come back when it is opened on that directory again.",
@@ -1159,6 +1210,21 @@ func helpSessions(p string) []string {
 	}
 }
 
+// helpACP is the part of help about the chat cicoria draws.
+func helpACP() []string {
+	return []string{
+		ui.Bold.Render("  ACP agents"),
+		"    cicoria draws the chat with an agent that has acp = true in the settings.",
+		"    enter sends · esc stops the agent · ctrl+c stops it or clears the message",
+		"    ctrl+d closes the chat when the message is empty. A question is answered",
+		"    with up/down and enter, or a digit. These wait until you have not typed",
+		"    for a second, so that a message you are writing answers nothing. While an",
+		"    earlier conversation opens, esc starts a new one instead. An ACP agent",
+		"    cannot be forked.",
+		"",
+	}
+}
+
 // helpPanels is the part of help about the queue, the board, the web
 // cockpit, the panels and the full-screen view.
 func helpPanels(p string) []string {
@@ -1172,7 +1238,7 @@ func helpPanels(p string) []string {
 		"    " + p + " k queues a message for another session, or asks it: what its",
 		"    agent says at the end of that turn comes back to this session with your",
 		"    question, and with what you want done with the answer, if you say so.",
-		"    Claude Code and Codex CLI can be asked.",
+		"    Claude Code, Codex CLI, Grok CLI and ACP agents can be asked.",
 		"",
 		ui.Bold.Render("  Board"),
 		"    " + p + " 0 shows the backlog, and every session in the column of what it",
@@ -1189,8 +1255,9 @@ func helpPanels(p string) []string {
 		"",
 		ui.Bold.Render("  Web cockpit"),
 		"    " + p + " v starts a web server and shows its link as a QR code, to open on a",
-		"    phone. The page shows the shared sessions: their status, last answer,",
-		"    screen, changes and queue, and sends or queues messages and answer keys.",
+		"    phone. The page shows the shared sessions: the conversation, the screen,",
+		"    the changes and the queue. There you answer the agent's questions with a",
+		"    tap, and send or queue messages. The conversation is not kept on disk.",
 		"    In its box: space share ⇄ stop sharing · x stop the cockpit · esc close.",
 		"    Shared sessions are marked ↗. web_address says where it listens;",
 		"    web_cert and web_key make it HTTPS. A session shared to watch shows",
@@ -1231,6 +1298,7 @@ func helpPanels(p string) []string {
 		"    a note is a remark on one or more lines of a file or diff. They wait,",
 		"    marked with * in the margin, until you send them: together, as one",
 		"    message with the file, the lines and their text, at once or through the",
-		"    queue.",
+		"    queue. A session with notes not sent stays when its agent exits, and",
+		"    closing it by hand asks first.",
 	}
 }

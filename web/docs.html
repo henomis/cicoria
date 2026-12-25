@@ -3,8 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cicoria guide</title>
+<title>cicoria guide: run Claude Code, Codex and Copilot CLI side by side</title>
 <meta name="description" content="How cicoria works and how to use it: sessions, status, review, the queue, agent integrations, configuration and the files it keeps.">
+<link rel="canonical" href="https://simonevellei.com/cicoria/docs.html">
+<meta property="og:site_name" content="cicoria">
+<meta property="og:title" content="cicoria guide: run Claude Code, Codex and Copilot CLI side by side">
+<meta property="og:description" content="How cicoria works and how to use it: sessions, status, review, the queue, agent integrations, configuration and the files it keeps.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://simonevellei.com/cicoria/docs.html">
+<meta property="og:image" content="https://simonevellei.com/cicoria/demo.jpg">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="cicoria in a terminal: two Claude Code sessions in a split, one at work in its own git worktree, beside the sessions, files and changes panels">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="cicoria guide: run Claude Code, Codex and Copilot CLI side by side">
+<meta name="twitter:description" content="How cicoria works and how to use it: sessions, status, review, the queue, agent integrations, configuration and the files it keeps.">
+<meta name="twitter:image" content="https://simonevellei.com/cicoria/demo.jpg">
+<meta name="twitter:image:alt" content="cicoria in a terminal: two Claude Code sessions in a split, one at work in its own git worktree, beside the sessions, files and changes panels">
 <meta name="theme-color" content="#4f63e8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f63e8'/%3E%3Cg fill='%23fff'%3E%3Cpath id='p' d='M14.5 12.5 14.2 4.6 15.1 3.6 16 4.4 16.9 3.6 17.8 4.6 17.5 12.5z'/%3E%3Cuse href='%23p' transform='rotate(40 16 16)'/%3E%3Cuse href='%23p' transform='rotate(80 16 16)'/%3E%3Cuse href='%23p' transform='rotate(120 16 16)'/%3E%3Cuse href='%23p' transform='rotate(160 16 16)'/%3E%3Cuse href='%23p' transform='rotate(200 16 16)'/%3E%3Cuse href='%23p' transform='rotate(240 16 16)'/%3E%3Cuse href='%23p' transform='rotate(280 16 16)'/%3E%3Cuse href='%23p' transform='rotate(320 16 16)'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='3.2' fill='%231e1f2e'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -74,11 +89,13 @@
         <ol>
           <li><a href="#hooks">How status is known</a></li>
           <li><a href="#agents">Agent integrations</a></li>
+          <li><a href="#acp">ACP agents</a></li>
           <li><a href="#resume">Conversations</a></li>
           <li><a href="#configure">Configuration</a></li>
           <li><a href="#disk">Files and environment</a></li>
           <li><a href="#trouble">Troubleshooting</a></li>
           <li><a href="#develop">Develop</a></li>
+          <li><a href="#name">The name</a></li>
         </ol>
       </div>
     </div>
@@ -87,13 +104,13 @@
   <main class="doc" id="main">
     <header>
       <h1>The cicoria guide</h1>
-      <p>cicoria runs coding agents in pseudo-terminals and draws, around the one on screen, its sessions, files, changes and message queue. This guide covers every feature, and how cicoria learns what an agent is doing.</p>
+      <p>cicoria runs your coding agents side by side, shows which one needs you and what each one changed, and helps you keep your attention where it counts. This guide covers every feature, and how cicoria learns what an agent is doing.</p>
     </header>
 
 
     <section id="install">
       <h2>Install</h2>
-      <pre>curl -fsSL https://henomis.github.io/cicoria/install.sh | sh</pre>
+      <pre>curl -fsSL https://simonevellei.com/cicoria/install.sh | sh</pre>
       <p>The <a href="install.sh">script</a> downloads the latest <a href="https://github.com/henomis/cicoria/releases">release</a> for your system (Linux and macOS, x86_64 and arm64), checks it against the checksums of the release and puts <code>cicoria</code> in <code>~/.local/bin</code>. Running it again updates cicoria.</p>
       <p>When it starts, a released cicoria asks GitHub for the latest release, and the status line says when a newer one is out. It does not update itself. <code>update_check = false</code> in the settings stops it asking.</p>
       <div class="table"><table>
@@ -108,12 +125,12 @@
       <h3>Requirements</h3>
       <ul>
         <li><code>git</code>, for the changes panel, the diffs and worktrees.</li>
-        <li>The agents you want to run: <code>claude</code> (the default), <code>copilot</code>, <code>codex</code>, or any other command line.</li>
-        <li>A Unix-like system. cicoria is developed and tested on Linux; the macOS builds have not been tried on a Mac yet.</li>
+        <li>The agents you want to run: <code>claude</code> (the default), <code>copilot</code>, <code>codex</code>, <code>grok</code>, or any other command line.</li>
+        <li>Linux or macOS. The tests run on both.</li>
         <li>For desktop notifications, <code>notify-send</code>, or <code>osascript</code> on macOS. They are skipped where neither is there.</li>
       </ul>
       <h3>Windows</h3>
-      <p>cicoria runs in <a href="https://learn.microsoft.com/windows/wsl/">WSL2</a>, with the archive for Linux. Install it, <code>git</code> and the agents inside the distribution, and keep the project in its file system rather than under <code>/mnt/c</code>, where git is slow. <kbd>o</kbd> opens a file with its Windows program through <code>explorer.exe</code>. Notifications need <code>notify-send</code> and a notification service in the distribution.</p>
+      <p>cicoria runs in <a href="https://learn.microsoft.com/windows/wsl/">WSL2</a>, with the archive for Linux. Install it, <code>git</code> and the agents inside the distribution, and keep the project in its file system rather than under <code>/mnt/c</code>, where git is slow. <kbd>o</kbd> opens a file with its Windows program through <code>explorer.exe</code>. Notifications need <code>notify-send</code> and a notification service in the distribution, and are skipped without them.</p>
     </section>
 
     <section id="run">
@@ -123,7 +140,7 @@ cicoria ~/src/app                    <span class="c"># or on another one</span>
 cicoria -config ./my.toml ~/src/app  <span class="c"># with another settings file</span>
 cicoria -version                     <span class="c"># which version this is</span>
 cicoria -keep                        <span class="c"># keep cicoria running when the terminal closes</span></pre>
-      <p>The first time, one session starts with the default agent. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
+      <p>The first time, one session starts with the default agent. When that agent is not installed, cicoria asks which agent to start instead: the installed ones come first, and the others are marked <code>not found</code>. <kbd>esc</kbd> leaves the workspace empty, and <kbd>ctrl+a</kbd> <kbd>c</kbd> starts a session later. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
       <p>The binary has a second command, <code>cicoria hook</code>, which the agents' hooks call. You never run it yourself; see <a href="#hooks">How status is known</a>.</p>
     </section>
 
@@ -134,13 +151,13 @@ cicoria -keep                        <span class="c"># keep cicoria running when
         <tbody>
           <tr><td>Workspace</td><td>The directory cicoria was opened on. Its sessions are saved for it and come back the next time it is opened.</td></tr>
           <tr><td>Session</td><td>One agent working in one directory, in a terminal of its own. One workspace can hold sessions from several projects.</td></tr>
-          <tr><td>Agent</td><td>The command line a session runs: Claude Code, Copilot CLI, Codex CLI, a shell, or anything you configure.</td></tr>
+          <tr><td>Agent</td><td>The command line a session runs: Claude Code, Copilot CLI, Codex CLI, Grok CLI, an <a href="#acp">ACP agent</a>, a shell, or anything you configure.</td></tr>
           <tr><td>Turn</td><td>What an agent does between a message and the moment it waits again. Integrated agents report when a turn ends; queued messages go out then.</td></tr>
           <tr><td>Base</td><td>The commit the session's work tree was on when the session was created. The changes of a session are counted from it.</td></tr>
           <tr><td>Prefix</td><td>The key, <kbd>ctrl+a</kbd> by default, that makes the next key a cicoria command instead of input for the agent.</td></tr>
         </tbody>
       </table></div>
-      <div class="note"><p>cicoria is an interface for you, not an orchestrator. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does.</p></div>
+      <div class="note"><p>cicoria is an interface for you, not an orchestrator. It does not run workflows between agents. Every message an agent gets is one you write or queue, or one another agent sends when you tell it to, and they stop when cicoria closes. With <a href="#keep">keep-alive</a> on, cicoria does not close when its terminal does.</p></div>
     </section>
 
 
@@ -182,13 +199,13 @@ cicoria -keep                        <span class="c"># keep cicoria running when
           <tr><td>b</td><td>Show or hide the side panels</td></tr>
           <tr><td>[ ]</td><td>Show or hide the left, the right panels</td></tr>
           <tr><td>space</td><td>Command palette: every command, by name</td></tr>
-          <tr><td>?</td><td>Help. <kbd>j</kbd> <kbd>k</kbd>, <kbd>space</kbd> <kbd>b</kbd>, <kbd>g</kbd> <kbd>G</kbd> and the wheel scroll it; any other key closes it</td></tr>
+          <tr><td>?</td><td>Help. <kbd>j</kbd> <kbd>k</kbd> or the arrows, <kbd>space</kbd> <kbd>f</kbd> <kbd>pgdn</kbd> and <kbd>b</kbd> <kbd>pgup</kbd>, <kbd>g</kbd> <kbd>G</kbd> or <kbd>home</kbd> <kbd>end</kbd> and the wheel scroll it; any other key closes it</td></tr>
           <tr><td>q</td><td>Quit</td></tr>
           <tr><td>D</td><td>Detach: give the terminal back and leave cicoria running; only with <a href="#keep">keep-alive</a></td></tr>
           <tr><td>ctrl+a</td><td>Send <kbd>ctrl+a</kbd> itself to the agent</td></tr>
         </tbody>
       </table></div>
-      <p>The prefix works in the full-screen file and diff view too. <kbd>t</kbd>, <kbd>/</kbd>, <kbd>space</kbd> and <kbd>?</kbd> open over the file. <kbd>a</kbd>, <kbd>d</kbd>, <kbd>r</kbd>, <kbd>x</kbd>, <kbd>q</kbd>, <kbd>,</kbd> and <kbd>m</kbd> keep it on screen while they reply, ask, restart the session or, for <kbd>d</kbd>, show a diff in its place. The other commands go back to the workspace.</p>
+      <p>The prefix works in the full-screen file and diff view too. <kbd>t</kbd>, <kbd>/</kbd>, <kbd>space</kbd> and <kbd>?</kbd> open over the file. <kbd>a</kbd>, <kbd>d</kbd>, <kbd>r</kbd>, <kbd>x</kbd>, <kbd>q</kbd>, <kbd>,</kbd> and <kbd>m</kbd> keep it on screen while they reply, ask, restart the session or, for <kbd>d</kbd>, show a diff in its place; going to another session, closing the one on screen or quitting leaves it. The other commands go back to the workspace.</p>
       <p>The same letter means the same thing everywhere: <kbd>d</kbd> opens a diff, <kbd>x</kbd> deletes or closes, <kbd>o</kbd> opens with the system's program, <kbd>m</kbd> queues, <kbd>t</kbd> sends notes, <kbd>,</kbd> renames, <kbd>r</kbd> restarts. Moving follows vim and less, so <kbd>q</kbd> and <kbd>esc</kbd> both go back.</p>
       <h3>Scrollback</h3>
       <p>The wheel and <kbd>pgup</kbd>/<kbd>pgdn</kbd> scroll back through what has left the agent's screen, and the pane's title says how many lines back you are. Typing returns to the end. An agent that reads the mouse itself, or takes the whole screen as an editor does, gets the wheel and the keys instead.</p>
@@ -202,7 +219,7 @@ cicoria -keep                        <span class="c"># keep cicoria running when
         <li>The directory, starting from the one of the session on screen. <kbd>tab</kbd> completes, <kbd>ctrl+w</kbd> deletes a path component, <kbd>ctrl+u</kbd> clears; <code>~</code> and relative paths work. When several directories match, <kbd>tab</kbd> lists them above the prompt; when they do not all fit, <kbd>tab</kbd> again shows the next ones, and the first again after the last.</li>
         <li>A name. A free one, such as <code>claude-2</code>, is offered and <kbd>enter</kbd> accepts it.</li>
       </ul>
-      <p><kbd>ctrl+a</kbd> <kbd>C</kbd> forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code and Codex CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>C</kbd> forks the session on screen: a new session of the same agent goes on from a copy of its conversation. It starts in the same directory, or in a new worktree of it, and asks only about the worktree and a name. The first session keeps its conversation as it was. A busy session can be forked too: the copy has what the agent has saved so far. Only Claude Code, Codex CLI and Grok CLI can fork, and only once the session has a conversation, after its first message. The queue, notes and description stay with the first session. Until the fork has its first message, opening it again copies the conversation as it is then.</p>
       <p>The title of the agent pane names the session, its agent, its status, its directory and the git branch that directory is on, or the commit when it is on no branch. It follows a branch the agent switches to. In a narrow pane a long branch is cut in the middle and the directory keeps its end.</p>
       <h3>Descriptions</h3>
       <p>A name such as <code>PROJ-1234</code> does not say what a session is about; its description does, and can be as long as you like. While the sessions panel has the keys (<kbd>ctrl+a</kbd> <kbd>s</kbd>, or a click on a session), the description of the session under the cursor is shown in place of the files panel, and follows the cursor. It stays until you leave the panel, with <kbd>enter</kbd>, <kbd>esc</kbd> or <kbd>tab</kbd>, and then the files come back. No agent is covered or changes size. With no session described, the files stay.</p>
@@ -211,9 +228,9 @@ cicoria -keep                        <span class="c"># keep cicoria running when
       <p>Sessions can be kept in groups, one level deep. Press <kbd>g</kbd> on a session in the sessions panel, or pick "Put session in a group" in the palette, and pick a group, No group to take it out, or New group… to type a name. With no group yet, <kbd>g</kbd> asks for the name straight away. A group with no sessions left is gone. Sessions in no group stay at the top.</p>
       <p>A group is a header bar such as <code>▾ api      3</code>, and its sessions follow it. On a group, <kbd>enter</kbd> opens or closes it, and <kbd>l</kbd> opens and <kbd>h</kbd> closes it, as in the files panel; a click opens or closes it too. On a session in a group, <kbd>h</kbd> goes to its group. A closed group counts its sessions by state instead, such as <code>▸ api   ▲1 ●2</code>, so you see when one needs you, and is marked <code>▌</code>, as the session on screen is, when it hides that session. Going to a session in a closed group, with a digit or <kbd>ctrl+a</kbd> <kbd>n</kbd>, opens it. <kbd>J</kbd> <kbd>K</kbd> move a session only among the others of its group, and on a group move the whole group past the next or the previous one. A new session goes in the group that has the focus: the group of the session on screen, or of the row under the cursor of the sessions panel. A session or a shell started on a worktree, from <kbd>ctrl+a</kbd> <kbd>o</kbd> or when a worktree is kept, goes in the group of the session on screen. A fork goes in the group of its session. Groups, and which ones are closed, are remembered.</p>
       <h3>Closing a session</h3>
-      <p>Closing a session whose agent still runs, or that has queued messages, asks first. Quitting asks when an integrated agent is still working.</p>
+      <p>Closing a session whose agent still runs, or that has queued messages or notes not sent, asks first and says what will be lost. Quitting asks when an integrated agent is still working, or has work left in the background, and when the setup of a worktree holds notes or queued messages: a setup session is not saved.</p>
       <h3>When the agent exits</h3>
-      <p>A session closes when its agent or shell exits. It is kept, marked <span class="mk-exit">✕</span>, when the agent exits within three seconds of starting, so that its error can be read; when it has queued messages; and when a file, the palette or a question is open at that moment. <code>close_on_exit = false</code> keeps every session. <kbd>ctrl+a</kbd> <kbd>r</kbd> restarts a kept one.</p>
+      <p>A session closes when its agent or shell exits. It is kept, marked <span class="mk-exit">✕</span>, when the agent exits within three seconds of starting, so that its error can be read; when it has queued messages or notes not sent; and when a file, the palette or a question is open at that moment. <code>close_on_exit = false</code> keeps every session. <kbd>ctrl+a</kbd> <kbd>r</kbd> restarts a kept one.</p>
     </section>
 
     <section id="worktrees">
@@ -222,15 +239,19 @@ cicoria -keep                        <span class="c"># keep cicoria running when
       <div class="table"><table>
         <thead><tr><th>For a session fix-login on ~/src/app</th><th></th></tr></thead>
         <tbody>
-          <tr><td>Directory</td><td><code>~/src/app.worktrees/fix-login</code>, or <code>&lt;worktree_dir&gt;/app/fix-login</code> with <code>worktree_dir</code> set</td></tr>
+          <tr><td>Directory</td><td><code>~/src/app.worktrees/fix-login</code>, or <code>&lt;worktree_dir&gt;/app/fix-login</code> with <code>worktree_dir</code> set: with <code>worktree_dir = "~/worktrees"</code>, <code>~/worktrees/app/fix-login</code></td></tr>
           <tr><td>Branch</td><td>None: the commit the directory was on, detached. Making a branch is up to the agent or to you</td></tr>
           <tr><td>Name</td><td>Anything but letters, digits, <code>-</code> and <code>_</code> becomes <code>-</code></td></tr>
         </tbody>
       </table></div>
-      <p>The session works there from then on, after restarts too. Closing it offers to remove the worktree, once its agent has ended. A branch made there is always kept, and a worktree with uncommitted changes, with commits on no branch, or with files you cannot delete is kept too, unless you say otherwise: see below. Ignored files are deleted with the worktree.</p>
+      <p>The session works there from then on, after restarts too. Closing it offers to remove the worktree, once its agent has ended. A branch made there is always kept, so what was committed on it is not lost. A worktree with uncommitted changes, with commits on no branch, or with files you cannot delete, such as a <code>node_modules</code> a container made as root, is kept too, unless you say otherwise: see below. Ignored files are deleted with the worktree.</p>
       <p><kbd>ctrl+a</kbd> <kbd>o</kbd> lists the worktrees of the repository on screen, whoever made them, the ones that can go first: each says whether it can be removed, why it is kept, or which session works there. <kbd>enter</kbd> on one offers what can be done with it: go to the session that works there, start a new session there, such as an agent to commit or branch what a kept worktree holds, open a shell there, or remove it. Removing one that can go asks first, and what keeps it is looked at again then. One kept for uncommitted changes or commits on no branch can be removed anyway: cicoria says what is lost and asks first, and its teardown still runs. One kept for files you cannot delete cannot be removed from cicoria.</p>
       <p>When the worktree of a closed session must be kept, cicoria asks what to do once its agent has ended. Kept for uncommitted changes or commits on no branch: <kbd>y</kbd> removes it anyway, and they are lost with it. Kept for files you cannot delete, or for a teardown that failed: <kbd>y</kbd> opens a shell there to fix that, then <kbd>ctrl+a</kbd> <kbd>o</kbd> removes it. <kbd>n</kbd>, <kbd>enter</kbd> or <kbd>esc</kbd> keeps the worktree. Making a branch, and merging it, is up to you, or to an agent.</p>
-      <p>A worktree holds only what git tracks: <code>.env</code>, <code>node_modules</code> and other ignored or untracked files are not in it. Name the ones it needs in a <code>.worktreeinclude</code> file at the top of the project, written as a <code>.gitignore</code> is, the file Claude Code reads for its own worktrees: of the files git ignores, cicoria copies the ones it names into each worktree it makes. A file git tracks, or one it does not ignore, is never copied, and the copies are the worktree's own. Claude Code asks whether to trust the new folder, as it does for any. A <code>shell</code> session is never asked and is no reason to offer the next session a worktree.</p>
+      <p>A worktree holds only what git tracks: <code>.env</code>, <code>node_modules</code> and other ignored or untracked files are not in it. Name the ones it needs in a <code>.worktreeinclude</code> file at the top of the project, written as a <code>.gitignore</code> is, the file Claude Code reads for its own worktrees: of the files git ignores, cicoria copies the ones it names into each worktree it makes. A file git tracks, or one it does not ignore, is never copied. The copies are the worktree's own, so the agent changes none of the originals. Claude Code asks whether to trust the new folder, as it does for any.</p>
+      <pre><span class="c"># .worktreeinclude</span>
+.env
+config/local.toml</pre>
+      <p>A <code>shell</code> is a way to run a command without leaving cicoria, not a session at work. It is never asked, opens in the directory you give it, and is no reason to offer the next session a worktree.</p>
       <p>What is installed rather than copied, such as <code>node_modules</code>, is the work of a <code>[[worktree]]</code> setup in the <a href="#configure">settings</a>. cicoria runs it in each worktree it makes from that repository, in a shell session named after the session with <code>-setup</code> at the end, next to the agent, which does not wait for it. The shell session closes once the setup works; when it fails, it stays as a shell in the worktree, to read what went wrong and fix it. The setup is in your settings, never in the project, so a repository you clone cannot run a command of its own.</p>
       <p>A <code>teardown</code> in the same settings runs in a worktree before cicoria removes it, such as <code>docker compose down</code>. It runs also when a worktree is removed anyway. When it fails, or takes more than two minutes, the worktree is kept and cicoria offers a shell there.</p>
       <p>Each session has ports of its own, so that the dev servers of two worktrees do not fight over one: the first is in <code>CICORIA_PORT</code>, for the agent and for the setup of its worktree, which can write it where the project reads its port. Sessions take ranges of <code>ports_per_session</code> from <code>port_base</code> up, 10 from 20000 by default, skipping one where a program listens already. A session keeps its range after a restart, and a closed session's range goes to the next one. <code>port_base = 0</code> gives sessions no ports.</p>
@@ -250,24 +271,25 @@ cicoria -keep                        <span class="c"># keep cicoria running when
           <tr><td class="mk-working">●</td><td>Working</td></tr>
           <tr><td class="mk-input">▲</td><td>Needs input: the agent asks a question or a permission</td></tr>
           <tr><td class="mk-done">✓</td><td>Finished its turn while you were looking elsewhere</td></tr>
-          <tr><td class="mk-idle">○</td><td>Idle</td></tr>
+          <tr><td class="mk-idle">○</td><td>Idle. <code>1 in background</code> next to it says Claude Code left a subagent running: it is not done yet</td></tr>
           <tr><td class="mk-idle">◌</td><td>Starting</td></tr>
           <tr><td class="mk-exit">✕</td><td>The agent exited and the session was kept</td></tr>
         </tbody>
       </table></div>
       <p>Each row shows for how long the session has had its status. A session that needs input and is not on screen is named in the status bar and raises a desktop notification when <code>notify</code> is on.</p>
-      <p>The window title, set with the xterm escape <code>OSC 2</code>, names the session on screen and its status, after a <code>▲ name</code> for each other session that needs input: <code>▲ api · web · idle · cicoria</code>. A tab or a window in the background tells you that way too. cicoria saves the title it found with <code>CSI 22 t</code> and puts it back with <code>CSI 23 t</code> when it quits; a terminal without that stack ignores both, and the shell's prompt usually sets its own title again.</p>
+      <p>The window title, set with the xterm escape <code>OSC 2</code>, names the session on screen and its status, after a <code>▲ name</code> for each other session that needs input: <code>▲ api · web · idle · cicoria</code>. A tab or a window in the background tells you that way too. cicoria saves the title it found with <code>CSI 22 t</code> and puts it back with <code>CSI 23 t</code> when it quits; terminals such as xterm and GNOME Terminal keep that stack, a terminal without it ignores both, and the shell's prompt usually sets its own title again.</p>
       <p>An integrated agent that says it is working but shows no sign of life for 30 seconds reads <code>working?</code>, with its mark dimmed. That happens after you interrupt a turn, and when a Copilot CLI or Codex CLI turn fails, since neither runs a hook then.</p>
+      <p>When Claude Code ends a turn while subagents or workflows still run in the background, its session reads <code>idle · 1 in background</code>. It gets no <span class="mk-done">✓</span> and no <code>done</code> notice, and stays under Working on the board, until Claude Code has heard back from them and ends its last turn. Queued messages still go out at the first end of a turn. A command left running in the background, such as a dev server, does not count.</p>
     </section>
 
     <section id="usage">
       <h2>Usage</h2>
-      <p>For a Claude Code session, a <strong>Usage</strong> box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with how long until it resets:</p>
+      <p>For a Claude Code session, a <strong>Usage</strong> box in the left column, over the load meter, shows how full the agent's context is, and how much of each usage limit is used, with how long until it resets. Grok CLI reports no usage, so its sessions have no box. An ACP agent has a box with its context alone, when it reports it.</p>
       <pre>ctx  ██████········· 62% · 124k/200k
 5h   █████·········· 31% · 2h5m
 week ██············· 12% · 4d7h</pre>
       <p>Its first row shows the model and its effort, such as <code>Opus 5.5 · medium</code>, and changes after you switch them. A bar turns yellow at 70% and red at 90%. The limits show only with a Claude subscription, after the first answer: with an API key there are none. They are the account's, so every Claude Code session shows the last ones any of them reported, and once its time to reset comes, a limit shows 0% until an agent reports it again.</p>
-      <p>Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. <code>usage = false</code> in the settings hides the box and keeps your own status line. Other agents show no box.</p>
+      <p>Claude Code tells these numbers only to its status line, so cicoria makes itself the status line of the agents it launches, on the command line, without touching your settings. cicoria does not read your Claude Code settings, so a status line of your own is not shown: the agent shows an empty row where it would be. <code>usage = false</code> in the settings hides the box and keeps your own status line. Agents that report no numbers show no box.</p>
     </section>
 
     <section id="panels">
@@ -283,14 +305,14 @@ week ██············· 12% · 4d7h</pre>
           <tr><td>Queue</td><td>See <a href="#queue">Queue</a></td></tr>
         </tbody>
       </table></div>
-      <p>In the file tree folders are blue, files an integrated agent edited in this run are highlighted, and changed files carry git's letter. Ignored files are listed in grey and an ignored folder is read when you open it. <kbd>o</kbd> uses <code>xdg-open</code>, <code>open</code> on macOS or <code>explorer.exe</code> in WSL, so an image goes to the image viewer and a folder to the file manager.</p>
+      <p>In the file tree folders are blue, files an integrated agent edited in this run are highlighted, and changed files carry git's letter. Ignored files are listed in grey and an ignored folder is read when you open it. <kbd>o</kbd> uses <code>xdg-open</code>, <code>open</code> on macOS or <code>explorer.exe</code> in WSL, so an image goes to the image viewer, a web page to the browser and a folder to the file manager. It works the same in the changes panel and the full-screen view.</p>
       <p><kbd>ctrl+a</kbd> <kbd>[</kbd> and <kbd>]</kbd> hide one side, <kbd>b</kbd> both. A terminal too narrow for the agent and the panels shows the agent alone.</p>
     </section>
 
     <section id="run-box">
       <h2>Run a command</h2>
-      <p><kbd>ctrl+a</kbd> <kbd>!</kbd> runs a command such as <code>make build</code> without opening a shell for it: with your <code>$SHELL</code>, in the directory of the session on screen, its worktree if it has one, and with its <code>CICORIA_PORT</code>. <kbd>tab</kbd> completes a path and, when several match, lists them above the prompt; <kbd>tab</kbd> again shows the next ones when they do not all fit. <kbd>up</kbd> <kbd>down</kbd> go through the last 50 commands run, the last first.</p>
-      <p>It runs in the background. The status bar shows <code>▸ make build</code>, then <code>✓ make build done (4s)</code> or <code>✕ make build: exit 2 (4s)</code>. <kbd>ctrl+a</kbd> <kbd>.</kbd> shows what it wrote full screen, at its end, and follows it while it runs; the last megabyte is kept.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>!</kbd> runs a command such as <code>make build</code> without opening a shell for it. It asks <code>run in api: </code> on the status line and runs what you type with your <code>$SHELL</code>, in the directory of the session on screen, its worktree if it has one, and with its <code>CICORIA_PORT</code>. <kbd>tab</kbd> completes a path and, when several match, lists them above the prompt; <kbd>tab</kbd> again shows the next ones when they do not all fit. <kbd>up</kbd> <kbd>down</kbd> go through the last 50 commands run, the last first, so running one again is <kbd>ctrl+a</kbd> <kbd>!</kbd>, <kbd>up</kbd>, <kbd>enter</kbd>.</p>
+      <p>It runs in the background. The status bar shows <code>▸ make build</code>, then <code>✓ make build done (4s)</code> or <code>✕ make build: exit 2 (4s)</code>. <kbd>ctrl+a</kbd> <kbd>.</kbd> shows what it wrote, both streams, full screen, at its end, where a failure is told, and follows it while it runs; the last megabyte is kept. There <kbd>/</kbd> searches and <kbd>q</kbd> goes back.</p>
       <p>A command gets no input, so one that asks for some ends instead of waiting: anything that needs a terminal is for a <code>shell</code> session. Quitting cicoria stops the commands still running, and asks first.</p>
     </section>
 
@@ -356,7 +378,7 @@ make this a duration</pre>
 
     <section id="queue">
       <h2>Queue</h2>
-      <p><kbd>ctrl+a</kbd> <kbd>m</kbd> asks for a message; the line edits with the arrows, <kbd>ctrl+w</kbd>, <kbd>ctrl+u</kbd> and the like. Messages go to the agent one at a time, each when it ends a turn, and an idle agent gets the first at once. Nothing is sent while the agent waits for a permission, or after a turn that ended on an error.</p>
+      <p><kbd>ctrl+a</kbd> <kbd>m</kbd> asks for a message; the line edits with the arrows, <kbd>ctrl+w</kbd>, <kbd>ctrl+u</kbd> and the like. Messages wait in a panel under the changes and go to the agent one at a time, each when it ends a turn. An idle agent gets the first at once, and so does one that has just started or restarted, a second after it is ready. Nothing is sent while the agent waits for a permission, or after a turn that ended on an error.</p>
       <div class="table"><table>
         <thead><tr><th>Key, in the queue panel</th><th>What it does</th></tr></thead>
         <tbody>
@@ -366,7 +388,7 @@ make this a duration</pre>
           <tr><td>J K</td><td>Move a message down, up</td></tr>
         </tbody>
       </table></div>
-      <p>Only Claude Code, Copilot CLI and Codex CLI report the end of a turn. Other agents keep a queue marked manual: each message goes when you press <kbd>enter</kbd>. Queues are saved and come back paused.</p>
+      <p>Only Claude Code, Copilot CLI, Codex CLI, Grok CLI and <a href="#acp">ACP agents</a> report the end of a turn. Other agents keep a queue marked manual: each message goes when you press <kbd>enter</kbd>. Queues are saved and come back paused.</p>
       <h3>Quoting the agent</h3>
       <p><kbd>ctrl+a</kbd> <kbd>&gt;</kbd> freezes the agent's screen: drag over the text you mean, then write what you want about it. The agent gets the text as a quote, each line after <code>&gt; </code>, then your message, through the queue. Claude Code's <code>⏺</code> and the indent the lines share are left out. <kbd>esc</kbd> in the message goes back to the selection, <kbd>esc</kbd> again stops.</p>
       <p>It works with any agent, even one that reads the mouse itself. Only what is on screen can be selected: to quote older lines, scroll to them first. Lines the agent wrapped come as separate lines.</p>
@@ -379,7 +401,7 @@ make this a duration</pre>
         <thead><tr><th>Choice</th><th>What happens</th></tr></thead>
         <tbody>
           <tr><td>Send a message</td><td>It is queued there, as <kbd>ctrl+a</kbd> <kbd>m</kbd> would from that session</td></tr>
-          <tr><td class="wrap-ok">Ask, and get the answer here</td><td>The question is queued there, shown as <code>from &lt;session&gt;</code>. What its agent says at the end of the turn the question starts is queued back for you, with the question and, if you gave one, what to do with it</td></tr>
+          <tr><td class="wrap-ok">Ask, and get the answer here</td><td>The question is queued there, shown as <code>from &lt;session&gt;</code>. What its agent says at the end of the turn the question starts is queued back for you, with the question and, if you gave one, what to do with it. A second prompt asks what that session should do with the answer; leave it empty to only hand the answer over</td></tr>
         </tbody>
       </table></div>
       <pre>I asked the session "api":
@@ -389,10 +411,10 @@ It answered:
 &gt; A 200 with an empty `items` array, never a 404.
 
 Update the client to handle it.</pre>
-      <p>The answer is the agent's last message in the <code>Stop</code> hook's payload, so only Claude Code and Codex CLI can be asked. Copilot CLI's hooks do not carry it, and cicoria does not read transcripts, so for Copilot the choice says <code>not supported</code>.</p>
+      <p>The answer is the agent's last message in the <code>Stop</code> hook's payload, or what an ACP agent says last in the turn, so only Claude Code, Codex CLI, Grok CLI and ACP agents can be asked. Copilot CLI's hooks do not carry it, and cicoria does not read transcripts, so for Copilot the choice says <code>not supported</code>.</p>
       <p>Only the turn the question starts counts. When another message was taken first, which is how an interrupted turn shows, or the turn ends on an error, or the agent says nothing, no answer goes back and the status bar says so. Claude Code names the message a turn is for, which settles this exactly. A question still being answered when cicoria closes is lost.</p>
       <h3>Agents messaging each other</h3>
-      <p>You can also tell an agent to do it: “ask the cicoria session api which port it listens on”. cicoria gives the agents it launches an <a href="https://modelcontextprotocol.io">MCP</a> server of its own, <code>cicoria</code>, on the command line as it gives their hooks, without touching your settings:</p>
+      <p>You can also tell an agent to do it: “send the cicoria session api a message saying the client handles empty carts”, or “ask the cicoria session api which port it listens on”. cicoria gives the agents it launches an <a href="https://modelcontextprotocol.io">MCP</a> server of its own, <code>cicoria</code>, on the command line as it gives their hooks, without touching your settings:</p>
       <div class="table"><table>
         <thead><tr><th>Tool</th><th>Does</th></tr></thead>
         <tbody>
@@ -401,7 +423,7 @@ Update the client to handle it.</pre>
           <tr><td>ask_session</td><td>Queues a question there; what its agent says at the end of that turn is queued back for the agent that asked</td></tr>
         </tbody>
       </table></div>
-      <p>The message reaches the other agent through its queue and says which session's agent sent it; the queue panel and the timeline say so too. A question returns at once, and the answer comes later as a message of its own. A shell session takes no messages from agents, since it would run them as commands. Your agent asks your permission to use a tool as for any MCP server: that is where you say yes or no. <code>agent_messages = false</code> gives agents no such tools.</p>
+      <p>A session is named as the sessions panel shows it. The message reaches the other agent through its queue, when it ends its turn, and says which session's agent sent it; in the queue panel it reads <code>from &lt;session&gt;</code>, and the timeline says which agent sent it. A question returns at once, and the answer comes later as a message of its own that starts <code>You asked the session "api":</code>. The same agents can be asked as with <kbd>ctrl+a</kbd> <kbd>k</kbd>. An ACP agent gets the server through the protocol. A shell session takes no messages from agents, since it would run them as commands. Your agent asks your permission to use a tool as for any MCP server: that is where you say yes or no. <code>agent_messages = false</code> gives agents no such tools.</p>
     </section>
 
     <section id="board">
@@ -417,6 +439,7 @@ Update the client to handle it.</pre>
           <tr><td>○ Settled</td><td>The others: idle with nothing new, or exited</td></tr>
         </tbody>
       </table></div>
+      <p>Each card is drawn in a frame of its own, lit when the cursor is on it. A card of a session names it, with its status and for how long; its agent, its branch and <code>wt</code> when it works in a worktree of its own; how many files it changed and commits it made since it started, its notes, its queue and <code>↗</code> when it is shared; and the start of what its agent last said.</p>
       <p>Where a session is follows from its state, so it moves when that does. A card cannot be moved to another column, and the board never starts or sends anything by itself.</p>
       <div class="table"><table>
         <thead><tr><th>Key, on the board</th><th>What it does</th></tr></thead>
@@ -432,12 +455,13 @@ Update the client to handle it.</pre>
           <tr><td>q esc</td><td>Back to the workspace, as <kbd>ctrl+a</kbd> <kbd>0</kbd> is</td></tr>
         </tbody>
       </table></div>
-      <p>A card is written in <code>$VISUAL</code> or <code>$EDITOR</code>: the first line is its title, and what follows is the first message its agent gets. A card of one line is its own message.</p>
+      <p>The other commands of the prefix go back to the workspace and run there. A click puts the cursor on a card, and a click on the card under it acts as <kbd>enter</kbd>. <kbd>x</kbd> on a card asks first. A terminal narrower than 100 columns lists the columns one under the other.</p>
+      <p>A card is written in <code>$VISUAL</code> or <code>$EDITOR</code>: the first line is its title, and what follows is the first message its agent gets. A card of one line is its own message. A card left empty in the editor is kept as it was.</p>
       <pre>Fix the login form
 
 The form sends the password twice. Look at api/auth.go,
 and add a test for it.</pre>
-      <p><kbd>enter</kbd> on a card starts it as <kbd>ctrl+a</kbd> <kbd>c</kbd> starts a session: the agent, then the directory, offering the one the card was written in, then, in a git repository, whether to give it a worktree of its own, even when no other session works there, with <kbd>enter</kbd> taking it, then a name made from the title. The board stays on screen, with the cursor on the new session, and the card leaves the backlog; its agent gets the text once it says it is ready. Giving up on the way keeps the card. The backlog is saved with the workspace.</p>
+      <p><kbd>enter</kbd> on a card starts it as <kbd>ctrl+a</kbd> <kbd>c</kbd> starts a session: the agent, then the directory, offering the one the card was written in, then, in a git repository, whether to give it a worktree of its own, even when no other session works there, with <kbd>enter</kbd> taking it and <kbd>n</kbd> not, then a name made from the title. The board stays on screen, with the cursor on the new session, and the card leaves the backlog; its agent gets the text once it says it is ready. Giving up on the way keeps the card. An agent that does not report its status gets the text when you press <kbd>enter</kbd> in its queue. The backlog is saved with the workspace.</p>
     </section>
 
     <section id="timeline">
@@ -461,8 +485,8 @@ and add a test for it.</pre>
  12:49 web  □ started the card “login form” in ~/src/app.worktrees/web → done in 29m
  12:40 api  › queued “add pagination to GET /orders” → done in 49m, 2 files
 <span class="c">──</span> <span class="tl-work">█</span><span class="c"> working</span> <span class="tl-wait">█</span><span class="c"> waits</span> <span class="tl-idle">█</span><span class="c"> idle</span> <span class="tl-done">█</span><span class="c"> done</span> <span class="tl-fail">█</span><span class="c"> failed ───────────────────────────────</span></pre>
-      <p>The first line says what time is shown, how long agents waited for you in it, and what else is left: notes not sent, messages queued. Then a bar for each session over that time, a full block for each moment in the colour of what it was: yellow waiting for you, green working, grey idle, blue a turn that ended, red one that failed, and nothing while cicoria was closed. A closed session keeps its colours, faint. A <code>~</code> after a session's name says its bar is guessed from its output. Sessions that did nothing in that time are left out; those that wait for you are always shown. Under the bars, what needs you now: the sessions that wait for you, with what they ask, the one that has waited longest first, then those at work, with the message they work on. The timeline opens with the cursor there when a session waits.</p>
-      <p>Then the log of what you did, the newest first, in words: answers, with the choice and how long the agent waited for it; messages queued and sent, and review notes; what you asked one session from another; prompts you typed in an agent's pane, and turns you stopped; cards started, with their worktree. Each line that gave an agent a message says what came of it: <code>→ done in 12m, 3 files</code>, <code>→ ✕ failed after 4m</code>, <code>→ worked 5m, waits for you</code>, <code>→ sent 12:40, done in 50m</code>, <code>→ still in the queue</code>. Commits are in it too. Each line has a mark of what it is: › a message, ↵ an answer, ? a question from another session, □ a card, ◆ a commit, ✕ a failure. Under the line with the cursor, what the agent said at the end of its turn; over the bars, ▼━━ marks the time it is about, and its session's name is highlighted.</p>
+      <p>The first line says what time is shown, how long agents waited for you in it, and what else is left: notes not sent, messages queued. Then a bar for each session over that time, a full block for each moment in the colour of what it was: yellow waiting for you, green working, grey idle, blue a turn that ended, red one that failed, and nothing while cicoria was closed. A closed session keeps its colours, faint. A <code>~</code> after a session's name says its bar is guessed from its output. Sessions that did nothing in that time are left out, and when there is no room for every bar the line under them says how many are not shown; those that wait for you are always shown. Under the bars, what needs you now: the sessions that wait for you, with what they ask, the one that has waited longest first, then those at work, with the message they work on. The timeline opens with the cursor there when a session waits.</p>
+      <p>Then the log of what you did, the newest first, in words: answers, with the choice and how long the agent waited for it; messages queued and sent, and review notes; what you asked one session from another; prompts you typed in an agent's pane, and turns you stopped; cards started, with their worktree. Each line that gave an agent a message says what came of it: <code>→ done in 12m, 3 files</code>, <code>→ ✕ failed after 4m</code>, <code>→ worked 5m, waits for you</code>, <code>→ sent 12:40, done in 50m</code>, <code>→ still in the queue</code>. Commits are in it too, and turns that failed with no message of yours to say it. Each line has a mark of what it is: › a message, ↵ an answer, ? a question from another session, □ a card, ◆ a commit, ✕ a failure. Under the line with the cursor, what the agent said at the end of its turn; over the bars, ▼━━ marks the time it is about, and its session's name is highlighted.</p>
       <p>It opens on the time since you were last away: since the last pause of ten minutes without a key, or since cicoria was closed, and at least half an hour.</p>
       <div class="table"><table>
         <thead><tr><th>Key, on the timeline</th><th>What it does</th></tr></thead>
@@ -475,14 +499,15 @@ and add a test for it.</pre>
           <tr><td>q esc</td><td>Back, as <kbd>ctrl+a</kbd> <kbd>e</kbd> is</td></tr>
         </tbody>
       </table></div>
-      <p>The history is kept next to the saved sessions, in <code>events.jsonl</code>, readable only by you, for 30 days. Of the messages cicoria sends and queues, the notes, the prompts you type in the pane of Claude Code, Copilot CLI or Codex CLI, which tell them, and what the agent said at the end of each turn, it keeps the first 120 characters; keys never. <code>[timeline]</code> in the settings changes that. For an agent other than Claude Code, Copilot CLI and Codex CLI, turns are guessed from its output, and a burst shorter than two seconds is not kept.</p>
+      <p>A terminal narrower than 60 columns has no bars.</p>
+      <p>The history is kept next to the saved sessions, in <code>events.jsonl</code>, readable only by you, for 30 days. Of the messages cicoria sends and queues, the notes, the prompts you type in the pane of Claude Code, Copilot CLI, Codex CLI, Grok CLI or an ACP agent, which tell them, and what the agent said at the end of each turn, it keeps the first 120 characters; keys never. <code>[timeline]</code> in the settings changes that. For an agent other than Claude Code, Copilot CLI, Codex CLI, Grok CLI and ACP agents, turns are guessed from its output, and a burst shorter than two seconds is not kept.</p>
     </section>
 
     <section id="stats">
       <h2>Stats</h2>
       <p><kbd>ctrl+a</kbd> <kbd>i</kbd> shows on the whole screen how your work went in the workspace over days, counted from the history the <a href="#timeline">timeline</a> keeps. It reads it all, up to 30 days, and acts on nothing.</p>
       <p>It draws charts, and <kbd>t</kbd> shows the same as numbers instead, until cicoria closes: a punchcard of the turns by day of the week and hour, in shades from <code>·</code> for none to <code>█</code> for the most; the turns of each day, or of each hour today, as a column on its label, typed below and sent by cicoria above; how turns started and how many were cut short, as bars of the whole; how long turns took, and how long agents waited for you and for their next message, as histograms from under ten seconds to over fifteen minutes, the two waits back to back; and the most agents that worked at once in each day, or in each hour today, as a column a row high for each agent, up to four, on the same labels as the turns. A terminal narrower than 60 columns shows the numbers.</p>
-      <p>It shows the turns by hour of the day and by day of the week; how they started, typed by you in an agent's pane or sent by cicoria from the queue, the notes or another session, and how many were interrupted or failed; how long they took, as the median, the time three in four took less than, and the longest; how many times agents waited for you, for how long in all; how long an agent that ended a turn waited for its next one, idle after done, leaving out pauses of over four hours and the times cicoria was closed; and for how long one, two, three, or four or more agents worked at once. Then each agent, Claude Code, Codex CLI, Copilot CLI or another, with its turns, sessions, median turn, the share interrupted, how many times it asked you and how long it waited for you; a session opened before cicoria kept its agent in the history counts as not recorded. Last, the files agents changed most.</p>
+      <p>It shows the turns by hour of the day and by day of the week; how they started, typed by you in an agent's pane or sent by cicoria from the queue, the notes or another session, and how many were interrupted or failed; how long they took, as the median, the time three in four took less than, and the longest; how many times agents waited for you, for how long in all; how long an agent that ended a turn waited for its next one, idle after done, leaving out pauses of over four hours and the times cicoria was closed; and for how long one, two, three, or four or more agents worked at once. Then each agent, Claude Code, Codex CLI, Copilot CLI, Grok CLI or another, with its turns, sessions, median turn, the share interrupted, how many times it asked you and how long it waited for you; a session opened before cicoria kept its agent in the history counts as not recorded. Last, the files agents changed most.</p>
       <div class="table"><table>
         <thead><tr><th>Key, in Stats</th><th>What it does</th></tr></thead>
         <tbody>
@@ -516,8 +541,8 @@ and add a test for it.</pre>
         </tbody>
       </table></div>
       <p>The files an agent changed that you have not read since are there too, and do not move the meter either: a commit takes them out of the changes, read or not. Their rule is raised at 10 and high at 20: reviews of 20 or more changed files get less useful (<a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2015/05/PID3556473.pdf">Czerwonka et al., Microsoft, 2015</a>), measured on one review, not on a backlog. Raised is half of it.</p>
-      <p>Acting counts your keys, mouse clicks and the wheel, and what the history records: prompts, answers, messages you send or queue and cards you start. Reading without any of them looks like a pause. Load comes from how much you supervise, not from the time of day, so no rule knows your working hours. The numbers are starting guesses, to be tuned, and may change.</p>
-      <p>A click on the meter, or <kbd>ctrl+a</kbd> <kbd>y</kbd>, opens the <strong>health view</strong>. First, live, the rules of the load, then those of general workload, each with its level (<code>·</code> low, <code>◇</code> near when it is three quarters of the way to raised, <code>▲</code> raised, <code>■</code> high), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days: the longest stretch without a pause and the breaks you took, your active time and the most of it in one day, how long four or more agents worked at once, and the most switches in one hour. Last, for each session, the files it changed that you have not read.</p>
+      <p>Acting counts your keys, mouse clicks and the wheel, and what the history records: prompts, answers, messages you send or queue and cards you start. Reading without any of them looks like a pause. Load comes from how much you supervise, not from the time of day, so no rule knows your working hours: a long day is long whenever it is. This section says which numbers come from a source and which are guesses. The guesses may change.</p>
+      <p>A click on the meter, or <kbd>ctrl+a</kbd> <kbd>y</kbd>, opens the <strong>health view</strong>. First, live, the rules of the load, then those of general workload, each with its level (<code>·</code> low, <code>◇</code> near when it is three quarters of the way to raised, a guess, <code>▲</code> raised, <code>■</code> high, so colour is not all that tells them apart), its value, a bar of how far it is to its next level and where that is; under a rule that is near or up, its thresholds and what lowers it. Then, from the history, for today, the last 7 or the last 30 days: the longest stretch without a pause and the breaks you took, your active time and the most of it in one day, how long four or more agents worked at once, and the most switches in one hour. Last, for each session, the files it changed that you have not read.</p>
       <div class="table"><table>
         <thead><tr><th>Key, in the health view</th><th>What it does</th></tr></thead>
         <tbody>
@@ -553,29 +578,39 @@ and add a test for it.</pre>
           <tr><td>esc q</td><td>Close the box; the cockpit keeps running and the status bar says <code>web</code></td></tr>
         </tbody>
       </table></div>
-      <p>The page opens on the sessions that need you, the one that has waited longest first, each with what it asks in one line, then the other columns of the board: those at work with what they are doing, those to review with why, and the settled ones. Each row names its worktree and branch. Board shows the columns as a board, a card for each session: side by side on a wide screen, and on a phone one column at a time, picked from four segments at the top, each with the count of its column. Pressed again, it goes back to where you were. A session's page shows what it asks while it needs input: the agent's words, the tool it wants to use, such as the command it would run, with the directory it works in (Claude Code, Copilot CLI and Codex CLI), and the choices of the menu the agent draws, read from its screen. You answer with one of the choices, in words: cicoria reads the screen again before it acts and refuses if the question is not the same, then moves the agent's cursor onto the choice and takes it. A choice that asks you to tell the agent what to do instead opens a box for it, sent once the answer is taken. A question without a menu is answered in your own words. Then come what it said at the end of its last turn (Claude Code and Codex CLI), its queue, where each message can be taken back, and its screen, live, without frames, spinners and marks unless you switch on its exact layout; on a phone the screen is folded while the agent asks. Its changes, since the session started or not committed yet, with the diff of each file and its line numbers, follow the agent as it works: beside the rest on a wide screen, a page away on a phone. From the page you can also send a message now or queue it, and interrupt the agent's turn once you confirm it. While the agent shows a menu, a message is not sent at once, since it could pick a choice: answer first, or queue it. Each thing done gets a receipt in words: what cicoria did, or why it did not. The status bar of cicoria says when something came from the web. Sessions are not created, closed or restarted from the page, and an agent that is not running can only be queued for.</p>
-      <p>The page is made to be used with a screen reader as with a mouse: it is plain HTML with a heading for each session, a change of status is announced once, with what the session asks when it starts to need you, the page changes only what changed so that focus stays where it was, the screen of the agent is not redrawn while the reader is in it, the choices of a question are a group of radio buttons, and the lines of a diff say whether they were added or removed. The tab title names the session open and counts the sessions that need you. Its fonts are part of cicoria: the page loads nothing from elsewhere.</p>
+      <p>The page opens on a list: the sessions that need you first, the one that has waited longest on top, each with what it asks in one line. Then come those at work, those to review and the settled ones. On a wide screen the list stays beside the open session, and Board shows the columns as a board.</p>
+      <p>A session has three tabs. On a wide screen its changes or its screen stand beside the conversation.</p>
+      <ul>
+        <li><b>Conversation</b>: what you asked, what the agent says, the tools it uses and what you answered. Claude Code shows its words while it works, from version 2.1.152. Codex CLI, Grok CLI and Copilot CLI do not report them as they go: Codex and Grok show their answer at the end of the turn, and Copilot shows only your messages and its tools. An <a href="#acp">ACP agent</a> shows each message once it is complete.</li>
+        <li><b>Screen</b>: the agent's screen, live, with its colours. It keeps the agent's own layout, in letters small enough for the longest line to fit. On a phone, pinch to zoom in, or turn it on its side for larger letters. A pane wider than about 100 columns also scrolls sideways on a phone. The page opens here for an agent that does not report what it says: Copilot CLI, and any agent with no hooks.</li>
+        <li><b>Changes</b>: the files changed since the session started, or not committed yet, with their diff. <b>Next file</b> goes through them.</li>
+      </ul>
+      <p>When an agent needs you, a yellow box shows its question, the command it would run, and one button for each choice. One tap answers. When a question takes several answers, you tick them and then press the last button. A choice that needs words of yours opens a field for them. cicoria reads the choices from the agent's screen, and reads it again before it acts: if the question is not the same any more, it presses nothing and says so. The buttons wait a moment when a question appears or changes, so that a tap meant for something else answers nothing. Fold the box to read what is behind it. A question with no choices is answered in your own words.</p>
+      <p>The message box is at the bottom. While the agent is idle, your message is sent. While it works, choose between <b>Queue</b> and sending it now. While it asks you to pick an answer, a message can only be queued. A queued message can be taken back. The square button stops the agent's turn, after you confirm. A message you have not sent stays in the browser, for each session, until you send it or clear it. On a phone, enter starts a new line; with a keyboard, enter sends and <kbd>shift+enter</kbd> starts a new line.</p>
+      <p>The status bar of cicoria says when something came from the web. Sessions are not created, closed or restarted from the page, and an agent that is not running can only be queued for.</p>
+      <p>The conversation is kept in memory only, and cicoria writes nothing new to disk for it. It starts empty when cicoria starts, also for an agent that continues an earlier conversation. It holds the last 400 entries or 256 KB of a session, and the older ones go first.</p>
+      <p>The page works with a screen reader and with the keyboard. A change of status is announced once, and the page changes only what changed, so that focus stays where it was. The tab title names the session open and counts the sessions that need you. Its fonts are part of cicoria: the page loads nothing from elsewhere.</p>
       <p>The workspace stays the only owner of the sessions: it hands the server a snapshot of the shared sessions every half second and after each hook event, streamed to the page as server-sent events over a fetch that carries the token in a header, and what the page asks comes back to it as a message, the way hook events do. Diffs are only given for the files git lists as changed.</p>
-      <p>By default the cockpit listens on every address of the machine, on a free port, so a phone on the same network can open it. The link names the address of the interface traffic goes out from, not that of a bridge of containers. Set <code>web_address</code> to change it: <code>"127.0.0.1:0"</code> keeps it to this machine, the address of a VPN like Tailscale to your devices, and a fixed port like <code>"0.0.0.0:7777"</code> keeps the link's address the same between starts. The link carries a 128-bit token that is new each time the cockpit starts. The page keeps it for its tab and sends it as a header, never as a cookie, which the browser would also hand to the other ports of the host; every request for data needs it, and none takes it from the address. The token sits after <code>#</code>, so the browser never sends it to the server. The page reads it from the link once and clears it from the address bar. The page, its scripts, styles and fonts hold nothing and are served without it. Another site cannot frame the page. At most 8 pages stay connected at once. The server speaks plain HTTP unless <code>web_cert</code> and <code>web_key</code> name a certificate and its key: then it speaks HTTPS, and the link uses the name in the certificate when it has no address. Without them, across a network you do not trust, use a VPN or put HTTPS in front, like <code>tailscale serve</code>.</p>
+      <p>By default the cockpit listens on every address of the machine, on a free port, so a phone on the same network can open it. The link names the address of the interface traffic goes out from, not that of a bridge of containers. Set <code>web_address</code> to change it: <code>"127.0.0.1:0"</code> keeps it to this machine, the address of a VPN like Tailscale to your devices, and a fixed port like <code>"0.0.0.0:7777"</code> keeps the link's address the same between starts. The link carries a 128-bit token that is new each time the cockpit starts. The page keeps it in the browser, so that you can close the page and open it again, until the cockpit stops. It sends it as a header, never as a cookie, which the browser would also hand to the other ports of the host; every request for data needs it, and none takes it from the address. The token sits after <code>#</code>, so the browser never sends it to the server. The page reads it from the link once and clears it from the address bar. The page, its scripts, styles and fonts hold nothing and are served without it. Another site cannot frame the page. At most 8 pages stay connected at once. The server speaks plain HTTP unless <code>web_cert</code> and <code>web_key</code> name a certificate and its key: then it speaks HTTPS, and the link uses the name in the certificate when it has no address. Without them, across a network you do not trust, use a VPN or put HTTPS in front, like <code>tailscale serve</code>.</p>
     </section>
 
     <section id="keep">
       <h2>Keep alive</h2>
-      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>. <code>cicoria -keep=false</code> turns it off for one run when <code>keep_alive = true</code>. With keep-alive off, cicoria works as before. If a cicoria is kept alive in the same directory, it asks whether to open a second one.</p>
+      <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>. <code>cicoria -keep=false</code> turns it off for one run when <code>keep_alive = true</code>. If a cicoria is kept alive in the same directory, it asks whether to open a second one.</p>
       <ul>
         <li>Run <code>cicoria -keep</code> again in the same directory to see it again. Over SSH, <code>ssh -t user@host cicoria -keep /dir</code> does it in one step. With <code>keep_alive = true</code>, plain <code>cicoria</code> does too.</li>
         <li>When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.</li>
         <li><kbd>ctrl+a</kbd> <kbd>D</kbd> detaches: it gives the terminal back and leaves cicoria running.</li>
-        <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits as before, and stops the agents.</li>
+        <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits, and stops the agents.</li>
         <li><code>keep_alive_stop_after = "30m"</code> stops cicoria, and its agents, after 30 minutes with no terminal.</li>
       </ul>
       <p><code>cicoria ls</code> lists the cicorias kept alive on this machine, one line each. Each line shows the directory, and the terminal that has it, or since when no terminal has had it:</p>
       <pre>~/proj    attached: pts/4 on laptop since 14:02
 ~/other   detached since 13:40</pre>
       <p>To open a workspace folder named <code>ls</code>, run <code>cicoria ./ls</code>.</p>
-      <p>What it does not do:</p>
+      <p>Good to know:</p>
       <ul>
-        <li>Queues are not paused while no terminal is attached. Pause a queue before you detach if it should wait.</li>
+        <li>Queued messages still go out while no terminal is attached. Pause a queue before you detach if it should wait.</li>
         <li>cicoria keeps the environment of the first terminal, such as <code>SSH_AUTH_SOCK</code> and <code>DISPLAY</code>.</li>
         <li>After an upgrade, <code>cicoria</code> attaches to the old cicoria still running. Quit it and start again.</li>
         <li>On Linux with systemd, your processes may be killed when you log out. <code>loginctl enable-linger</code> keeps them.</li>
@@ -593,7 +628,7 @@ and add a test for it.</pre>
         <li><b>The workspace acts</b>The session's mark changes, a notification may fire, and on a turn's end the next queued message goes out.</li>
       </ol>
       <p>The hook command never fails, so that a stopped or missing workspace never gets in the agent's way. The socket is <code>$XDG_RUNTIME_DIR/cicoria-&lt;pid&gt;.sock</code>, or in the temporary directory when that is unset, and is removed when cicoria quits.</p>
-      <p>For agents without hooks the status is guessed from the terminal: output means working, quiet means idle, and the bell means it needs input.</p>
+      <p>An <a href="#acp">ACP agent</a> has no hooks: it tells the same through the protocol. For other agents without hooks the status is guessed from the terminal: output means working, quiet means idle, and the bell means it needs input.</p>
     </section>
 
     <section id="agents">
@@ -601,9 +636,11 @@ and add a test for it.</pre>
       <div class="table"><table>
         <thead><tr><th>Agent</th><th>How the hooks are given</th><th>Hooks listened to</th></tr></thead>
         <tbody>
-          <tr><td>claude</td><td><code>--settings</code> carrying the hooks, on top of your own settings</td><td>SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, Stop, StopFailure</td></tr>
+          <tr><td>claude</td><td><code>--settings</code> carrying the hooks, on top of your own settings</td><td>SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, MessageDisplay, Stop, StopFailure</td></tr>
           <tr><td>copilot</td><td><code>--plugin-dir</code> pointing at a plugin written under the user cache directory, in <code>cicoria/copilot</code>. Its hooks run <code>"$CICORIA_BIN" hook &lt;name&gt;</code>, since the payloads do not say which hook they are from</td><td>sessionStart, userPromptSubmitted, preToolUse, postToolUse, postToolUseFailure, notification, errorOccurred, agentStop</td></tr>
           <tr><td>codex</td><td>One <code>-c hooks.&lt;Event&gt;=…</code> option per hook, running <code>"$CICORIA_BIN" hook</code></td><td>SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Stop, Interrupt</td></tr>
+          <tr><td>grok</td><td><code>--agent</code> pointing at an agent file written for the session under the user cache directory, in <code>cicoria/grok</code>. Its hooks run <code>"&lt;cicoria&gt;" hook</code>, and it carries the MCP server. It takes the place of any agent you picked in grok's settings</td><td>SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, Stop, StopFailure, StopCancelled</td></tr>
+          <tr><td>any with <code>acp = true</code></td><td>None. cicoria runs <code>cicoria acp -- &lt;command&gt;</code> in the pane, which talks to the agent over the <a href="#acp">Agent Client Protocol</a>, draws the chat and reports to cicoria. The MCP server is given when the session opens</td><td>None: the messages of the protocol</td></tr>
         </tbody>
       </table></div>
       <div class="table"><table>
@@ -612,11 +649,37 @@ and add a test for it.</pre>
           <tr><td>claude</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
           <tr><td>copilot</td><td>No: idle once its screen is quiet</td><td>Yes</td><td>No</td><td>Yes</td></tr>
           <tr><td>codex</td><td>No: idle once its screen is quiet</td><td>Yes, once its hooks are trusted</td><td>Yes</td><td>Yes</td></tr>
+          <tr><td>grok</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><td>any with <code>acp = true</code></td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
           <tr><td>any other</td><td>Guessed</td><td>No: the queue is manual</td><td>No</td><td>No</td></tr>
         </tbody>
       </table></div>
       <p>Codex CLI runs a hook only once you have trusted it, and remembers the answer by the hook's command. That is why the command names <code>$CICORIA_BIN</code> rather than the binary's path: it stays the same when cicoria moves or is updated.</p>
       <p>A plain <code>shell</code> is always offered as a session type, and is not a session at work.</p>
+    </section>
+
+    <section id="acp">
+      <h2>ACP agents</h2>
+      <p>The <a href="https://agentclientprotocol.com">Agent Client Protocol</a> (ACP) is a way for a program to talk to a coding agent that has no screen of its own. cicoria can run an agent that speaks version 1 of it. It draws the chat itself, in the pane, so it looks simpler than an agent's own screen.</p>
+      <p>Install the agent and log in with its own command first: cicoria does neither. Then name it in the settings, with <code>acp = true</code>:</p>
+      <pre>[agents.opencode]
+command = ["opencode", "acp"]
+acp = true</pre>
+      <p>The command that starts an agent in ACP mode is in the agent's own documentation, or in the <a href="https://agentclientprotocol.com/get-started/registry">ACP registry</a>.</p>
+      <p><code>acp = true</code> is for an agent of yours, not for <code>claude</code>, <code>copilot</code>, <code>codex</code>, <code>grok</code> or <code>shell</code>.</p>
+      <div class="table"><table>
+        <thead><tr><th>Key in the chat</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>enter</td><td>Send the message. While the agent works it is not sent, and stays in the field</td></tr>
+          <tr><td>esc</td><td>Stop the agent. While an earlier conversation opens, start a new one instead</td></tr>
+          <tr><td>ctrl+c</td><td>Stop the agent, or clear the message</td></tr>
+          <tr><td>ctrl+d</td><td>Close the chat, when the message is empty</td></tr>
+          <tr><td>↑ ↓ enter, or a digit</td><td>Answer a question of the agent</td></tr>
+        </tbody>
+      </table></div>
+      <p>A question can open while you type a message. Enter and the digits answer it only once you have not typed for a second, so that your message answers nothing by accident. Each key you type before that starts the second again. An answer from the web cockpit does not wait.</p>
+      <p>A message of several lines is pasted, or comes from the queue. When the agent asks to use a tool, the chat shows what the tool is given and the lines an edit changes. A long edit is cut, and says how many lines are left out. Once the edit is made, the changes panel has the whole diff.</p>
+      <p>You get: the status, the queue, questions from other sessions, messages to them, the files the agent changes, the conversation after a restart when the agent can continue it, and how full the context is when the agent reports it. Not supported: usage limits, forks, images, and the choice of a model or a mode.</p>
     </section>
 
     <section id="resume">
@@ -628,6 +691,8 @@ and add a test for it.</pre>
           <tr><td>claude</td><td>Started without an ID: Claude Code names the conversation. Once you sent it a message, restarted with <code>--resume</code>. After <code>/clear</code>, the new conversation is resumed instead, once you sent it a message</td></tr>
           <tr><td>copilot</td><td><code>--session-id &lt;id&gt;</code>, which both names a new session and continues one. After <code>/clear</code>, the new ID once you sent it a message</td></tr>
           <tr><td>codex</td><td>Codex names its conversations itself; the ID it reports with your first message is saved, and the session restarts with <code>resume &lt;id&gt;</code></td></tr>
+          <tr><td>grok</td><td>As claude: grok names the conversation, and once you sent it a message the session restarts with <code>--resume</code></td></tr>
+          <tr><td>any with <code>acp = true</code></td><td>The agent names the conversation. Once you sent it a message, the next start asks the agent to load or resume it. When the agent cannot, the chat says so and opens a new one</td></tr>
         </tbody>
       </table></div>
       <p>cicoria knows a conversation can be resumed from what the hooks told it. It does not look at the files the agents keep. If you delete a conversation in the agent, the agent says it cannot find it: start the session again.</p>
@@ -654,13 +719,13 @@ and add a test for it.</pre>
           <tr><td>agent_messages</td><td><code>true</code></td><td><code>false</code> gives agents no tools to message other sessions</td></tr>
           <tr><td>usage</td><td><code>true</code></td><td><code>false</code> hides the <a href="#usage">usage</a> box and keeps your own Claude Code status line</td></tr>
           <tr><td>update_check</td><td><code>true</code></td><td><code>false</code> stops cicoria asking GitHub, when it starts, whether a newer release is out</td></tr>
-          <tr><td>animations</td><td><code>true</code></td><td>A second of ASCII art when cicoria opens and quits and a session is created or closed</td></tr>
+          <tr><td>animations</td><td><code>true</code></td><td>A second of ASCII art in the agent pane when cicoria opens and quits and a session is created or closed. Any key ends it</td></tr>
           <tr><td>web_address</td><td><code>"0.0.0.0:0"</code></td><td>Where the <a href="#web">web cockpit</a> listens, host and port: every address by default, and port 0 picks a free one. <code>"127.0.0.1:0"</code> keeps it to this machine</td></tr>
           <tr><td>web_cert</td><td><code>""</code></td><td>A certificate for the <a href="#web">web cockpit</a>, in a PEM file. With <code>web_key</code>, the cockpit uses HTTPS</td></tr>
           <tr><td>web_key</td><td><code>""</code></td><td>The key of <code>web_cert</code>, in a PEM file</td></tr>
           <tr><td>port_base</td><td><code>20000</code></td><td>The first of the ports given to sessions, each its own range, told in <code>CICORIA_PORT</code>. <code>0</code> gives sessions no ports</td></tr>
           <tr><td>ports_per_session</td><td><code>10</code></td><td>How many ports each session has to itself, from <code>CICORIA_PORT</code> up</td></tr>
-          <tr><td>timeline.text</td><td><code>"preview"</code></td><td>What the <a href="#timeline">timeline</a>'s history keeps of the messages and prompts you send, and of what agents answer: <code>"none"</code>, <code>"preview"</code>, the first 120 characters, or <code>"full"</code></td></tr>
+          <tr><td>timeline.text</td><td><code>"preview"</code></td><td>What the <a href="#timeline">timeline</a>'s history keeps of the messages and prompts you send, of your answers to an agent's questions, and of what agents answer: <code>"none"</code>, <code>"preview"</code>, the first 120 characters, or <code>"full"</code></td></tr>
           <tr><td>timeline.keep_days</td><td><code>30</code></td><td>How many days of history are kept</td></tr>
           <tr><td>health.meter</td><td><code>true</code></td><td>Show the load meter under the files panel</td></tr>
           <tr><td>health.warn_agents</td><td><code>4</code></td><td>How many agents working at once a new session is warned of; <code>0</code> never warns</td></tr>
@@ -676,7 +741,12 @@ right_panel = false
 [agents.aider]
 command = ["aider"]
 
-<span class="c"># "claude", "copilot" and "codex" change how those are started,</span>
+<span class="c"># With acp = true, it speaks the Agent Client Protocol.</span>
+[agents.opencode]
+command = ["opencode", "acp"]
+acp = true
+
+<span class="c"># "claude", "copilot", "codex" and "grok" change how those are started,</span>
 <span class="c"># and "shell" which shell is run.</span>
 [agents.claude]
 command = ["claude", "--model", "opus"]
@@ -694,7 +764,7 @@ repo = "~/src/app"
 setup = ["npm", "ci"]
 teardown = ["docker", "compose", "down"]</pre>
       <h3 id="notify-command">Notifications</h3>
-      <p>A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. <code>notify_on</code> says what it is for: <code>needs-input</code> (the default), <code>failed</code> (a turn ended on an error) and <code>done</code> (a turn ended). Claude Code, Codex CLI and Copilot CLI report when a turn ends; Claude Code and Copilot CLI report when it fails. A shell or another command of yours reports neither, so it gives no notice.</p>
+      <p>A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. <code>notify_on</code> says what it is for: <code>needs-input</code> (the default), <code>failed</code> (a turn ended on an error) and <code>done</code> (a turn ended). Claude Code, Codex CLI, Copilot CLI, Grok CLI and ACP agents report when a turn ends; Claude Code, Copilot CLI and ACP agents report when it fails. A shell or another command of yours reports neither, so it gives no notice.</p>
       <p><code>notify_via</code> says how the notice of <code>notify</code> comes. <code>desktop</code> raises a desktop notification. <code>terminal</code> asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs <code>set -g allow-passthrough on</code>. <code>bell</code> rings the terminal's bell. With <code>notify = false</code> no notice comes, whatever <code>notify_via</code> says.</p>
       <p><code>notify_command</code> sends the same alert elsewhere: to NATS, ntfy, a chat or a script of yours. cicoria runs it, with no shell, for each notice that <code>notify_on</code> asks for, whether <code>notify</code> is on or off. A hold stops it too. What happened is in its environment, never in its command line: <code>CICORIA_EVENT</code> (<code>needs-input</code>, <code>failed</code> or <code>done</code>), <code>CICORIA_NAME</code>, <code>CICORIA_AGENT</code>, <code>CICORIA_DIR</code>, <code>CICORIA_TEXT</code> (such as <code>api needs input</code> or <code>api is done</code>) and <code>CICORIA_QUESTION</code>, the agent's own question when it reports one, else empty. To use them, run a shell:</p>
       <pre>notify_command = ["sh", "-c", 'nats pub "cicoria.alerts.$CICORIA_NAME" "$CICORIA_TEXT"']</pre>
@@ -713,10 +783,11 @@ teardown = ["docker", "compose", "down"]</pre>
           <tr><td>…/&lt;hash&gt;/lock</td><td>Held while a cicoria has the workspace open, so a second one asks before running the same agents twice</td></tr>
           <tr><td>$XDG_RUNTIME_DIR/cicoria-&lt;pid&gt;.sock</td><td>The socket hook events arrive on</td></tr>
           <tr><td>&lt;cache&gt;/cicoria/copilot</td><td>The plugin that gives Copilot CLI its hooks</td></tr>
+          <tr><td>&lt;cache&gt;/cicoria/grok</td><td>One agent file per session, which gives Grok CLI its hooks and the MCP server</td></tr>
           <tr><td>&lt;dir&gt;.worktrees/&lt;session&gt;</td><td>Worktrees cicoria creates, on no branch</td></tr>
         </tbody>
       </table></div>
-      <p>A session belongs to the workspace it was created in, wherever it works: one created from <code>~/src/app</code> to work in <code>~/src/lib</code> comes back with <code>~/src/app</code>. <kbd>ctrl+a</kbd> <kbd>w</kbd> lists the other saved workspaces, which of their sessions work in this directory, and whether another cicoria has them open. Opened on a directory with nothing saved, cicoria says in the status bar where other sessions are.</p>
+      <p>A session belongs to the workspace it was created in, wherever it works: one created from <code>~/src/app</code> to work in <code>~/src/lib</code> comes back with <code>~/src/app</code>. <kbd>ctrl+a</kbd> <kbd>w</kbd> lists the other saved workspaces, which of their sessions work in this directory, and whether another cicoria has them open. Opened on a directory with nothing saved, cicoria says in the status bar where other sessions are. When <code>sessions.json</code> cannot be read, cicoria starts afresh and keeps the damaged file next to the new one, as <code>sessions.json.bad-&lt;time&gt;</code>.</p>
       <h3>Environment given to agents</h3>
       <div class="table"><table>
         <thead><tr><th>Variable</th><th>Value</th></tr></thead>
@@ -736,6 +807,7 @@ teardown = ["docker", "compose", "down"]</pre>
         <thead><tr><th>What you see</th><th>Why, and what to do</th></tr></thead>
         <tbody>
           <tr><td class="wrap-ok">A Codex session never changes status</td><td>Codex asks to trust the hooks cicoria gives it the first time. Pick <q>Trust all and continue</q>; until then it works but reports nothing</td></tr>
+          <tr><td class="wrap-ok">A Grok session never changes status</td><td>Grok may be asking whether you trust the folder. Answer it in the session's pane: it reports nothing until you say yes, and quits if you say no</td></tr>
           <tr><td class="wrap-ok"><code>working?</code></td><td>The agent said it was working and then went quiet for 30 seconds: an interrupted turn, or a failed Copilot or Codex turn. Send a message or check the pane</td></tr>
           <tr><td class="wrap-ok">Queued messages wait</td><td>The queue is paused (it is after a restart, press <kbd>p</kbd>), the agent waits for a permission, the last turn ended on an error, or the agent does not report turn ends and the queue is manual</td></tr>
           <tr><td class="wrap-ok">A session closed at once</td><td>It did not if the agent exited within three seconds: it is kept with <span class="mk-exit">✕</span> so the error can be read. Set <code>close_on_exit = false</code> to keep every session</td></tr>
@@ -756,7 +828,9 @@ make check      <span class="c"># vet, tests and gofmt: run it before a commit</
 make lint       <span class="c"># golangci-lint, as the CI runs it</span>
 make race       <span class="c"># tests with the race detector</span>
 make test-real  <span class="c"># the test that drives the real Claude Code; needs a trusted folder</span>
+make site       <span class="c"># serve the website in web/ on http://localhost:8000</span>
 make help       <span class="c"># every target</span></pre>
+      <p>The website lives in <code>web/</code> and is plain HTML, CSS and JavaScript, with no build step.</p>
       <p>cicoria is Go with <a href="https://github.com/charmbracelet/bubbletea">Bubble Tea</a>. Dependencies point one way, from <code>main.go</code> to <code>internal/app</code> to the rest:</p>
       <div class="table"><table>
         <thead><tr><th>Package</th><th>Role</th></tr></thead>
@@ -771,6 +845,12 @@ make help       <span class="c"># every target</span></pre>
         </tbody>
       </table></div>
       <p>End-to-end tests in <code>e2e_test.go</code> build the binary and drive it in a PTY against a scratch git project, with shell scripts standing in for the agents and emitting real hook events. Bugs and ideas go to the <a href="https://github.com/henomis/cicoria/issues">issue tracker</a>.</p>
+    </section>
+
+    <section id="name">
+      <h2>The name</h2>
+      <p>Cicoria is Italian for chicory. One grows in the agent pane each time you start.</p>
+      <p>The idea turned up uninvited at 5:15 in the morning of 11 October 2026 and took shape over the rest of the morning. Then its author went to cook chicory while an agent implemented the plan, and the project took its name from the pan. So cicoria was built the way it is meant to be used: the agent works and you watch the pan. Only one of the two tells you when it needs you.</p>
     </section>
   </main>
 </div>

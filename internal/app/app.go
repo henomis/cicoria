@@ -442,7 +442,18 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 
 	st, err := session.LoadState(session.StatePath(dir))
 	if err != nil {
-		m.say("could not read saved sessions: " + err.Error())
+		bad, asideErr := session.SetAside(session.StatePath(dir))
+		if asideErr != nil {
+			m.unlock()
+
+			_ = srv.Close()
+
+			// Going on, the next save would replace the file.
+			return nil, fmt.Errorf("could not read the saved sessions (%w), nor set the file aside: %w", err, asideErr)
+		}
+
+		m.say("the saved sessions could not be read: the file is kept as " + tilde(bad))
+		m.messageAt = m.messageAt.Add(hintFor - messageFor)
 	} else if len(st.Sessions) == 0 {
 		m.hintWorkspaces()
 	}
@@ -451,31 +462,7 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 		m.conversationsFromHistory(st.Sessions)
 	}
 
-	for _, saved := range st.Sessions {
-		if a := m.adapter(saved.Agent); a != nil {
-			sdir := saved.Dir
-			if sdir == "" {
-				sdir = dir
-			}
-
-			s := session.New(saved.ID, saved.Name, sdir, a)
-			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
-			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
-			// A session keeps its ports, unless the settings changed since.
-			if m.ownPorts(saved.Port) {
-				s.Port = saved.Port
-			}
-
-			s.Uncommitted = cfg.Changes != config.ChangesSession
-			// A queue left from last time waits for a go: opening cicoria
-			// must not send messages by itself.
-			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
-			m.sessions = append(m.sessions, s)
-		} else {
-			m.unknown = append(m.unknown, saved)
-		}
-	}
-
+	m.restore(st.Sessions)
 	m.sayUnknown()
 
 	if len(m.sessions) == 0 {
@@ -488,13 +475,17 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 			return nil, fmt.Errorf("default agent %q is not configured", cfg.DefaultAgent)
 		}
 
-		s := session.New(session.NewID(), m.newName(a, nil), dir, a)
-		s.Base, _ = git.Head(dir)
-		s.Uncommitted = cfg.Changes != config.ChangesSession
+		// One that is not installed could not start: startAll asks for
+		// another.
+		if agentPath(a, cfg, dir) != "" {
+			s := session.New(session.NewID(), m.newName(a, nil), dir, a)
+			s.Base, _ = git.Head(dir)
+			s.Uncommitted = cfg.Changes != config.ChangesSession
 
-		m.sessions = append(m.sessions, s)
-		if !m.twice {
-			m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
+			m.sessions = append(m.sessions, s)
+			if !m.twice {
+				m.record(s, session.Event{K: session.KindSessionOpen, V: s.Name})
+			}
 		}
 	}
 
@@ -514,6 +505,35 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	m.runHistory = st.Runs
 
 	return m, nil
+}
+
+// restore brings back the saved sessions. Those of an agent that is not in
+// the settings are kept aside, to be saved again.
+func (m *Model) restore(sessions []session.Saved) {
+	for _, saved := range sessions {
+		if a := m.adapter(saved.Agent); a != nil {
+			sdir := saved.Dir
+			if sdir == "" {
+				sdir = m.dir
+			}
+
+			s := session.New(saved.ID, saved.Name, sdir, a)
+			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
+			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
+			// A session keeps its ports, unless the settings changed since.
+			if m.ownPorts(saved.Port) {
+				s.Port = saved.Port
+			}
+
+			s.Uncommitted = m.cfg.Changes != config.ChangesSession
+			// A queue left from last time waits for a go: opening cicoria
+			// must not send messages by itself.
+			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
+			m.sessions = append(m.sessions, s)
+		} else {
+			m.unknown = append(m.unknown, saved)
+		}
+	}
 }
 
 // adapter returns the agent with the given name, or nil.
@@ -749,13 +769,14 @@ func (m *Model) Close() error {
 // closesOnExit reports whether a session whose agent just ended is closed
 // rather than left to be restarted. It is left when closing it would lose
 // something: an agent that ended as soon as it started has an error to
-// read, a queue has messages, and what is open on top of the workspace may
-// be about this session.
+// read, a queue has messages, notes were not sent, and what is open on top
+// of the workspace may be about this session. The setups of its worktree
+// close with it, so what they hold counts too.
 func (m *Model) closesOnExit(s *session.Session) bool {
 	// The setup of a worktree that fails stays as a shell: one that ends
 	// has done its work.
 	return (s.Setup || m.cfg.CloseOnExit && time.Since(s.Started) >= startupGrace) &&
-		len(s.Queue) == 0 &&
+		unsent(append(m.setupsOf(s), s)) == "" &&
 		m.mode == modeWorkspace && m.prompt == nil && m.confirm == nil
 }
 
@@ -880,6 +901,11 @@ func (m *Model) refresh() tea.Cmd {
 // startAll launches the agents of the sessions the workspace opens with.
 func (m *Model) startAll() tea.Cmd {
 	m.beginRun()
+
+	if len(m.sessions) == 0 {
+		return m.askNewSession()
+	}
+
 	m.play(ui.Bloom, appName, nil)
 
 	cmds := make([]tea.Cmd, 0, len(m.sessions))
@@ -896,7 +922,9 @@ func (m *Model) start(s *session.Session) tea.Cmd {
 	m.track(s)
 
 	err := s.Start(
-		agent.LaunchOpts{Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage},
+		agent.LaunchOpts{
+			Self: m.self, Socket: m.ipc.Path(), Messages: m.cfg.AgentMessages, Usage: m.cfg.Usage, Light: !m.dark,
+		},
 		pane.w,
 		pane.h,
 	)
@@ -1116,7 +1144,11 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 
 	case submitMsg:
 		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term && s.Status != agent.Exited {
-			s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+			if isACP(s.Adapter) {
+				s.Term.Type(agent.ACPSubmit)
+			} else {
+				s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
+			}
 		}
 
 	case runDoneMsg:
@@ -1181,8 +1213,9 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 		m.message = ""
 	}
 	// An agent that could not continue its conversation, as when the
-	// agent deleted it, starts a new one the next time.
-	if (s.Conversation != "" || s.ForkFrom != "") && time.Since(s.Started) < startupGrace {
+	// agent deleted it, starts a new one the next time. The chat of an ACP
+	// agent outlives the agent, and tells itself: see Update.Lost.
+	if !isACP(s.Adapter) && (s.Conversation != "" || s.ForkFrom != "") && time.Since(s.Started) < startupGrace {
 		s.Conversation, s.ForkFrom = "", ""
 
 		m.save()
@@ -1342,7 +1375,9 @@ func noticeEvent(now, before agent.Status, u agent.Update) string {
 		return config.EventNeedsInput
 	case u.Failed:
 		return config.EventFailed
-	case u.TurnEnded:
+	// With work left in the background, the agent goes on by itself: it is
+	// done at a later stop.
+	case u.TurnEnded && u.Background == 0:
 		return config.EventDone
 	}
 
@@ -1491,6 +1526,11 @@ func (m *Model) applyRefresh(msg refreshMsg) {
 	m.loading = false
 	m.files, m.filesMore, m.ignored = msg.files, msg.more, msg.ignored
 	m.tree().SetFiles(msg.files, msg.ignored)
+	// A file palette opened before the files were read lists them now.
+	if m.palette != nil && m.palette.Input.Prompt == filePrompt {
+		m.palette.SetItems(m.fileItems())
+	}
+
 	m.repo = msg.repo
 
 	m.changesBase, m.commits, m.branch = msg.base, msg.commits, msg.branch

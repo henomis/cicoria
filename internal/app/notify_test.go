@@ -106,6 +106,7 @@ func TestNoticeEvent(t *testing.T) {
 		{agent.NeedsInput, agent.NeedsInput, agent.Update{}, ""},
 		{agent.Idle, agent.Working, agent.Update{Failed: true}, "failed"},
 		{agent.Idle, agent.Working, agent.Update{TurnEnded: true}, "done"},
+		{agent.Idle, agent.Working, agent.Update{TurnEnded: true, Background: 1}, ""},
 		{agent.Idle, agent.Idle, agent.Update{TurnEnded: true}, ""},
 		{agent.Idle, agent.Working, agent.Update{Interrupted: true}, ""},
 		{agent.Working, agent.Idle, agent.Update{}, ""},
@@ -154,7 +155,7 @@ func noticeModel(t *testing.T) (*Model, *session.Session, string) {
 	return m, web, out
 }
 
-// The keys combine as the README says: notify and notify_via give the
+// The keys combine as web/docs.html says: notify and notify_via give the
 // built-in notice, notify_command runs whether notify is on or off.
 func TestNoticeDelivery(t *testing.T) {
 	for _, c := range []struct {

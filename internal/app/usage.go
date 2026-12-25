@@ -44,6 +44,11 @@ func (m *Model) usage() *agent.Usage {
 	u := *s.Usage
 	u.Limits = nil
 
+	// The limits are those of the Claude account, not of an ACP agent's.
+	if isACP(s.Adapter) {
+		return &u
+	}
+
 	now := time.Now()
 	for _, l := range m.limits {
 		if !l.Resets.IsZero() && !l.Resets.After(now) {

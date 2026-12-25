@@ -38,6 +38,10 @@ import (
 type Terminal struct {
 	cmd *exec.Cmd
 	pty *os.File
+	// tty is the command's side of the PTY, kept open until the command
+	// exits: macOS drops what is left to read once no one holds it, and a
+	// command that exits at once would lose its output.
+	tty *os.File
 
 	// mu guards emu. Reading the emulator's input pipe needs no lock, and must
 	// not take one: the emulator writes to that pipe while mu is held.
@@ -75,14 +79,27 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 
 	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor")
 
-	f, err := pty.StartWithSize(cmd, winsize(width, height))
+	// As pty.StartWithSize, which closes the command's side at once.
+	f, tty, err := pty.Open()
 	if err != nil {
+		return nil, fmt.Errorf("start %s: %w", cmd.Path, err)
+	}
+
+	if err = pty.Setsize(f, winsize(width, height)); err == nil {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+		err = cmd.Start()
+	}
+
+	if err != nil {
+		_, _ = f.Close(), tty.Close()
 		return nil, fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
 
 	t := &Terminal{
 		cmd:     cmd,
 		pty:     f,
+		tty:     tty,
 		emu:     vt.NewEmulator(width, height),
 		mouse:   map[ansi.Mode]bool{},
 		updates: make(chan struct{}, 1),
@@ -120,6 +137,17 @@ const readBuffer = 32 << 10
 
 // readOutput feeds the command's output to the emulator until the PTY closes.
 func (t *Terminal) readOutput() {
+	// Once the command exits, its side of the PTY is let go, and the reads
+	// below end when nothing else holds it.
+	waited := make(chan struct{})
+
+	go func() {
+		t.exitErr = t.cmd.Wait()
+		_ = t.tty.Close()
+
+		close(waited)
+	}()
+
 	buf := make([]byte, readBuffer)
 
 	var control stringFilter
@@ -144,7 +172,7 @@ func (t *Terminal) readOutput() {
 		}
 	}
 
-	t.exitErr = t.cmd.Wait()
+	<-waited
 	close(t.done)
 	t.notify()
 }
@@ -196,6 +224,15 @@ func (t *Terminal) Render() string {
 	lines = append(lines, screen[:min(height-len(lines), len(screen))]...)
 
 	return strings.Join(lines, "\n")
+}
+
+// Styled returns the screen as text styled with ANSI escape codes, where the
+// command is now even while it is scrolled back.
+func (t *Terminal) Styled() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.emu.Render()
 }
 
 // Snapshot returns a copy of the cells on screen, as Render shows them:
