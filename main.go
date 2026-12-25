@@ -314,6 +314,8 @@ func serve(args []string) error {
 		return errors.Join(err, m.Close())
 	}
 
+	m.Serve(srv)
+
 	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
 		tea.WithoutSignalHandler(), tea.WithWindowSize(serverWidth, serverHeight))
 

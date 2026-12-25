@@ -35,6 +35,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/keep"
+	"github.com/henomis/cicoria/internal/term"
 )
 
 // State is how a link is doing.
@@ -84,6 +85,20 @@ type Link struct {
 
 	mu     sync.Mutex
 	status Status
+	// peer is the server while connected, else nil. The terminals of views
+	// are offline without it, and until the first screen it sends of each.
+	peer  *peer
+	views map[uint32]*mirror
+	last  uint32 // the number of the last of them
+	// tooLarge says a paste was not sent: see TakeTooLarge.
+	tooLarge bool
+}
+
+// mirror is a terminal of the server that this side shows.
+type mirror struct {
+	id     string
+	t      *term.Terminal
+	screen term.Screen // as the server last sent it
 }
 
 // Open starts connecting to the server that argv reaches. name tells the
@@ -115,6 +130,159 @@ func (l *Link) set(st Status) {
 	defer l.mu.Unlock()
 
 	l.status = st
+}
+
+// Terminal returns a terminal that shows that of a session of the server, and
+// goes on when a lost connection comes back. The caller closes it.
+func (l *Link) Terminal(session string, width, height int) *term.Terminal {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.last++
+	n := l.last
+	v := &mirror{id: session}
+	v.t = term.NewRemote(width, height, func(in term.Input) { l.input(n, in) }, func() { l.leave(n) })
+
+	if l.views == nil {
+		l.views = map[uint32]*mirror{}
+	}
+
+	l.views[n] = v
+	l.subscribe(n, v)
+
+	return v.t
+}
+
+// send sends a message if connected, with l.mu held. It never waits.
+func (l *Link) send(t byte, msg any) {
+	if l.peer == nil {
+		return
+	}
+
+	data, _ := json.Marshal(msg) //nolint:errchkjson // the messages always encode
+	// shortcut: a paste that takes more than a frame, 170 KB of "<" at worst, is
+	// refused whole; send it in parts when someone needs it.
+	if len(data) > maxFrame {
+		l.tooLarge = true
+		return
+	}
+
+	l.peer.frame(t, data)
+}
+
+// TakeTooLarge reports whether a paste was too large to be sent since the last
+// call.
+func (l *Link) TakeTooLarge() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	was := l.tooLarge
+	l.tooLarge = false
+
+	return was
+}
+
+func (l *Link) subscribe(n uint32, v *mirror) {
+	w, h := v.t.Size()
+	l.send(frameSubscribe, subscribeMsg{N: n, ID: v.id, W: w, H: h})
+}
+
+// input sends what the user did at a terminal. What they do at one that is
+// offline is refused, and not kept for later: they do not see what it is for.
+// Only its size counts, which goes with the next subscription too.
+func (l *Link) input(n uint32, in term.Input) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if v := l.views[n]; v != nil && (in.Kind == term.InputResize || !v.t.Offline()) {
+		l.send(frameInput, inputMsg{N: n, Input: in})
+	}
+}
+
+func (l *Link) leave(n uint32) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.views[n] != nil {
+		delete(l.views, n)
+		l.send(frameLeave, leaveMsg{N: n})
+	}
+}
+
+// attach makes p the server, and subscribes to every terminal there is.
+func (l *Link) attach(p *peer) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.status, l.peer = Status{State: Connected}, p
+	for n, v := range l.views {
+		l.subscribe(n, v)
+	}
+}
+
+// detach puts every terminal offline.
+func (l *Link) detach() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.peer = nil
+	for _, v := range l.views {
+		v.t.Disconnect()
+	}
+}
+
+// show draws a screen of the server.
+func (l *Link) show(payload []byte) error {
+	var msg screenMsg
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		return err
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	// One that was closed here may have a screen on its way.
+	if v := l.views[msg.N]; v != nil {
+		s, err := decodeScreen(&msg, v.screen)
+		if err != nil {
+			return err
+		}
+
+		v.screen = s
+		v.t.Show(s, msg.Bell)
+	}
+
+	if l.peer != nil {
+		l.peer.frame(frameAck, nil)
+	}
+
+	return nil
+}
+
+// end ends a terminal, as the server says.
+func (l *Link) end(payload []byte) error {
+	var msg endMsg
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		return err
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	v, why := l.views[msg.N], clean(msg.Why)
+	delete(l.views, msg.N)
+
+	switch {
+	case v == nil:
+	case !msg.Exited:
+		v.t.End(cmp.Or(why, "the server ended it"))
+	case why != "":
+		v.t.Exit(errors.New(why))
+	default:
+		v.t.Exit(nil)
+	}
+
+	return nil
 }
 
 // TakeOver takes the place of the PC a Busy link found connected.
@@ -287,7 +455,9 @@ func (l *Link) talk(ctx context.Context, p *peer, out io.Reader, quiet *time.Tim
 	}
 
 	quiet.Reset(l.timeout)
-	l.set(Status{State: Connected})
+
+	l.attach(p)
+	defer l.detach()
 
 	since = time.Now()
 
@@ -315,6 +485,7 @@ func (l *Link) talk(ctx context.Context, p *peer, out io.Reader, quiet *time.Tim
 			return Status{Offline, clean(readErr.Error())}, since
 		case t == frameTaken:
 			return Status{Taken, clean(cmp.Or(string(payload), "another PC"))}, since
+		case t == frameScreen && l.show(payload) == nil, t == frameEnd && l.end(payload) == nil:
 		case t != framePong || len(payload) > 0:
 			return Status{Offline, "the server sent what this cicoria does not understand"}, since
 		}

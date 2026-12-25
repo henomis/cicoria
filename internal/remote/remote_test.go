@@ -57,6 +57,13 @@ func serve(t *testing.T) *Server {
 	return again(t)
 }
 
+func (s *Server) connected() *peer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.client
+}
+
 func again(t *testing.T) *Server {
 	t.Helper()
 
@@ -65,6 +72,7 @@ func again(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 
+	s.Start()
 	t.Cleanup(func() { _ = s.Close() })
 
 	return s
@@ -277,7 +285,7 @@ func TestServerSurvivesBadInput(t *testing.T) {
 		t.Errorf("a PC of another version got %+v", rep)
 	}
 
-	until(t, "the place free again", func() bool { return s.is(nil) })
+	until(t, "the place free again", func() bool { return s.connected() == nil })
 
 	_, r = dial(t, s, hi("b", false))
 	if !answer(t, r).OK {

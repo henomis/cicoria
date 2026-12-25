@@ -34,6 +34,8 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/term"
 )
@@ -4502,4 +4504,89 @@ func TestRemote(t *testing.T) {
 	if out, _ := exec.Command("pgrep", "-f", w.bin+" server connect").Output(); len(out) > 0 {
 		t.Errorf("a connection is left after quitting: %s", out)
 	}
+}
+
+// The terminal of an agent of a server is shown on the PC connected, takes
+// what is typed there, and has the size of that PC. Another PC gets the same
+// screen, and so does one that waited while the server was started again.
+func TestRemoteTerminal(t *testing.T) {
+	w := newWorkspace(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(filepath.Dir(w.dir), "state"))
+
+	if err := session.SaveState(session.StatePath(w.dir), session.State{
+		Version: session.StateVersion, Dir: w.dir,
+		Sessions: []session.Saved{{ID: "a", Name: "claude-1", Agent: "claude"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := w.serve()
+
+	// pc is another cicoria: what see and line work on is its terminal.
+	pc := func(name string, width, height int) (*workspace, *remote.Link) {
+		l := remote.Open(name, []string{w.bin, "server", "connect", w.dir})
+		t.Cleanup(l.Close)
+
+		p := *w
+		p.tm = l.Terminal("a", width, height)
+
+		return &p, l
+	}
+
+	first, _ := pc("first", 70, 15)
+	first.see("agent ready")
+	first.line("size")
+	first.see("size 15 70")
+	first.line("menu")
+	first.see("Do you want to proceed?", "2. No")
+
+	if menu, ok := agent.ReadMenu(first.tm.String()); !ok || len(menu.Choices) != 2 {
+		t.Errorf("the menu reads as %+v, %v", menu, ok)
+	}
+
+	first.tm.Resize(90, 20)
+	first.line("1")
+	first.see("answer 1")
+	first.line("size")
+	first.see("size 20 90")
+
+	second, l := pc("second", 60, 25)
+
+	for deadline := time.Now().Add(10 * time.Second); l.Status().State != remote.Busy; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the second PC is %+v", l.Status())
+		}
+	}
+
+	l.TakeOver()
+	second.see("size 20 90")
+	first.line("evicted")
+	second.line("size")
+	second.see("size 25 60")
+
+	if !first.tm.Offline() || strings.Contains(second.tm.String(), "evicted") {
+		t.Errorf("the first PC is offline: %v; the second one shows:\n%s", first.tm.Offline(), second.tm.String())
+	}
+
+	stop(syscall.SIGTERM)
+
+	stop = w.serve()
+
+	second.gone("size 25 60")
+	second.see("agent ready")
+	second.line("size")
+	second.see("size 25 60")
+	second.line("exit")
+
+	select {
+	case <-second.tm.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the agent did not exit:\n%s", second.tm.String())
+	}
+
+	if err := second.tm.Err(); err != nil {
+		t.Errorf("the agent exited with %v", err)
+	}
+
+	stop(syscall.SIGTERM)
 }

@@ -238,6 +238,8 @@ type Model struct {
 	told  []remote.Status
 	// linkedAt is when the links were opened.
 	linkedAt time.Time
+	// server lets a PC show the terminals of a headless workspace.
+	server *remote.Server
 
 	// history is what happened in the workspace, for the timeline.
 	// delivered is when cicoria last gave each session a message, turnFrom
@@ -933,6 +935,10 @@ func (m *Model) startAll() tea.Cmd {
 		cmds = append(cmds, m.start(s))
 	}
 
+	if m.server != nil {
+		m.server.Start()
+	}
+
 	return tea.Batch(cmds...)
 }
 
@@ -948,6 +954,8 @@ func (m *Model) start(s *session.Session) tea.Cmd {
 		pane.w,
 		pane.h,
 	)
+	m.share(s.ID, s.Term)
+
 	if err != nil {
 		m.say(err.Error())
 		return nil
@@ -956,8 +964,13 @@ func (m *Model) start(s *session.Session) tea.Cmd {
 	return waitOutput(s.ID, s.Term)
 }
 
-// resize fits every agent's terminal to its pane.
+// resize fits every agent's terminal to its pane. With no screen there are
+// none, and the terminals have the size the PC connected last gave them.
 func (m *Model) resize() {
+	if m.headless {
+		return
+	}
+
 	for _, s := range m.sessions {
 		if s.Term != nil {
 			pane := m.pane(s)

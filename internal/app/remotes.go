@@ -20,11 +20,23 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/henomis/cicoria/internal/remote"
+	"github.com/henomis/cicoria/internal/term"
 )
 
 // askAfter is how long the user has pressed no key before a question nothing
 // they did led to: what they are typing must not answer it.
 const askAfter = 2 * time.Second
+
+// Serve lets PCs connect to a headless workspace through srv, once its agents
+// have started. The caller closes srv.
+func (m *Model) Serve(srv *remote.Server) { m.server = srv }
+
+// share gives the PC connected the terminal of a session, or none.
+func (m *Model) share(id string, t *term.Terminal) {
+	if m.server != nil {
+		m.server.Share(id, t)
+	}
+}
 
 // openLinks connects to the servers of the settings. A server connects to none.
 func (m *Model) openLinks() {
@@ -47,6 +59,10 @@ func (m *Model) openLinks() {
 // has the status line. It asks before it takes the place of another PC.
 func (m *Model) tellLinks(now time.Time) {
 	for i, l := range m.links {
+		if l.TakeTooLarge() {
+			m.Say(m.cfg.Remotes[i].Name + ": the paste is too large, and was not sent")
+		}
+
 		st := l.Status()
 		if st == m.told[i] {
 			continue

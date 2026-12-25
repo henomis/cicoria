@@ -20,14 +20,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/henomis/cicoria/internal/keep"
 	"github.com/henomis/cicoria/internal/session"
+	"github.com/henomis/cicoria/internal/term"
 )
 
 const sockName = "server.sock"
@@ -45,6 +48,16 @@ type Server struct {
 	client *peer // the PC connected, or nil
 	hi     hello // its hello
 	since  time.Time
+
+	// terms are the terminals of the sessions that run, by session, and wake
+	// is signalled when one of them changes.
+	terms map[string]*term.Terminal
+	wake  chan struct{}
+	stop  chan struct{} // closed by Close
+	// views are the terminals the PC connected is subscribed to, and unacked
+	// the sizes of the screens on their way to it.
+	views   map[uint32]*view
+	unacked []int
 }
 
 // Listen opens the socket of the server on dir. The caller holds the lock of
@@ -76,11 +89,17 @@ func listen(dir string, timeout time.Duration) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{ln: ln, timeout: timeout}
+	return &Server{
+		ln: ln, timeout: timeout,
+		terms: map[string]*term.Terminal{}, wake: make(chan struct{}, 1), stop: make(chan struct{}),
+	}, nil
+}
 
+// Start lets PCs in. Those that came since Listen have waited: before the
+// sessions are there, they would be told that there is none.
+func (s *Server) Start() {
 	go s.accept()
-
-	return s, nil
+	go s.sendScreens()
 }
 
 // Close stops listening, removes the socket and drops the PC connected.
@@ -88,7 +107,11 @@ func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.closed = true
+	if !s.closed {
+		s.closed = true
+		close(s.stop)
+	}
+
 	if s.client != nil {
 		s.client.close()
 	}
@@ -145,12 +168,206 @@ func (s *Server) handle(c net.Conn) {
 		_ = c.SetReadDeadline(time.Now().Add(s.timeout))
 
 		t, payload, readErr := keep.ReadFrame(r)
-		// What a PC that was taken over had sent does not count.
-		if readErr != nil || !s.is(p) || t != framePing || len(payload) > 0 {
+		if readErr != nil || !s.obey(p, t, payload) {
 			return
 		}
+	}
+}
 
+// obey does what a frame of p asks for. It reports false when p is no longer
+// the PC connected, or the frame makes no sense. The lock is held from that
+// check to the end of what it leads to, and take needs the same lock: nothing
+// that a PC sent is done after another took its place.
+func (s *Server) obey(p *peer, t byte, payload []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.client != p {
+		return false
+	}
+
+	switch t {
+	case framePing:
 		p.frame(framePong, nil)
+		return len(payload) == 0
+	case frameAck:
+		if len(payload) > 0 || len(s.unacked) == 0 {
+			return false
+		}
+
+		s.unacked = s.unacked[1:]
+		s.poke()
+
+		return true
+	case frameSubscribe:
+		var msg subscribeMsg
+		return json.Unmarshal(payload, &msg) == nil && s.subscribe(msg)
+	case frameInput:
+		var msg inputMsg
+		if json.Unmarshal(payload, &msg) != nil {
+			return false
+		}
+
+		// The view may have ended with this on its way.
+		v := s.views[msg.N]
+		if v == nil {
+			return true
+		}
+
+		// A key or a scroll can move the screen with no output.
+		v.stale = true
+
+		// The PC guessed where a scroll ends: it is told even if nothing moved.
+		if msg.Kind == term.InputScroll {
+			v.head.Back = -1
+		}
+
+		s.poke()
+
+		return v.t.Apply(msg.Input) == nil
+	case frameLeave:
+		var msg leaveMsg
+		if json.Unmarshal(payload, &msg) != nil {
+			return false
+		}
+
+		delete(s.views, msg.N)
+
+		return true
+	}
+
+	return false
+}
+
+// subscribe starts a view, with s.mu held. It reports false when the PC uses
+// a number again.
+func (s *Server) subscribe(msg subscribeMsg) bool {
+	if s.views[msg.N] != nil {
+		return false
+	}
+
+	t := s.terms[msg.ID]
+
+	switch {
+	case t == nil:
+		s.end(endMsg{N: msg.N, Why: "no agent runs in that session"})
+	case len(s.views) >= maxViews:
+		s.end(endMsg{N: msg.N, Why: "too many terminals are open"})
+	default:
+		// The size is the PC's, and it starts at the end of the history.
+		_ = t.Apply(term.Input{Kind: term.InputResize, X: msg.W, Y: msg.H})
+		t.Scroll(-t.Scrolled())
+
+		s.views[msg.N] = &view{n: msg.N, id: msg.ID, t: t, stale: true, bells: t.Screen().Bells}
+		s.poke()
+	}
+
+	return true
+}
+
+// end tells the PC connected that a view is over, with s.mu held.
+func (s *Server) end(msg endMsg) {
+	delete(s.views, msg.N)
+
+	data, _ := json.Marshal(msg) //nolint:errchkjson // it always encodes
+	s.client.frame(frameEnd, data)
+}
+
+// Share makes t the terminal of a session, in place of the one it had. A nil
+// one says the session has none.
+func (s *Server) Share(id string, t *term.Terminal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	why := "the session was closed"
+
+	if t == nil {
+		delete(s.terms, id)
+	} else {
+		why = "the agent was started again"
+		s.terms[id] = t
+		t.Watch(s.wake)
+	}
+
+	for _, v := range s.views {
+		if v.id == id && v.t != t {
+			s.end(endMsg{N: v.n, Why: why})
+		}
+	}
+}
+
+func (s *Server) poke() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// sendScreens sends the PC connected what changed on the terminals it is
+// subscribed to, until the server is closed.
+func (s *Server) sendScreens() {
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-s.wake:
+		}
+
+		time.Sleep(gather)
+
+		s.mu.Lock()
+		// The order of a map is random: no view always comes last.
+		views := slices.Collect(maps.Values(s.views))
+		s.mu.Unlock()
+
+		// An agent that floods its terminal makes each look at it wait: a PC
+		// that takes over does not wait for all of them.
+		for _, v := range views {
+			s.mu.Lock()
+			if s.views[v.n] == v {
+				s.send(v)
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+// send sends the PC the screen of a view if it changed, with s.mu held. While
+// too much is on its way it does nothing: the next ack wakes sendScreens.
+func (s *Server) send(v *view) {
+	sum := 0
+	for _, n := range s.unacked {
+		sum += n
+	}
+
+	if sum >= maxUnacked {
+		return
+	}
+
+	// Before the screen is looked at: after the exit it does not change.
+	exited := false
+
+	select {
+	case <-v.t.Done():
+		exited = true
+	default:
+	}
+
+	if data := v.next(); data != nil {
+		s.unacked = append(s.unacked, len(data))
+		s.client.frame(frameScreen, data)
+	}
+
+	switch {
+	case v.stale:
+		s.poke()
+	case exited:
+		msg := endMsg{N: v.n, Exited: true}
+		if err := v.t.Err(); err != nil {
+			msg.Why = err.Error()
+		}
+
+		s.end(msg)
 	}
 }
 
@@ -178,16 +395,11 @@ func (s *Server) take(p *peer, hi hello) bool {
 	}
 
 	s.client, s.hi, s.since = p, hi, time.Now()
+	s.views, s.unacked = map[uint32]*view{}, nil
+
 	p.queue(jsonLine(reply{V: Version, OK: true}))
 
 	return true
-}
-
-func (s *Server) is(p *peer) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.client == p
 }
 
 func (s *Server) leave(p *peer) {
@@ -195,7 +407,7 @@ func (s *Server) leave(p *peer) {
 	defer s.mu.Unlock()
 
 	if s.client == p {
-		s.client = nil
+		s.client, s.views, s.unacked = nil, nil, nil
 	}
 }
 

@@ -37,6 +37,14 @@ const (
 	framePing  byte = 1 // PC to server: answer me; empty
 	framePong  byte = 2 // server to PC: the answer; empty
 	frameTaken byte = 3 // server to PC, the last one: the name of the PC that took over
+
+	// Of terminals. The payloads are JSON, but for that of an ack: it is empty.
+	frameSubscribe byte = 4 // PC to server: subscribeMsg
+	frameInput     byte = 5 // PC to server: inputMsg
+	frameLeave     byte = 6 // PC to server: leaveMsg
+	frameAck       byte = 7 // PC to server: the oldest screen not acked yet was drawn
+	frameScreen    byte = 8 // server to PC: screenMsg
+	frameEnd       byte = 9 // server to PC: endMsg
 )
 
 // Why a server refuses a hello.
@@ -54,6 +62,15 @@ const (
 	lastWait = 5 * time.Second
 	// maxQueued is how far behind a peer may be before it is dropped.
 	maxQueued = 4 << 20
+	// maxUnacked is how many bytes of screens may be on their way to a PC
+	// before the next one waits: it is then of what is on screen by that time.
+	maxUnacked = 64 << 10
+	// maxViews is how many terminals a PC may be subscribed to.
+	maxViews = 256
+	// maxFrame is the largest payload that keep.ReadFrame takes.
+	maxFrame = 1 << 20
+	// gather is how long changes are gathered before a screen is sent.
+	gather = 8 * time.Millisecond
 )
 
 // hello is the first line, from the PC. V stays in every version.

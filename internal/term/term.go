@@ -34,8 +34,13 @@ import (
 	"github.com/creack/pty"
 )
 
-// Terminal is a running command attached to a PTY and a virtual screen.
+// Terminal is a running command attached to a PTY and a virtual screen, or
+// shows one that runs elsewhere: see NewRemote.
 type Terminal struct {
+	// far is set only for a terminal that shows one elsewhere, which has none
+	// of cmd, pty, emu, mouse and input.
+	far *far
+
 	cmd *exec.Cmd
 	pty *os.File
 
@@ -47,13 +52,17 @@ type Terminal struct {
 	// mouse the mouse modes the command has asked for. Both are guarded by mu.
 	back  int
 	mouse map[ansi.Mode]bool
+	input *backlog
 
 	updates chan struct{}
+	changes atomic.Uint64
+	watcher atomic.Pointer[chan struct{}]
 	done    chan struct{}
 	exitErr error
 
 	cursorHidden atomic.Bool
 	bell         atomic.Bool
+	bells        atomic.Uint32
 	// title is the window title the command last set.
 	title     atomic.Value
 	closeOnce sync.Once
@@ -85,11 +94,12 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 		pty:     f,
 		emu:     vt.NewEmulator(width, height),
 		mouse:   map[ansi.Mode]bool{},
+		input:   newBacklog(),
 		updates: make(chan struct{}, 1),
 		done:    make(chan struct{}),
 	}
 	t.emu.SetCallbacks(vt.Callbacks{
-		Bell:  func() { t.bell.Store(true) },
+		Bell:  func() { t.bell.Store(true); t.bells.Add(1) },
 		Title: func(title string) { t.title.Store(title) },
 		// The emulator calls these while it is written to, with mu held.
 		EnableMode:  func(mode ansi.Mode) { t.setMode(mode, true) },
@@ -129,12 +139,15 @@ func (t *Terminal) readOutput() {
 		if n > 0 {
 			control.filter(buf[:n])
 			t.mu.Lock()
+			t.input.setReplying(true)
 			before := t.emu.ScrollbackLen()
 			_, _ = t.emu.Write(buf[:n])
 			// What is being read stays where it is while more is written.
 			if t.back > 0 {
 				t.back = min(t.back+max(t.emu.ScrollbackLen()-before, 0), t.emu.ScrollbackLen())
 			}
+
+			t.input.setReplying(false)
 			t.mu.Unlock()
 			t.notify()
 		}
@@ -152,14 +165,37 @@ func (t *Terminal) readOutput() {
 // writeInput forwards what the emulator produces (encoded keys, mouse events
 // and replies to terminal queries) to the command.
 func (t *Terminal) writeInput() {
-	_, _ = io.Copy(t.pty, t.emu)
-	// Keep draining once the command is gone, so senders never block.
-	_, _ = io.Copy(io.Discard, t.emu)
+	go func() {
+		// This goes on once the command is gone, so senders never block.
+		_, _ = io.Copy(t.input, t.emu)
+		t.input.close()
+	}()
+
+	for {
+		p := t.input.take()
+		if p == nil {
+			return
+		}
+
+		if _, err := t.pty.Write(p); err != nil {
+			t.input.close()
+			return
+		}
+	}
 }
 
 func (t *Terminal) notify() {
+	t.changes.Add(1)
+	poke(t.updates)
+
+	if wake := t.watcher.Load(); wake != nil {
+		poke(*wake)
+	}
+}
+
+func poke(c chan struct{}) {
 	select {
-	case t.updates <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }
@@ -179,6 +215,10 @@ func (t *Terminal) Err() error { return t.exitErr }
 func (t *Terminal) Render() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	if t.far != nil {
+		return uv.Lines(t.far.view()).Render()
+	}
 
 	back := t.scrolled()
 	if back == 0 {
@@ -204,6 +244,10 @@ func (t *Terminal) Snapshot() []uv.Line {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if t.far != nil {
+		return t.far.view()
+	}
+
 	history, width, height := t.emu.Scrollback(), t.emu.Width(), t.emu.Height()
 
 	lines := make([]uv.Line, 0, height)
@@ -214,17 +258,22 @@ func (t *Terminal) Snapshot() []uv.Line {
 	}
 
 	for y := 0; len(lines) < height; y++ {
-		line := make(uv.Line, width)
-		for x := range line {
-			if c := t.emu.CellAt(x, y); c != nil {
-				line[x] = *c
-			}
-		}
-
-		lines = append(lines, line)
+		lines = append(lines, t.line(y))
 	}
 
 	return lines
+}
+
+// line returns a copy of a line of the screen. The caller holds mu.
+func (t *Terminal) line(y int) uv.Line {
+	line := make(uv.Line, t.emu.Width())
+	for x := range line {
+		if c := t.emu.CellAt(x, y); c != nil {
+			line[x] = *c
+		}
+	}
+
+	return line
 }
 
 // setMode records that the command showed or hid the cursor, or turned a
@@ -262,12 +311,24 @@ func (t *Terminal) OwnsScrolling() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	return len(t.mouse) > 0 || t.emu.IsAltScreen()
+	if t.far != nil {
+		return t.far.screen.Owns
+	}
+
+	return t.owns()
 }
+
+// owns is OwnsScrolling. The caller holds mu.
+func (t *Terminal) owns() bool { return len(t.mouse) > 0 || t.emu.IsAltScreen() }
 
 // Scroll moves the screen back through its history by lines, or forward
 // when lines is negative.
 func (t *Terminal) Scroll(lines int) {
+	if t.far != nil {
+		t.scrollFar(lines)
+		return
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -279,6 +340,10 @@ func (t *Terminal) Scrolled() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if t.far != nil {
+		return t.far.screen.Back
+	}
+
 	return t.scrolled()
 }
 
@@ -287,6 +352,10 @@ func (t *Terminal) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if t.far != nil {
+		return uv.TrimSpace(uv.Lines(t.far.screen.Lines[:t.far.screen.Height]).String())
+	}
+
 	return t.emu.String()
 }
 
@@ -294,8 +363,13 @@ func (t *Terminal) String() string {
 // not shown while the screen is scrolled back.
 func (t *Terminal) Cursor() (x, y int, visible bool) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.far != nil {
+		return t.far.cursor()
+	}
+
 	p, back := t.emu.CursorPosition(), t.scrolled()
-	t.mu.Unlock()
 
 	return p.X, p.Y, back == 0 && !t.cursorHidden.Load()
 }
@@ -313,6 +387,11 @@ func (t *Terminal) TakeBell() bool { return t.bell.Swap(false) }
 func (t *Terminal) Resize(width, height int) {
 	width, height = max(width, 1), max(height, 1)
 
+	if t.far != nil {
+		t.resizeFar(width, height)
+		return
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -327,6 +406,11 @@ func (t *Terminal) Resize(width, height int) {
 // SendKey sends a key press to the command. What is typed is typed at the
 // end, so the screen leaves its history.
 func (t *Terminal) SendKey(k uv.Key) {
+	if t.far != nil {
+		t.far.send(Input{Kind: InputKey, Text: k.Text, Code: k.Code, Mod: k.Mod})
+		return
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -344,6 +428,11 @@ func (t *Terminal) SendKey(k uv.Key) {
 
 // SendMouse sends a mouse event to the command, if it asked for them.
 func (t *Terminal) SendMouse(m uv.MouseEvent) {
+	if t.far != nil {
+		t.mouseFar(m)
+		return
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -352,6 +441,11 @@ func (t *Terminal) SendMouse(m uv.MouseEvent) {
 
 // Type sends text to the command as if it had been typed.
 func (t *Terminal) Type(text string) {
+	if t.far != nil {
+		t.far.send(Input{Kind: InputType, Text: text})
+		return
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -360,6 +454,11 @@ func (t *Terminal) Type(text string) {
 
 // Paste sends pasted text to the command.
 func (t *Terminal) Paste(text string) {
+	if t.far != nil {
+		t.far.send(Input{Kind: InputPaste, Text: text})
+		return
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -387,11 +486,19 @@ func (t *Terminal) signal(sig syscall.Signal) {
 // Close ends the command and releases the PTY. The command is told that its
 // terminal is gone, as when a terminal window is closed, and has a moment to
 // put its things in order: only one that is still there after that is
-// killed. Close waits for it.
+// killed. Close waits for it. A command that runs elsewhere is left alone, and
+// Done is closed at once.
 func (t *Terminal) Close() error {
 	var err error
 
 	t.closeOnce.Do(func() {
+		if t.far != nil {
+			t.far.leave()
+			t.Exit(nil)
+
+			return
+		}
+
 		t.signal(syscall.SIGHUP)
 
 		select {

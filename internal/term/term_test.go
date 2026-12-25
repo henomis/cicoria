@@ -362,3 +362,55 @@ func TestMarginsOfAnOldSize(t *testing.T) {
 	tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	waitFor(t, tm, "still here")
 }
+
+// A command that does not read keeps nobody who looks at its screen waiting,
+// and gets all that was typed once it reads.
+func TestInputWaitsForCommand(t *testing.T) {
+	tm, err := Start(exec.Command("sh", "-c", `stty raw -echo; echo ready; sleep 1; head -c 2000001 | wc -c; echo end; sleep 1000`), 40, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tm.Close() }()
+
+	waitFor(t, tm, "ready")
+
+	began := time.Now()
+
+	tm.Paste(strings.Repeat("x", 2_000_000))
+	tm.SendKey(uv.Key{Code: 'y', Text: "y"})
+	tm.Resize(41, 6)
+	_ = tm.Render()
+
+	if took := time.Since(began); took > 500*time.Millisecond {
+		t.Errorf("it took %v", took)
+	}
+
+	waitFor(t, tm, "2000001")
+}
+
+// The replies to a command that asks without end and reads none are bounded.
+func TestRepliesAreBounded(t *testing.T) {
+	tm, err := Start(exec.Command("sh", "-c", `stty raw -echo; exec yes "$(printf '\033[c\033[c\033[c\033[c')"`), 40, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Second)
+
+	tm.input.mu.Lock()
+	waiting := len(tm.input.buf)
+	tm.input.mu.Unlock()
+
+	if waiting == 0 || waiting > 2*maxBacklog {
+		t.Errorf("%d bytes of replies wait", waiting)
+	}
+
+	_ = tm.Render()
+
+	began := time.Now()
+	_ = tm.Close()
+
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("Close took %v", took)
+	}
+}

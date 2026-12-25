@@ -1228,6 +1228,8 @@ func (m *Model) closeSession(i int) tea.Cmd {
 	setups := m.setupsOf(closed)
 	for _, gone := range append(setups, closed) {
 		m.record(gone, session.Event{K: session.KindSessionClose, V: gone.Name, Src: session.FromTUI})
+		m.share(gone.ID, nil)
+
 		j := slices.Index(m.sessions, gone)
 
 		m.sessions = slices.Delete(m.sessions, j, j+1)
