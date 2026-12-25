@@ -203,7 +203,8 @@ func (s *Server) accept() {
 
 const (
 	// eventBuffer is how many events wait for the app before a hook does.
-	eventBuffer = 64
+	// The app takes none while the user's editor is open.
+	eventBuffer = 1024
 	// readTimeout is how long a hook or a call has to send its event.
 	readTimeout = 5 * time.Second
 	// replyRoom leaves a part of the time of a call, one in so many, for
@@ -280,7 +281,8 @@ func removeDir(dir string) {
 	}
 }
 
-// Send reports one event to the server listening on path.
+// Send reports one event to the server listening on path, and waits up to a
+// second for the server to take it.
 func Send(path string, ev Event) error {
 	conn, err := net.DialTimeout("unix", path, time.Second)
 	if err != nil {
@@ -288,9 +290,17 @@ func Send(path string, ev Event) error {
 	}
 	defer func() { _ = conn.Close() }()
 
-	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+	_ = conn.SetDeadline(time.Now().Add(time.Second))
+	if err = json.NewEncoder(conn).Encode(ev); err != nil {
+		return err
+	}
 
-	return json.NewEncoder(conn).Encode(ev)
+	// The server closes the connection once the event is queued: returning
+	// before that would let the event of the next hook overtake this one.
+	// shortcut: a cicoria frozen for over a second can still mix them up, number the events if that matters
+	_, _ = conn.Read(make([]byte, 1))
+
+	return nil
 }
 
 // Request sends a call to the server listening on path and returns its

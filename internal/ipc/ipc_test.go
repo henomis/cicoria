@@ -229,3 +229,38 @@ func TestListenWithoutRuntimeDirUsesPrivateDir(t *testing.T) {
 		t.Fatalf("socket dir %s still there after close: %v", dir, err)
 	}
 }
+
+// An agent runs its hooks one after the other, each ending before the next
+// starts, so their events come out in that order: a status must not be
+// overtaken by the one before it.
+func TestEventsKeepTheirOrder(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
+	srv, err := Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = srv.Close() }()
+
+	const pairs = 2000
+
+	for i := range pairs {
+		for _, name := range []string{"first", "second"} {
+			if err = Send(srv.Path(), Event{Session: "s1", Name: name}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		for _, want := range []string{"first", "second"} {
+			select {
+			case ev := <-srv.Events():
+				if ev.Name != want {
+					t.Fatalf("pair %d: got the %s event, want the %s", i, ev.Name, want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("pair %d: the %s event never came", i, want)
+			}
+		}
+	}
+}

@@ -103,7 +103,7 @@ func send(events *queue[agent.ACPEvent]) {
 
 			e.Text = clip(e.Text, maxReport)
 			payload, _ := json.Marshal(e) //nolint:errchkjson // strings only
-			// Request, not Send: it returns once cicoria has taken the event,
+			// Request, not Send: it waits longer for cicoria to take the event,
 			// so that the next one cannot overtake it. There is no reply.
 			_, _ = ipc.Request(socket, ipc.Event{Session: session, Key: key, Payload: payload})
 		}
