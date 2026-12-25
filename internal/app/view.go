@@ -198,7 +198,7 @@ func (m *Model) View() tea.View {
 	v.ReportFocus = true
 
 	v.WindowTitle = m.windowTitle()
-	if m.width == 0 || m.height == 0 {
+	if m.headless || m.width == 0 || m.height == 0 {
 		return v
 	}
 

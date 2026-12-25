@@ -682,6 +682,22 @@ func TestConversationsFromHistory(t *testing.T) {
 	}
 }
 
+// A server keeps a session whose agent ended, and its conversation even when
+// it ended at once: nobody was there to see it.
+func TestHeadlessKeepsEndedSessions(t *testing.T) {
+	m, s := historyModel(t)
+	m.cfg.CloseOnExit, m.headless = true, true
+
+	for _, ran := range []time.Duration{time.Minute, 0} {
+		s.Conversation, s.Started = "kept", time.Now().Add(-ran)
+		m.Update(exitMsg{id: s.ID})
+
+		if len(m.sessions) != 1 || s.Conversation != "kept" {
+			t.Errorf("after %s: %d sessions, conversation %q", ran, len(m.sessions), s.Conversation)
+		}
+	}
+}
+
 // An agent that ends as soon as it was told to continue a conversation
 // could not: the next start begins a new one. One that ran a while keeps
 // it.

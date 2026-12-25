@@ -48,6 +48,9 @@ Usage:
   cicoria ls                    list the cicorias kept alive on this machine
   cicoria keep [-config PATH] [-stop-after DURATION] directory
                                 hold cicoria for keep-alive (started by cicoria)
+  cicoria server [-config PATH] [directory]
+                                run the workspace without a screen until it is
+                                stopped with SIGTERM or ctrl+c
   cicoria acp -- command...     chat with an agent that speaks the Agent Client
                                 Protocol (started by cicoria for an agent
                                 with acp = true)
@@ -98,6 +101,15 @@ func main() {
 
 	if len(os.Args) > 1 && os.Args[1] == "ls" {
 		listKept(os.Stdout, time.Now())
+		return
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "server" {
+		if err := serve(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cicoria:", err)
+			os.Exit(1)
+		}
+
 		return
 	}
 
@@ -232,6 +244,65 @@ func version() string {
 	return "(unknown)"
 }
 
+// The size of the screen the agents of a server draw on.
+const (
+	serverWidth  = 160
+	serverHeight = 48
+)
+
+// serve is "cicoria server": the workspace without a screen, in the
+// foreground, until a signal stops it.
+func serve(args []string) error {
+	flags := flag.NewFlagSet("cicoria server", flag.ExitOnError)
+	configPath := flags.String("config", config.Path(), "path of the config file")
+	_ = flags.Parse(args)
+
+	dir, err := workspaceDir(flags.Args())
+	if err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+
+	cfg.Animations = false
+
+	// The terminal it was started from going away stops it cleanly too,
+	// unless nohup asked for that to be ignored.
+	stopOn := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		stopOn = append(stopOn, syscall.SIGHUP)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), stopOn...)
+	defer stop()
+
+	// Writing to stderr when its reader is gone, as after a lost SSH link, must
+	// not kill the server. Caught, not ignored: the agents would inherit that.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+
+	m, err := app.New(cfg, dir, true, false, true)
+	if err != nil {
+		return err
+	}
+
+	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
+		tea.WithoutSignalHandler(), tea.WithWindowSize(serverWidth, serverHeight))
+
+	go func() {
+		<-ctx.Done()
+		p.Quit()
+	}()
+
+	fmt.Fprintln(os.Stderr, "cicoria: serving", dir)
+
+	_, err = p.Run()
+
+	return errors.Join(err, m.Close())
+}
+
 // pushTitle and popTitle save the terminal's window and icon titles and
 // put them back, as xterm defines them; a terminal without the stack
 // ignores both.
@@ -302,7 +373,7 @@ func run(args []string) error {
 			}
 		}
 
-		m, newErr := app.New(cfg, dir, dark, agreed)
+		m, newErr := app.New(cfg, dir, dark, agreed, false)
 		if newErr != nil {
 			return newErr
 		}

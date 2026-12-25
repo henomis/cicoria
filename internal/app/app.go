@@ -113,6 +113,8 @@ type Model struct {
 	// is the directory of the workspace to open once this one is closed.
 	unlock func()
 	next   string
+	// headless says there is no screen, and nobody at it: "cicoria server".
+	headless bool
 	// twice says another cicoria had the workspace open when this one came:
 	// its agents are not started before the user says so. declined says the
 	// user did not, and the workspace is left as the other one keeps it.
@@ -410,15 +412,21 @@ type (
 
 // New returns a workspace opened on dir, with the sessions it had last time.
 // One that another cicoria has open is asked about before its agents start,
-// unless agreed says the user was asked already.
-func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
+// unless agreed says the user was asked already; headless, where nobody can
+// answer, it is an error.
+func New(cfg config.Config, dir string, dark, agreed, headless bool) (*Model, error) {
 	srv, err := ipc.Listen()
 	if err != nil {
 		return nil, err
 	}
 
 	self, _ := os.Executable()
-	alone := !session.InUse(dir)
+
+	unlock, held := session.Lock(dir)
+	if held && headless {
+		_ = srv.Close()
+		return nil, errors.New(tilde(dir) + " is open in another cicoria: quit it first")
+	}
 
 	m := &Model{
 		cfg:         cfg,
@@ -432,18 +440,30 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 		dark:        dark,
 		trees:       map[string]*ui.Tree{},
 		closed:      map[string]bool{},
-		twice:       !agreed && !alone,
+		unlock:      unlock,
+		headless:    headless,
+		blurred:     headless, // as a terminal that is never in front
+		twice:       !agreed && held,
 		delivered:   map[string]time.Time{},
 		turnFrom:    map[string]time.Time{},
 		answered:    map[string]time.Time{},
 	}
-	m.unlock = session.Lock(dir)
-	m.openHistory(alone)
 
 	st, err := session.LoadState(session.StatePath(dir))
+	if err != nil && headless {
+		// Going on would save over the file, with nobody to see it.
+		unlock()
+
+		_ = srv.Close()
+
+		return nil, fmt.Errorf("could not read saved sessions: %w", err)
+	}
+
+	m.openHistory(!held)
+
 	if err != nil {
 		m.say("could not read saved sessions: " + err.Error())
-	} else if len(st.Sessions) == 0 {
+	} else if len(st.Sessions) == 0 && !headless {
 		m.hintWorkspaces()
 	}
 
@@ -451,34 +471,11 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 		m.conversationsFromHistory(st.Sessions)
 	}
 
-	for _, saved := range st.Sessions {
-		if a := m.adapter(saved.Agent); a != nil {
-			sdir := saved.Dir
-			if sdir == "" {
-				sdir = dir
-			}
-
-			s := session.New(saved.ID, saved.Name, sdir, a)
-			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
-			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
-			// A session keeps its ports, unless the settings changed since.
-			if m.ownPorts(saved.Port) {
-				s.Port = saved.Port
-			}
-
-			s.Uncommitted = cfg.Changes != config.ChangesSession
-			// A queue left from last time waits for a go: opening cicoria
-			// must not send messages by itself.
-			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
-			m.sessions = append(m.sessions, s)
-		} else {
-			m.unknown = append(m.unknown, saved)
-		}
-	}
-
+	m.restore(st.Sessions)
 	m.sayUnknown()
 
-	if len(m.sessions) == 0 {
+	// A server waits for the user to pick a repository: dir may hold many.
+	if len(m.sessions) == 0 && !headless {
 		a := m.adapter(cfg.DefaultAgent)
 		if a == nil {
 			m.unlock()
@@ -514,6 +511,35 @@ func New(cfg config.Config, dir string, dark, agreed bool) (*Model, error) {
 	m.runHistory = st.Runs
 
 	return m, nil
+}
+
+// restore brings back the sessions saved last time, and keeps aside those of
+// agents no longer configured.
+func (m *Model) restore(all []session.Saved) {
+	for _, saved := range all {
+		if a := m.adapter(saved.Agent); a != nil {
+			sdir := saved.Dir
+			if sdir == "" {
+				sdir = m.dir
+			}
+
+			s := session.New(saved.ID, saved.Name, sdir, a)
+			s.Conversation, s.ForkFrom, s.Base, s.Notes = saved.Conversation, saved.ForkFrom, saved.Base, saved.Notes
+			s.Worktree, s.Description, s.Group = saved.Worktree, saved.Description, saved.Group
+			// A session keeps its ports, unless the settings changed since.
+			if m.ownPorts(saved.Port) {
+				s.Port = saved.Port
+			}
+
+			s.Uncommitted = m.cfg.Changes != config.ChangesSession
+			// A queue left from last time waits for a go: opening cicoria
+			// must not send messages by itself.
+			s.Queue, s.Paused = saved.Queue, saved.Paused || len(saved.Queue) > 0
+			m.sessions = append(m.sessions, s)
+		} else {
+			m.unknown = append(m.unknown, saved)
+		}
+	}
 }
 
 // adapter returns the agent with the given name, or nil.
@@ -645,8 +671,13 @@ func (m *Model) watching(i int) bool {
 // program.
 type Notice string
 
-// say shows a message in the status bar for a while.
+// say shows a message in the status bar for a while, or writes it to stderr
+// when there is no screen.
 func (m *Model) say(msg string) {
+	if m.headless {
+		fmt.Fprintln(os.Stderr, "cicoria:", msg)
+	}
+
 	m.message, m.messageAt = msg, time.Now()
 }
 
@@ -750,11 +781,13 @@ func (m *Model) Close() error {
 // rather than left to be restarted. It is left when closing it would lose
 // something: an agent that ended as soon as it started has an error to
 // read, a queue has messages, and what is open on top of the workspace may
-// be about this session.
+// be about this session. With no screen it stays too: nobody saw it end, nor
+// could say what becomes of its worktree, and an agent that a service manager
+// stops together with cicoria must not take its session along.
 func (m *Model) closesOnExit(s *session.Session) bool {
 	// The setup of a worktree that fails stays as a shell: one that ends
 	// has done its work.
-	return (s.Setup || m.cfg.CloseOnExit && time.Since(s.Started) >= startupGrace) &&
+	return (s.Setup || !m.headless && m.cfg.CloseOnExit && time.Since(s.Started) >= startupGrace) &&
 		len(s.Queue) == 0 &&
 		m.mode == modeWorkspace && m.prompt == nil && m.confirm == nil
 }
@@ -824,9 +857,9 @@ func (m *Model) refreshNow() tea.Cmd {
 	return m.refresh()
 }
 
-// refresh looks at the project on screen in the background.
+// refresh looks at the project on screen, if there is one, in the background.
 func (m *Model) refresh() tea.Cmd {
-	if m.refreshing {
+	if m.refreshing || m.headless {
 		return nil
 	}
 
@@ -1190,6 +1223,13 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 	// agent deleted it, starts a new one the next time. The chat of an ACP
 	// agent outlives the agent, and tells itself: see Update.Lost.
 	if !isACP(s.Adapter) && (s.Conversation != "" || s.ForkFrom != "") && time.Since(s.Started) < startupGrace {
+		if m.headless {
+			// What failed at boot may fail for every session at once, with
+			// nobody to see it: their conversations are kept.
+			m.say(s.Name + " ended as soon as it started: its conversation is kept")
+			return nil
+		}
+
 		s.Conversation, s.ForkFrom = "", ""
 
 		m.save()

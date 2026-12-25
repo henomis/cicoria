@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"time"
 )
 
 // Saved is what is remembered of a session between runs.
@@ -161,26 +162,38 @@ func lockPath(dir string) string {
 	return filepath.Join(filepath.Dir(StatePath(dir)), "lock")
 }
 
+// lockRetry is how long Lock waits before it tries a second time.
+const lockRetry = 20 * time.Millisecond
+
 // Lock marks the workspace opened on dir as in use, until the returned
 // function is called or the process ends. It does nothing when the workspace
-// is already in use: opening one twice is allowed, and asked about first.
-func Lock(dir string) (release func()) {
+// is already in use, and says so with held: opening one twice is allowed, and
+// asked about first.
+func Lock(dir string) (release func(), held bool) {
 	path := lockPath(dir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return func() {}
+		return func() {}, false
 	}
 
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return func() {}
+		return func() {}, false
 	}
 
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		// InUse takes the lock for an instant to look at it: try once more.
+		time.Sleep(lockRetry)
+
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+
+	if err != nil {
 		_ = f.Close()
-		return func() {}
+		return func() {}, true
 	}
 
-	return func() { _ = f.Close() }
+	return func() { _ = f.Close() }, false
 }
 
 // InUse reports whether the workspace opened on dir is marked as in use.

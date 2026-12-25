@@ -16,7 +16,9 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -32,6 +34,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/term"
 )
 
@@ -4144,4 +4147,264 @@ func TestKeepAlive(t *testing.T) {
 	}
 
 	w.quit()
+}
+
+// serve starts "cicoria server" on the project with no terminal, and returns
+// how to stop it with a signal: that fails unless it exits with status 0
+// having written nothing on stdout.
+func (w *workspace) serve() (stop func(os.Signal)) {
+	w.t.Helper()
+
+	var out strings.Builder
+
+	cmd := w.server()
+	cmd.Stdout = &out
+
+	stderr, err := cmd.StderrPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+
+	if err != nil {
+		w.t.Fatal(err)
+	}
+
+	w.t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+	log := bufio.NewReader(stderr)
+	if line, _ := log.ReadString('\n'); !strings.HasPrefix(line, "cicoria: serving ") {
+		w.t.Fatalf("the server said %q", line)
+	}
+
+	return func(sig os.Signal) {
+		w.t.Helper()
+
+		if err = cmd.Process.Signal(sig); err != nil {
+			w.t.Fatal(err)
+		}
+
+		said, _ := io.ReadAll(log)
+		if err = cmd.Wait(); err != nil || out.Len() > 0 {
+			w.t.Fatalf("after %s: %v; stdout %q; stderr:\n%s", sig, err, out.String(), said)
+		}
+	}
+}
+
+// server is the command line of "cicoria server" on the project, in a session
+// of its own, so that not even /dev/tty is there.
+func (w *workspace) server() *exec.Cmd {
+	cmd := exec.Command(w.bin, "server", "-config", filepath.Join(filepath.Dir(w.dir), "config.toml"), w.dir)
+	cmd.Env = w.env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+
+	return cmd
+}
+
+// refused checks that a server does not start on the project, and says why.
+func (w *workspace) refused(why string) {
+	w.t.Helper()
+
+	cmd := w.server()
+
+	timer := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+	defer timer.Stop()
+
+	if out, err := cmd.CombinedOutput(); cmd.ProcessState.ExitCode() != 1 || !strings.Contains(string(out), why) {
+		w.t.Fatalf("a server that must not start: %v\n%s", err, out)
+	}
+}
+
+// A server runs the saved sessions with no screen and nobody connected: hooks
+// are heard, a queue advances, a restored one waits, and what it holds is
+// there after a restart.
+func TestServer(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+
+	// A restored queue is paused, and only the user lets it go. So the queue
+	// that advances is filled by another agent, through cicoria's MCP server:
+	// the first message ends its turn, the second makes the agent ask.
+	call := func(id int, text string) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"send_message",`+
+			`"arguments":{"session":"claude-2","text":"%s"}}}`, id, text)
+	}
+	sender := `sleep 1; { printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",` +
+		`"capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '` +
+		call(2, "reply done") + `'; sleep 0.1; printf '%s\n' '` + call(3, "ask") + `'; sleep 30; } | ` +
+		`"$CICORIA_BIN" mcp -session "$CICORIA_SESSION" -key "$CICORIA_KEY" -socket "$CICORIA_SOCK"`
+	asked := filepath.Join(home, "asked")
+	w.set(fmt.Sprintf("notify_command = [\"sh\", \"-c\", 'echo \"$CICORIA_NAME $CICORIA_EVENT\" > \"$0\"', %q]", asked))
+
+	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = fmt.Fprintf(config, "\n[agents.sender]\ncommand = [\"sh\", \"-c\", %q]\n", sender)
+	if err = errors.Join(err, config.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	path := session.StatePath(w.dir)
+	if err = session.SaveState(path, session.State{
+		Version: session.StateVersion, Dir: w.dir, Active: 1,
+		Sessions: []session.Saved{
+			{
+				ID: "a", Name: "claude-1", Agent: "claude",
+				Notes: []session.Note{{Path: "main.go", From: 1, To: 1, Text: "why?"}},
+				Queue: []session.Message{{Text: "edit sent.txt"}},
+			},
+			{ID: "b", Name: "claude-2", Agent: "claude"},
+			{ID: "c", Name: "sender-1", Agent: "sender"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := w.serve()
+
+	w.refused("is open in another cicoria")
+
+	// The session that was on screen last asks: nobody is looking at it.
+	var got []byte
+	for deadline := time.Now().Add(15 * time.Second); len(got) == 0; time.Sleep(50 * time.Millisecond) {
+		if got, _ = os.ReadFile(asked); time.Now().After(deadline) {
+			ev, _ := os.ReadFile(session.EventsPath(w.dir))
+			t.Fatalf("the queue of claude-2 never reached its second message; what happened:\n%s", ev)
+		}
+	}
+
+	if string(got) != "claude-2 needs-input\n" {
+		t.Errorf("notified of %q", got)
+	}
+
+	stop(syscall.SIGTERM)
+
+	events, err := session.LoadEvents(session.EventsPath(w.dir), time.Time{}, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var turns []string
+
+	for _, e := range events {
+		if e.S == "b" && (e.K == session.KindSend || e.K == session.KindTurnEnd) {
+			turns = append(turns, string(e.K))
+		}
+	}
+
+	if want := "send turn_end send"; strings.Join(turns, " ") != want {
+		t.Errorf("claude-2 went through %q, want %q", turns, want)
+	}
+
+	// Started again, it has everything, the queue still held back.
+	w.serve()(syscall.SIGTERM)
+
+	st, err := session.LoadState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(st.Sessions) != 3 {
+		t.Fatalf("sessions after a restart: %+v", st.Sessions)
+	}
+
+	if s := st.Sessions[0]; len(s.Notes) != 1 || len(s.Queue) != 1 || !s.Paused {
+		t.Errorf("claude-1 after a restart: %+v", s)
+	}
+
+	if _, err = os.Stat(filepath.Join(w.dir, "sent.txt")); err == nil {
+		t.Error("a restored queue sent a message by itself")
+	}
+}
+
+// A server outlives whoever read its messages, as after a lost SSH link.
+func TestServerUnread(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+
+	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ended := filepath.Join(home, "ended")
+
+	_, err = fmt.Fprintf(config, "\n[agents.brief]\ncommand = [\"sh\", \"-c\", 'sleep 1; touch \"$0\"', %q]\n", ended)
+	if err = errors.Join(err, config.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = session.SaveState(session.StatePath(w.dir), session.State{
+		Version: session.StateVersion, Dir: w.dir,
+		Sessions: []session.Saved{{ID: "a", Name: "brief-1", Agent: "brief", Conversation: "kept"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := w.server()
+
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+	_, _ = bufio.NewReader(stderr).ReadString('\n')
+	_ = stderr.Close()
+
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err = os.Stat(ended); err == nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the agent never ran")
+		}
+	}
+
+	time.Sleep(500 * time.Millisecond) // the server says that it ended
+
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+
+	if err = cmd.Wait(); err != nil {
+		t.Errorf("a server nobody reads: %v", err)
+	}
+}
+
+// With nothing saved, a server opens no session and stays up; any signal that
+// asks it to go ends it well. It does not start over a state it cannot read.
+func TestServerEmpty(t *testing.T) {
+	w := newWorkspace(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(filepath.Dir(w.dir), "state"))
+
+	path := session.StatePath(w.dir)
+
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+		stop := w.serve()
+
+		time.Sleep(1500 * time.Millisecond) // a few ticks
+		stop(sig)
+
+		if st, err := session.LoadState(path); err != nil || st.Dir != w.dir || len(st.Sessions) != 0 {
+			t.Fatalf("saved after %s: %+v, %v", sig, st, err)
+		}
+	}
+
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w.refused("could not read saved sessions")
+
+	if data, _ := os.ReadFile(path); string(data) != "{" {
+		t.Errorf("the state that could not be read is now %q", data)
+	}
 }

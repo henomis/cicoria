@@ -403,14 +403,22 @@ func TestLock(t *testing.T) {
 		t.Fatal("in use before it was opened")
 	}
 
-	release := Lock("/work/a")
+	release, held := Lock("/work/a")
+	if held {
+		t.Error("held before it was opened")
+	}
 
 	if !InUse("/work/a") || InUse("/work/b") {
 		t.Errorf("in use: a %v, b %v", InUse("/work/a"), InUse("/work/b"))
 	}
 	// Opening it a second time changes nothing, and neither does closing
 	// that one.
-	Lock("/work/a")()
+	again, held := Lock("/work/a")
+	again()
+
+	if !held {
+		t.Error("the second opening was not told of the first")
+	}
 
 	if !InUse("/work/a") {
 		t.Error("the second opening took the mark away")
