@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // repo creates a work tree with one commit.
@@ -708,5 +709,31 @@ func TestLogAndCommits(t *testing.T) {
 
 	if commits, logErr := Log(dir, "HEAD"); logErr != nil || len(commits) != 0 {
 		t.Errorf("nothing since HEAD: %v %+v", logErr, commits)
+	}
+}
+
+// A hook that leaves something running does not hold the worktree up.
+func TestAddWorktreeHookLeavesProcess(t *testing.T) {
+	dir := repo(t)
+	hooks := t.TempDir()
+	writeFile(t, hooks, "post-checkout", "#!/bin/sh\nsleep 20 &\n")
+
+	if err := os.Chmod(filepath.Join(hooks, "post-checkout"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	gitCmd(t, dir, "config", "core.hooksPath", hooks)
+
+	path, start := filepath.Join(t.TempDir(), "tree"), time.Now()
+	if err := AddWorktree(dir, path); err != nil {
+		t.Fatal(err)
+	}
+
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("it took %s", took)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
 	}
 }

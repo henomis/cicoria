@@ -15,6 +15,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -425,26 +426,54 @@ func (m *Model) toggleSide(hide *bool) tea.Cmd {
 // card of the backlog, the session is the one it becomes: its agent gets the
 // card's prompt first, and the card leaves the backlog.
 func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, card *session.Card) tea.Cmd {
-	made, problem := "", ""
-
-	var setup *session.Session
-
+	tree := newTree{dir: dir}
 	if worktree {
-		src := dir
-		main, _ := git.Main(src)
-
-		var err error
-		if made, dir, err = addWorktree(m.cfg.WorktreeDir, name, dir); err != nil {
-			m.say(err.Error())
+		if tree = makeTree(m.cfg.WorktreeDir, name, dir); tree.err != nil {
+			m.say(tree.err.Error())
 			return nil
 		}
-		// The session starts without a file that could not be copied.
-		if err = copyIncluded(src, made); err != nil {
-			problem = err.Error()
-		}
-
-		setup = m.setupSession(name, main, made)
 	}
+
+	if warning := cmp.Or(tree.problem, m.mixed(a, tree.dir)); warning != "" {
+		m.say(warning)
+	}
+
+	_, cmd := m.openSession(a, name, tree, card)
+
+	return cmd
+}
+
+// newTree is where a new session works: in dir, which is in the worktree at top
+// when one was made for it.
+type newTree struct {
+	dir, top string
+	// main is the main work tree of the repository of a worktree.
+	main string
+	// problem is what the worktree lacks, and err why there is none.
+	problem string
+	err     error
+}
+
+// makeTree makes a git worktree for a session of the given name, from the
+// commit dir is on. It can take a while.
+func makeTree(base, name, dir string) newTree {
+	t := newTree{}
+	t.main, _ = git.Main(dir)
+
+	if t.top, t.dir, t.err = addWorktree(base, name, dir); t.err != nil {
+		return t
+	}
+	// The session starts without a file that could not be copied.
+	if err := copyIncluded(dir, t.top); err != nil {
+		t.problem = err.Error()
+	}
+
+	return t
+}
+
+// mixed warns that a new session for an agent would work in the directory of
+// another one.
+func (m *Model) mixed(a agent.Adapter, dir string) string {
 	// One session to a directory is how the panels tell whose work is whose.
 	// A shell does no work of its own.
 	for _, other := range m.sessions {
@@ -453,21 +482,30 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 		}
 
 		if filepath.Clean(other.Dir) == filepath.Clean(dir) {
-			m.say(other.Name + " already works in this directory: their changes will be mixed")
-			break
+			return other.Name + " already works in this directory: their changes will be mixed"
 		}
 	}
 
-	if problem != "" {
-		m.say(problem)
+	return ""
+}
+
+// openSession creates the session newSession is asked for, where tree says.
+func (m *Model) openSession(
+	a agent.Adapter, name string, tree newTree, card *session.Card,
+) (*session.Session, tea.Cmd) {
+	made := tree.top
+
+	var setup *session.Session
+	if made != "" {
+		setup = m.setupSession(name, tree.main, made)
 	}
 
-	s := session.New(session.NewID(), name, dir, a)
+	s := session.New(session.NewID(), name, tree.dir, a)
 	s.ForkFrom, m.forkFrom = m.forkFrom, ""
 	s.Group, m.newGroup = m.newGroup, ""
 	s.Worktree = made
 	s.Port = m.freePorts()
-	s.Base, _ = git.Head(dir)
+	s.Base, _ = git.Head(tree.dir)
 	s.Uncommitted = m.cfg.Changes != config.ChangesSession
 	m.record(s, session.Event{K: session.KindSessionOpen, V: name, Src: session.FromTUI})
 
@@ -504,12 +542,12 @@ func (m *Model) newSession(a agent.Adapter, name, dir string, worktree bool, car
 		m.boardCursorOn(s)
 		m.say("started " + s.Name)
 
-		return tea.Batch(cmds...)
+		return s, tea.Batch(cmds...)
 	}
 
 	m.play(ui.Liftoff, "launching "+s.Name, nil)
 
-	return tea.Batch(cmds...)
+	return s, tea.Batch(cmds...)
 }
 
 // setupScript runs the command line it is given and, when it fails, leaves
@@ -775,6 +813,12 @@ func copyFile(src, dst string) error {
 // works in is kept, and the status bar says so.
 func (m *Model) askRemoveWorktree(path string) tea.Cmd {
 	if _, err := os.Stat(path); path == "" || err != nil {
+		return nil
+	}
+
+	// Nobody is at a server to be asked.
+	if m.headless {
+		m.say(keptAt(path, ""))
 		return nil
 	}
 
@@ -1143,9 +1187,7 @@ func (m *Model) askRename() tea.Cmd {
 	p.input.Set(s.Name)
 	p.done = func(name string) tea.Cmd {
 		if cur, _ := m.byID(id); cur != nil && name != "" {
-			cur.Name = name
-			m.record(cur, session.Event{K: session.KindRename, V: name, Src: session.FromTUI})
-			m.save()
+			m.rename(cur, name)
 		}
 
 		return nil
@@ -1155,6 +1197,12 @@ func (m *Model) askRename() tea.Cmd {
 	return nil
 }
 
+func (m *Model) rename(s *session.Session, name string) {
+	s.Name = name
+	m.record(s, session.Event{K: session.KindRename, V: name, Src: session.FromTUI})
+	m.save()
+}
+
 func (m *Model) restart() tea.Cmd {
 	s := m.target()
 	if s == nil {
@@ -1162,14 +1210,33 @@ func (m *Model) restart() tea.Cmd {
 		return nil
 	}
 
+	cmd, err := m.startAgain(s, false)
+	if err != nil {
+		m.say(err.Error())
+	}
+
+	return cmd
+}
+
+// startAgain starts the agent of a session that exited. With fresh it leaves the
+// conversation it had: the only way on when that is gone, for a server keeps it
+// when its agent ends as soon as it started.
+func (m *Model) startAgain(s *session.Session, fresh bool) (tea.Cmd, error) {
 	if s.Status != agent.Exited {
-		m.say(s.Name + " is still running")
-		return nil
+		return nil, errors.New(s.Name + " is still running")
+	}
+
+	if fresh {
+		s.Conversation, s.ForkFrom = "", ""
+
+		m.save()
 	}
 
 	m.say("restarting " + s.Name)
 
-	return m.start(s)
+	cmd := m.start(s) // before s.Err is looked at
+
+	return cmd, s.Err
 }
 
 func (m *Model) askClose() tea.Cmd {

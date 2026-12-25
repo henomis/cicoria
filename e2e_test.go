@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -4506,6 +4507,14 @@ func TestRemote(t *testing.T) {
 	}
 }
 
+// link connects to the server on the project, as another cicoria does.
+func (w *workspace) link(name string) *remote.Link {
+	l := remote.Open(name, []string{w.bin, "server", "connect", w.dir})
+	w.t.Cleanup(l.Close)
+
+	return l
+}
+
 // The terminal of an agent of a server is shown on the PC connected, takes
 // what is typed there, and has the size of that PC. Another PC gets the same
 // screen, and so does one that waited while the server was started again.
@@ -4524,9 +4533,7 @@ func TestRemoteTerminal(t *testing.T) {
 
 	// pc is another cicoria: what see and line work on is its terminal.
 	pc := func(name string, width, height int) (*workspace, *remote.Link) {
-		l := remote.Open(name, []string{w.bin, "server", "connect", w.dir})
-		t.Cleanup(l.Close)
-
+		l := w.link(name)
 		p := *w
 		p.tm = l.Terminal("a", width, height)
 
@@ -4589,4 +4596,235 @@ func TestRemoteTerminal(t *testing.T) {
 	}
 
 	stop(syscall.SIGTERM)
+}
+
+// A PC creates sessions on a server and works on them. They go on without it,
+// and the next PC finds them, and their queues, as they are then.
+func TestRemoteSessions(t *testing.T) {
+	w := newWorkspace(t)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(filepath.Dir(w.dir), "state"))
+
+	project := w.dir
+	w.dir = filepath.Join(filepath.Dir(project), "other")
+
+	repo := filepath.Join(w.dir, "repo")
+	if out, err := exec.Command("git", "clone", "-q", project, repo).CombinedOutput(); err != nil {
+		t.Fatalf("git clone: %v\n%s", err, out)
+	}
+
+	stop := w.serve()
+
+	until := func(what string, ok func() bool) {
+		t.Helper()
+
+		for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("never came: %s", what)
+			}
+		}
+	}
+
+	// find waits for a session to be as ok says.
+	find := func(l *remote.Link, id, what string, ok func(s remote.Session) bool) (found remote.Session) {
+		t.Helper()
+		until(what, func() bool {
+			snap := l.Snapshot()
+			i := slices.IndexFunc(snap.Sessions, func(s remote.Session) bool { return s.ID == id })
+
+			if snap.Offline || i < 0 {
+				return false
+			}
+
+			found = snap.Sessions[i]
+
+			return ok(found)
+		})
+
+		return found
+	}
+
+	act := func(l *remote.Link, a remote.Action) remote.Result {
+		t.Helper()
+
+		select {
+		case r := <-l.Act(a):
+			return r
+		case <-time.After(15 * time.Second):
+			t.Fatalf("%+v was never answered", a)
+			return remote.Result{}
+		}
+	}
+
+	do := func(l *remote.Link, a remote.Action) remote.Result {
+		t.Helper()
+
+		r := act(l, a)
+		if r.Err != nil {
+			t.Fatalf("%+v: %v", a, r.Err)
+		}
+
+		return r
+	}
+
+	refuse := func(l *remote.Link, a remote.Action, why string) {
+		t.Helper()
+
+		if r := act(l, a); r.Err == nil || !strings.Contains(r.Err.Error(), why) {
+			t.Errorf("%+v: got %+v, want it refused with %q", a, r, why)
+		}
+	}
+
+	idle := func(s remote.Session) bool { return s.Status == agent.Idle }
+
+	first := w.link("first")
+
+	until("the first snapshot", func() bool { return !first.Snapshot().Offline })
+
+	if snap := first.Snapshot(); snap.Default != "claude" || !slices.Contains(snap.Agents, "shell") || len(snap.Sessions) > 0 {
+		t.Errorf("an empty server is %+v", snap)
+	}
+
+	if r := do(first, remote.Action{Kind: remote.ActComplete, Text: "re"}); r.Text != "repo/" {
+		t.Errorf("re completes to %+v", r)
+	}
+
+	for why, a := range map[string]remote.Action{
+		"does not exist":        {Agent: "claude", Dir: "nowhere"},
+		"no agent \"nope\"":     {Agent: "nope", Dir: "repo"},
+		"not a git repository":  {Agent: "claude", Worktree: true},
+		"a shell gets no workt": {Agent: "shell", Dir: "repo", Worktree: true},
+	} {
+		a.Kind = remote.ActCreate
+		refuse(first, a, why)
+	}
+
+	refuse(first, remote.Action{Kind: remote.ActSend, Session: "gone", Text: "x"}, "was closed")
+
+	one := do(first, remote.Action{Kind: remote.ActCreate, Agent: "claude", Dir: "repo"}).ID
+	two := do(first, remote.Action{Kind: remote.ActCreate, Agent: "claude", Dir: "repo", Name: "tree", Worktree: true}).ID
+
+	if s := find(first, one, "the session idle", idle); s.Name != "claude-1" || s.Dir != repo || s.Worktree != "" {
+		t.Errorf("the session without a worktree is %+v", s)
+	}
+
+	tree := find(first, two, "the session in a worktree idle", idle).Worktree
+	if _, err := os.Stat(filepath.Join(tree, "main.go")); err != nil || tree == "" {
+		t.Errorf("the worktree is %q: %v", tree, err)
+	}
+
+	// The queue, by what the PC saw of it.
+	do(first, remote.Action{Kind: remote.ActPause, Session: one})
+
+	for _, text := range []string{"ask", "wrong", "reply done"} {
+		do(first, remote.Action{Kind: remote.ActQueue, Session: one, Text: text})
+	}
+
+	q := find(first, one, "three messages", func(s remote.Session) bool { return s.Paused && s.Queued == 3 }).Queue
+	do(first, remote.Action{Kind: remote.ActRemove, Session: one, Index: 1, Sum: q[1].Sum})
+	refuse(first, remote.Action{Kind: remote.ActRemove, Session: one, Index: 1, Sum: q[1].Sum}, "not queued any more")
+	// It is not where the PC saw it any more, but it is that one.
+	do(first, remote.Action{Kind: remote.ActMove, Session: one, Index: 2, Sum: q[2].Sum})
+	do(first, remote.Action{Kind: remote.ActChange, Session: one, Index: 2, Sum: q[2].Sum, Text: "reply finished"})
+	find(first, one, "the queue in order", func(s remote.Session) bool {
+		return s.Queued == 2 && s.Queue[0].Text == "reply finished" && s.Queue[1].Text == "ask"
+	})
+
+	// The turn ends once the PC is gone, and the queue goes on: its second
+	// message makes the agent ask.
+	do(first, remote.Action{Kind: remote.ActSend, Session: one, Text: `after {"hook_event_name":"Stop"}`})
+	do(first, remote.Action{Kind: remote.ActResume, Session: one})
+	do(first, remote.Action{Kind: remote.ActPause, Session: two})
+	do(first, remote.Action{Kind: remote.ActQueue, Session: two, Text: "work"})
+	first.Close()
+
+	if r := act(first, remote.Action{Kind: remote.ActPause, Session: one}); !errors.Is(r.Err, remote.ErrOffline) {
+		t.Errorf("an action offline: %+v", r)
+	}
+
+	second := w.link("second")
+	find(second, one, "the agent asking", func(s remote.Session) bool {
+		return s.Status == agent.NeedsInput && s.Queued == 0 && strings.Contains(s.Last, "finished")
+	})
+
+	third := w.link("third")
+
+	until("the question to take over", func() bool { return third.Status().State == remote.Busy })
+	third.TakeOver()
+	find(third, two, "the queue on the third PC", func(s remote.Session) bool { return s.Paused && s.Queued == 1 })
+	refuse(second, remote.Action{Kind: remote.ActResume, Session: two}, "offline")
+
+	screen := func(id string) *workspace {
+		p := *w
+		p.tm = third.Terminal(id, 100, 30)
+
+		return &p
+	}
+
+	// Answers name the choice, and what is typed is not taken for one.
+	do(third, remote.Action{Kind: remote.ActSend, Session: one, Text: "menu"})
+
+	s := find(third, one, "the menu", func(s remote.Session) bool { return len(s.Choices) == 2 && s.Question != "" })
+	refuse(third, remote.Action{Kind: remote.ActSend, Session: one, Text: "2"}, "pick an answer")
+	do(third, remote.Action{Kind: remote.ActQueue, Session: one, Text: "2"})
+
+	waits := find(third, one, "the message queued", func(s remote.Session) bool { return s.Queued == 1 }).Queue[0]
+	refuse(third, remote.Action{Kind: remote.ActNext, Session: one, Sum: waits.Sum}, "pick an answer")
+	do(third, remote.Action{Kind: remote.ActRemove, Session: one, Sum: waits.Sum})
+	refuse(third, remote.Action{Kind: remote.ActAnswer, Session: one, Index: 1, Text: s.Choices[0]}, "the question changed")
+	do(third, remote.Action{Kind: remote.ActAnswer, Session: one, Index: 1, Text: s.Choices[1]})
+
+	on := screen(one)
+	on.see("answer ^[[B")
+	do(third, remote.Action{Kind: remote.ActInterrupt, Session: one})
+	refuse(third, remote.Action{Kind: remote.ActRestart, Session: one}, "still running")
+
+	// A restart goes on with the conversation, unless the user says otherwise.
+	exited := func(s remote.Session) bool { return s.Status == agent.Exited }
+
+	do(third, remote.Action{Kind: remote.ActSend, Session: two, Text: "turn conv"})
+	find(third, two, "the conversation", func(s remote.Session) bool { return s.Resumes })
+	do(third, remote.Action{Kind: remote.ActSend, Session: two, Text: "exit"})
+
+	for _, fresh := range []bool{false, true} {
+		find(third, two, "the agent gone", exited)
+		refuse(third, remote.Action{Kind: remote.ActSend, Session: two, Text: "x"}, "not running")
+		do(third, remote.Action{Kind: remote.ActRestart, Session: two, Fresh: fresh})
+		find(third, two, "the agent again", idle)
+		do(third, remote.Action{Kind: remote.ActSend, Session: two, Text: "args"})
+		screen(two).see(map[bool]string{false: "resume conv", true: "resume none"}[fresh])
+
+		if !fresh {
+			do(third, remote.Action{Kind: remote.ActSend, Session: two, Text: "exit"})
+		}
+	}
+
+	do(third, remote.Action{Kind: remote.ActRename, Session: two, Name: "renamed"})
+	do(third, remote.Action{Kind: remote.ActDescribe, Session: two, Text: "what it\nis about"})
+	do(third, remote.Action{Kind: remote.ActGroup, Session: two, Name: "group"})
+	find(third, two, "the new name", func(s remote.Session) bool {
+		return s.Name == "renamed" && s.Description == "what it\nis about" && s.Group == "group"
+	})
+
+	// Closing keeps the worktree and says so. The queue it drops is the one seen.
+	work := filepath.Join(tree, "work.txt")
+	if err := os.WriteFile(work, []byte("work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	refuse(third, remote.Action{Kind: remote.ActClose, Session: two}, "1 queued message now")
+
+	if r := do(third, remote.Action{Kind: remote.ActClose, Session: two, Queued: 1}); !strings.Contains(r.Text, "worktree kept at") {
+		t.Errorf("closing it said %+v", r)
+	}
+
+	until("the session gone", func() bool { return len(third.Snapshot().Sessions) == 1 })
+	stop(syscall.SIGTERM)
+
+	if _, err := os.Stat(work); err != nil {
+		t.Errorf("the work in the worktree: %v", err)
+	}
+
+	if st, err := session.LoadState(session.StatePath(w.dir)); err != nil || len(st.Sessions) != 1 || st.Sessions[0].ID != one {
+		t.Errorf("saved: %+v, %v", st.Sessions, err)
+	}
 }

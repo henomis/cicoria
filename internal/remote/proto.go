@@ -42,9 +42,14 @@ const (
 	frameSubscribe byte = 4 // PC to server: subscribeMsg
 	frameInput     byte = 5 // PC to server: inputMsg
 	frameLeave     byte = 6 // PC to server: leaveMsg
-	frameAck       byte = 7 // PC to server: the oldest screen not acked yet was drawn
+	frameAck       byte = 7 // PC to server: the oldest screen or state not acked yet was taken
 	frameScreen    byte = 8 // server to PC: screenMsg
 	frameEnd       byte = 9 // server to PC: endMsg
+
+	// Of sessions, in JSON too.
+	frameState byte = 10 // server to PC: stateMsg
+	frameAsk   byte = 11 // PC to server: askMsg
+	frameReply byte = 12 // server to PC: replyMsg, one for each askMsg
 )
 
 // Why a server refuses a hello.
@@ -62,8 +67,8 @@ const (
 	lastWait = 5 * time.Second
 	// maxQueued is how far behind a peer may be before it is dropped.
 	maxQueued = 4 << 20
-	// maxUnacked is how many bytes of screens may be on their way to a PC
-	// before the next one waits: it is then of what is on screen by that time.
+	// maxUnacked is how many bytes of screens and states may be on their way
+	// to a PC before the next one waits: it is then of how things are by that time.
 	maxUnacked = 64 << 10
 	// maxViews is how many terminals a PC may be subscribed to.
 	maxViews = 256

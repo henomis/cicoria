@@ -252,6 +252,17 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 		return nil
 	}
 
+	cmd, err := m.giveNext(s)
+	if err != nil {
+		m.say(err.Error())
+	}
+
+	return cmd
+}
+
+// giveNext is sendNext for a session that can send. The message stays in the
+// queue when its agent cannot take it now.
+func (m *Model) giveNext(s *session.Session) (tea.Cmd, error) {
 	msg := s.Queue[0]
 
 	text := msg.Text
@@ -266,8 +277,7 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 
 	cmd, err := m.deliver(s, text, msg.From, "")
 	if err != nil {
-		m.say(err.Error() + ": the message stays in the queue")
-		return nil
+		return nil, fmt.Errorf("%w: the message stays in the queue", err)
 	}
 
 	s.Dequeue()
@@ -278,7 +288,7 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 		s.Ask(msg)
 	}
 
-	return cmd
+	return cmd, nil
 }
 
 // deliver gives a message to a running agent: pasted now, with enter

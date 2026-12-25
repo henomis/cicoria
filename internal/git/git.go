@@ -17,6 +17,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,6 +27,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -576,11 +578,40 @@ func Worktrees(dir string) ([]string, error) {
 	return paths, nil
 }
 
+const (
+	// addFor is how long git may take to make a worktree, hooks included.
+	addFor = 10 * time.Minute
+	// hookWait is how long what a hook left running may hold git's output.
+	hookWait = 2 * time.Second
+)
+
 // AddWorktree adds a work tree at path to the repository of dir, on the
 // commit dir is on and on no branch: making one is up to whoever works there.
 func AddWorktree(dir, path string) error {
-	_, err := run(dir, "worktree", "add", "-q", "--detach", path)
-	return err
+	ctx, cancel := context.WithTimeout(context.Background(), addFor)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "worktree", "add", "-q", "--detach", path)
+	// Asked to stop, git removes what it made.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = hookWait
+
+	var stderr bytes.Buffer
+
+	cmd.Stderr = &stderr
+
+	err := cmd.Run()
+
+	switch msg := strings.TrimSpace(stderr.String()); {
+	case err == nil, errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil:
+		return nil
+	case ctx.Err() != nil:
+		return fmt.Errorf("git worktree: not done after %s, look at what is left at %s", addFor, path)
+	case msg != "":
+		return fmt.Errorf("git worktree: %s", msg)
+	default:
+		return fmt.Errorf("git worktree: %w", err)
+	}
 }
 
 // IncludeFile names the file at the top of a work tree that lists, as a

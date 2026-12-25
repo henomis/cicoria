@@ -238,8 +238,10 @@ type Model struct {
 	told  []remote.Status
 	// linkedAt is when the links were opened.
 	linkedAt time.Time
-	// server lets a PC show the terminals of a headless workspace.
+	// server lets a PC show the sessions of a headless workspace.
 	server *remote.Server
+	// creating says a worktree is being made for a session a PC asked for.
+	creating bool
 
 	// history is what happened in the workspace, for the timeline.
 	// delivered is when cicoria last gave each session a message, turnFrom
@@ -937,6 +939,8 @@ func (m *Model) startAll() tea.Cmd {
 
 	if m.server != nil {
 		m.server.Start()
+
+		cmds = append(cmds, waitAsk(m.server))
 	}
 
 	return tea.Batch(cmds...)
@@ -1025,6 +1029,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case hookMsg:
 		cmd := m.handleHook(ipc.Event(msg))
 		m.publish()
+		m.inform()
 
 		return tea.Batch(cmd, waitHook(m.ipc))
 
@@ -1040,6 +1045,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 
 		return tea.Batch(m.handleWeb(msg.Action), waitWeb(m.web))
+
+	case *remote.Ask:
+		return tea.Batch(m.asked(msg), waitAsk(m.server))
 
 	case tickMsg:
 		return tea.Batch(m.handleTick(time.Time(msg)), tick())
@@ -1066,6 +1074,9 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case worktreesMsg:
 		m.showWorktrees(msg)
+
+	case treeMsg:
+		return m.created(msg)
 
 	case worktreeMsg:
 		m.offerRemoveWorktree(msg)
@@ -1537,6 +1548,7 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 	}
 
 	m.publish()
+	m.inform()
 
 	if err := m.history.Flush(now); err != nil && m.ticks%120 == 0 {
 		m.say("could not write the history: " + err.Error())
@@ -1544,13 +1556,14 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 	// Nobody sees the panels of a terminal that is not in front: the work
 	// tree is looked at again when it comes back. The board looks at the
 	// work of every session while it is open, and so does the web cockpit,
-	// whose page has the columns of the board, while it runs.
+	// whose page has the columns of the board, while it runs, and a PC
+	// connected to a server.
 	if m.ticks%refreshTicks == 0 {
 		if !m.blurred {
 			ready = append(ready, m.refresh())
 		}
 
-		if m.mode == modeBoard && !m.blurred || m.web != nil {
+		if m.mode == modeBoard && !m.blurred || m.web != nil || m.server != nil && m.server.Connected() {
 			ready = append(ready, m.pollBoard())
 		}
 

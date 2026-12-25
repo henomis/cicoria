@@ -19,13 +19,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/agent"
@@ -235,115 +233,49 @@ func (m *Model) handleWeb(a web.Action) tea.Cmd {
 	}
 	defer m.publish()
 
-	running := s.Term != nil && s.Status != agent.Exited
-
 	direct := a.Kind == web.ActSend || a.Kind == web.ActChoose || a.Kind == web.ActInterrupt
-	switch {
-	case direct && s.WebWatch:
+	if direct && s.WebWatch {
 		a.Reply(errors.New("this session is shared to watch: queue the message instead"))
 		return nil
-	case direct && !running:
-		a.Reply(errors.New("the agent is not running: queue the message instead"))
-		return nil
-	case a.Kind == web.ActSend && s.Status == agent.NeedsInput:
-		// Typed into a menu, a message could pick one of its choices.
-		if _, menu := agent.ReadMenu(s.Term.String()); menu {
-			a.Reply(errors.New("it is asking you to pick an answer: answer it first, or queue the message"))
-			return nil
-		}
 	}
 
 	switch a.Kind {
 	case web.ActSend:
-		return m.sendFromWeb(s, a)
+		cmd, err := m.sendNow(s, a.Text, session.FromWeb)
+		if err == nil {
+			m.say("from the web: a message for " + s.Name)
+		}
+
+		a.Reply(err)
+
+		return cmd
 	case web.ActQueue:
 		m.say("from the web: a message queued for " + s.Name)
 		a.Reply(nil)
 
 		return m.enqueueFrom(s, session.Message{Text: a.Text}, session.FromWeb)
 	case web.ActUnqueue:
-		// The page names the message it saw: if the queue moved on since,
-		// the same message is looked for elsewhere, and nothing else goes.
-		i := a.Index
-		if i < 0 || i >= len(s.Queue) || s.Queue[i].Text != a.Text {
-			i = slices.IndexFunc(s.Queue, func(q session.Message) bool { return q.Text == a.Text })
+		err := m.unqueue(s, a.Index, func(q session.Message) bool { return q.Text == a.Text }, session.FromWeb)
+		if err == nil {
+			m.say("from the web: a queued message taken back from " + s.Name)
 		}
 
-		if i < 0 {
-			a.Reply(errors.New("this message is not queued any more: it may have been sent"))
-			return nil
-		}
-
-		m.recordText(s, session.Event{K: session.KindUnqueue, Src: session.FromWeb}, s.Queue[i].Text)
-		s.RemoveQueued(i)
-		m.save()
-		m.say("from the web: a queued message taken back from " + s.Name)
-		a.Reply(nil)
+		a.Reply(err)
 	case web.ActChoose:
-		a.Reply(m.chooseFromWeb(s, a.Index, a.Text))
+		err := m.pick(s, a.Index, func(label string) bool { return label == a.Text }, session.FromWeb)
+		if err == nil {
+			m.say(fmt.Sprintf("from the web: %q chosen for %s", a.Text, s.Name))
+		}
+
+		a.Reply(err)
 	case web.ActInterrupt:
-		s.NoteInput(time.Now())
-		s.Term.SendKey(uv.Key{Code: uv.KeyEscape})
-		m.record(s, session.Event{K: session.KindInterrupted, Src: session.FromWeb})
-		m.say("from the web: " + s.Name + " interrupted")
-		a.Reply(nil)
-	}
-
-	return nil
-}
-
-// sendFromWeb gives the agent the message of a page now, or tells the page why
-// it cannot.
-func (m *Model) sendFromWeb(s *session.Session, a web.Action) tea.Cmd {
-	cmd, err := m.deliver(s, a.Text, "", session.FromWeb)
-	if err != nil {
-		a.Reply(fmt.Errorf("%w: queue the message instead", err))
-		return nil
-	}
-
-	m.say("from the web: a message for " + s.Name)
-	a.Reply(nil)
-
-	return cmd
-}
-
-// chooseFromWeb answers the menu on the agent's screen with choice i, as the page
-// saw it. The menu is read again first: if the choice is not the same one
-// any more, nothing is pressed, so that an answer never goes to another
-// question.
-func (m *Model) chooseFromWeb(s *session.Session, i int, label string) error {
-	menu, ok := agent.ReadMenu(s.Term.String())
-	if !ok || s.Status != agent.NeedsInput {
-		return errors.New("the question is not on the screen any more: look again")
-	}
-
-	if i < 0 || i >= len(menu.Choices) || menu.Choices[i] != label {
-		return errors.New("the question changed: look again before answering")
-	}
-
-	s.NoteInput(time.Now())
-
-	if menu.Selected < 0 {
-		// A menu without a cursor takes the number of the choice.
-		for _, r := range strconv.Itoa(i + 1) {
-			s.Term.SendKey(uv.Key{Code: r, Text: string(r)})
-		}
-	} else {
-		// The cursor is moved onto the choice, which is then taken.
-		step := uv.Key{Code: uv.KeyDown}
-		if i < menu.Selected {
-			step = uv.Key{Code: uv.KeyUp}
+		err := m.interrupt(s, session.FromWeb)
+		if err == nil {
+			m.say("from the web: " + s.Name + " interrupted")
 		}
 
-		for range max(i-menu.Selected, menu.Selected-i) {
-			s.Term.SendKey(step)
-		}
+		a.Reply(err)
 	}
-
-	s.Term.SendKey(uv.Key{Code: uv.KeyEnter})
-	m.answered[s.ID] = s.Since
-	m.record(s, session.Event{K: session.KindAnswer, V: label, Src: session.FromWeb})
-	m.say(fmt.Sprintf("from the web: %q chosen for %s", label, s.Name))
 
 	return nil
 }

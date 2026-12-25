@@ -66,6 +66,8 @@ const (
 
 	maxStderr = 2000 // bytes kept of the end of what the command says
 	maxWhy    = 200  // characters shown of what the other side says
+
+	maxCleaned = 8 << 10 // bytes looked at for them
 )
 
 // runID tells this run of cicoria from any other.
@@ -89,7 +91,14 @@ type Link struct {
 	// are offline without it, and until the first screen it sends of each.
 	peer  *peer
 	views map[uint32]*mirror
-	last  uint32 // the number of the last of them
+	last  uint32 // the number of the last of them, or of asked
+	// snap is the sessions of the server as last heard, fresh once this
+	// connection brought them, and known those it was sent, by ID.
+	snap  Snapshot
+	fresh bool
+	known map[string]Session
+	// asked are the actions sent and not answered yet.
+	asked map[uint32]chan<- Result
 	// tooLarge says a paste was not sent: see TakeTooLarge.
 	tooLarge bool
 }
@@ -215,17 +224,27 @@ func (l *Link) attach(p *peer) {
 	defer l.mu.Unlock()
 
 	l.status, l.peer = Status{State: Connected}, p
+	l.known, l.asked = map[string]Session{}, map[uint32]chan<- Result{}
+
 	for n, v := range l.views {
 		l.subscribe(n, v)
 	}
 }
 
-// detach puts every terminal offline.
+// detach puts every terminal and the sessions offline. What came of the actions
+// not answered yet is not known.
 func (l *Link) detach() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.peer = nil
+	l.peer, l.fresh = nil, false
+
+	for n, done := range l.asked {
+		delete(l.asked, n)
+
+		done <- Result{Err: ErrUnknown}
+	}
+
 	for _, v := range l.views {
 		v.t.Disconnect()
 	}
@@ -485,7 +504,8 @@ func (l *Link) talk(ctx context.Context, p *peer, out io.Reader, quiet *time.Tim
 			return Status{Offline, clean(readErr.Error())}, since
 		case t == frameTaken:
 			return Status{Taken, clean(cmp.Or(string(payload), "another PC"))}, since
-		case t == frameScreen && l.show(payload) == nil, t == frameEnd && l.end(payload) == nil:
+		case t == frameScreen && l.show(payload) == nil, t == frameEnd && l.end(payload) == nil,
+			t == frameState && l.learn(payload) == nil, t == frameReply && l.replied(payload) == nil:
 		case t != framePong || len(payload) > 0:
 			return Status{Offline, "the server sent what this cicoria does not understand"}, since
 		}
@@ -533,6 +553,8 @@ func (t *tail) last() string {
 // clean makes text from the other side fit to show: one line, no control
 // characters, not too long.
 func clean(s string) string {
+	// Not all of a huge text is looked at.
+	s = s[:min(len(s), maxCleaned)]
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case unicode.IsPrint(r):

@@ -55,9 +55,21 @@ type Server struct {
 	wake  chan struct{}
 	stop  chan struct{} // closed by Close
 	// views are the terminals the PC connected is subscribed to, and unacked
-	// the sizes of the screens on their way to it.
+	// the sizes of the screens and states on their way to it.
 	views   map[uint32]*view
 	unacked []int
+
+	// state is the sessions as last published to this PC, all in Changed. sent and
+	// sentOrder are what the PC connected has: sentOrder is nil before the first.
+	state     *stateMsg
+	sent      map[string]json.RawMessage
+	sentOrder []string
+
+	// asked are the actions not begun, and begun how many are being done; idle
+	// is signalled when one of those ends, and by Close.
+	asked chan *Ask
+	begun int
+	idle  *sync.Cond
 }
 
 // Listen opens the socket of the server on dir. The caller holds the lock of
@@ -89,10 +101,13 @@ func listen(dir string, timeout time.Duration) (*Server, error) {
 		return nil, err
 	}
 
-	return &Server{
-		ln: ln, timeout: timeout,
+	s := &Server{
+		ln: ln, timeout: timeout, asked: make(chan *Ask, maxAsked),
 		terms: map[string]*term.Terminal{}, wake: make(chan struct{}, 1), stop: make(chan struct{}),
-	}, nil
+	}
+	s.idle = sync.NewCond(&s.mu)
+
+	return s, nil
 }
 
 // Start lets PCs in. Those that came since Listen have waited: before the
@@ -110,6 +125,7 @@ func (s *Server) Close() error {
 	if !s.closed {
 		s.closed = true
 		close(s.stop)
+		s.idle.Broadcast()
 	}
 
 	if s.client != nil {
@@ -177,7 +193,8 @@ func (s *Server) handle(c net.Conn) {
 // obey does what a frame of p asks for. It reports false when p is no longer
 // the PC connected, or the frame makes no sense. The lock is held from that
 // check to the end of what it leads to, and take needs the same lock: nothing
-// that a PC sent is done after another took its place.
+// that a PC sent is done after another took its place. An action is only handed
+// over here: Ask.Begin checks again, and take waits for those that have begun.
 func (s *Server) obey(p *peer, t byte, payload []byte) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -232,6 +249,15 @@ func (s *Server) obey(p *peer, t byte, payload []byte) bool {
 		}
 
 		delete(s.views, msg.N)
+
+		return true
+	case frameAsk:
+		var msg askMsg
+		if json.Unmarshal(payload, &msg) != nil {
+			return false
+		}
+
+		s.ask(p, msg)
 
 		return true
 	}
@@ -303,8 +329,8 @@ func (s *Server) poke() {
 	}
 }
 
-// sendScreens sends the PC connected what changed on the terminals it is
-// subscribed to, until the server is closed.
+// sendScreens sends the PC connected what changed of the sessions, and on the
+// terminals it is subscribed to, until the server is closed.
 func (s *Server) sendScreens() {
 	for {
 		select {
@@ -316,6 +342,7 @@ func (s *Server) sendScreens() {
 		time.Sleep(gather)
 
 		s.mu.Lock()
+		s.sendState()
 		// The order of a map is random: no view always comes last.
 		views := slices.Collect(maps.Values(s.views))
 		s.mu.Unlock()
@@ -332,15 +359,20 @@ func (s *Server) sendScreens() {
 	}
 }
 
-// send sends the PC the screen of a view if it changed, with s.mu held. While
-// too much is on its way it does nothing: the next ack wakes sendScreens.
-func (s *Server) send(v *view) {
+// behind reports whether too much is on its way to the PC, with s.mu held.
+func (s *Server) behind() bool {
 	sum := 0
 	for _, n := range s.unacked {
 		sum += n
 	}
 
-	if sum >= maxUnacked {
+	return sum >= maxUnacked
+}
+
+// send sends the PC the screen of a view if it changed, with s.mu held. While
+// too much is on its way it does nothing: the next ack wakes sendScreens.
+func (s *Server) send(v *view) {
+	if s.behind() {
 		return
 	}
 
@@ -371,35 +403,57 @@ func (s *Server) send(v *view) {
 	}
 }
 
-// take makes p the PC connected, or tells it who is.
+// take makes p the PC connected, or tells it who is. The one before is cut off
+// first; then p waits for the actions that one had begun, if any, so that
+// nothing it asked is done once p is in.
 func (s *Server) take(p *peer, hi hello) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.closed {
-		return false
-	}
-
-	if s.client != nil {
-		switch {
-		case hi.ID == s.hi.ID:
-			// The same cicoria is back before its lost connection was missed.
-			s.client.close()
-		case !hi.Takeover:
-			p.queue(jsonLine(reply{V: Version, Why: whyBusy, By: s.hi.From, Since: s.since}))
+	for {
+		if s.closed {
 			return false
-		default:
-			s.client.frame(frameTaken, []byte(hi.From))
-			s.client.finish()
 		}
+
+		if s.client != nil {
+			switch {
+			case hi.ID == s.hi.ID:
+				// The same cicoria is back before its lost connection was missed.
+				s.client.close()
+			case !hi.Takeover:
+				p.queue(jsonLine(reply{V: Version, Why: whyBusy, By: s.hi.From, Since: s.since}))
+				return false
+			default:
+				s.client.frame(frameTaken, []byte(hi.From))
+				s.client.finish()
+			}
+
+			s.client, s.views, s.unacked = nil, nil, nil
+		}
+
+		if s.begun == 0 {
+			break
+		}
+
+		// Another PC may get in meanwhile: all is looked at again.
+		s.idle.Wait()
 	}
 
 	s.client, s.hi, s.since = p, hi, time.Now()
 	s.views, s.unacked = map[uint32]*view{}, nil
+	s.state, s.sent, s.sentOrder = nil, map[string]json.RawMessage{}, nil
 
 	p.queue(jsonLine(reply{V: Version, OK: true}))
 
 	return true
+}
+
+// Connected reports whether a PC is connected.
+func (s *Server) Connected() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.client != nil
 }
 
 func (s *Server) leave(p *peer) {
