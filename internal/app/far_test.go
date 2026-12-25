@@ -315,11 +315,11 @@ func TestFarFilesLeftAlone(t *testing.T) {
 
 	far := m.current()
 
-	for _, key := range []string{"C", "d", "t", "h", "!", "o"} {
+	for _, key := range []string{"C", "!"} {
 		m.message = ""
 
 		cmd := m.runPrefix(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
-		if cmd != nil || m.message != "one is on box: this does not work there yet" || m.prompt != nil || m.mode != modeWorkspace {
+		if cmd != nil || m.message != "one is on box: this does not work on a server" || m.prompt != nil || m.mode != modeWorkspace {
 			t.Errorf("%s: says %q, command %v", key, m.message, cmd != nil)
 		}
 	}
@@ -616,4 +616,114 @@ func TestFarCreated(t *testing.T) {
 			t.Errorf("typed %v: shown %v, still to go %q", typed, shown, m.goTo)
 		}
 	}
+}
+
+// A note the server did not take comes back in the same file, and in no other
+// prompt. The notes of the server are marked as they come.
+func TestFarNotes(t *testing.T) {
+	b, _ := newBox(t)
+	m := b.m
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	one := remote.Session{
+		ID: "1", Name: "one", Agent: "claude", Reports: true, Since: time.Now(), Notes: 5,
+		Noted: []remote.Note{{Path: "a.go", From: 2, To: 2, Text: "old", Sum: "A"}, {Path: "a.go", From: 3, To: 3, Cut: true, Sum: "B"}},
+	}
+
+	b.say(one)
+	m.switchTo(1)
+
+	s := m.current()
+	open := func(path string, line int) {
+		m.dropView()
+		m.mode, m.view.path = modeView, path
+		m.fillFile(path, remote.Answer{Text: "1\n2\n3\n", Size: 6})
+		m.view.pager.Cursor = line - 1
+	}
+
+	open("a.go", 1)
+
+	if !m.view.pager.Noted[1] || m.view.pager.Noted[0] || m.noteCount(s) != 5 {
+		t.Errorf("marked: %v, %d notes", m.view.pager.Noted, m.noteCount(s))
+	}
+
+	m.view.pager.Cursor = 2
+	m.askNote()
+
+	if m.prompt != nil || !strings.Contains(m.message, "too long") {
+		t.Errorf("a note seen in part can be changed: %q", m.message)
+	}
+
+	m.view.pager.Cursor = 0
+	m.askNote()
+	m.prompt.input.Set("a new one")
+	fresh := m.promptKey(enter)
+
+	b.heard(`"kind":"note"`)
+	b.heard(`"path":"a.go","from":1,"to":1`)
+
+	m.view.pager.Cursor = 1
+	m.askNote()
+
+	if m.prompt.input.Value() != "old" {
+		t.Errorf("the note is %q", m.prompt.input.Value())
+	}
+
+	m.prompt.input.Set("changed")
+	change := m.promptKey(enter)
+
+	b.heard(`"text":"changed","sum":"A"`)
+	m.links[0].Close()
+	m.Update(fresh())
+	m.Update(change())
+
+	if !strings.Contains(m.message, "your text is kept") {
+		t.Errorf("it says %q", m.message)
+	}
+
+	m.far[s].offline = false
+
+	for _, c := range []struct {
+		path string
+		line int
+		want string
+	}{{"b.go", 1, ""}, {"a.go", 1, "a new one"}, {"a.go", 2, "changed"}} {
+		open(c.path, c.line)
+		m.askNote()
+
+		if got := m.prompt.input.Value(); got != c.want {
+			t.Errorf("%s:%d offers %q, want %q", c.path, c.line, got, c.want)
+		}
+	}
+
+	m.askQueue()
+
+	if got := m.prompt.input.Value(); got != "" {
+		t.Errorf("a message starts with the note %q", got)
+	}
+}
+
+// What becomes of a worktree there is asked, unless the user typed since: the key
+// could answer it. Its path is none here.
+func TestFarStillThere(t *testing.T) {
+	b, local := newBox(t)
+	m := b.m
+	on := &there{m.links[0], "box", "1"}
+	tree := &remote.Tree{Path: local.Dir, Kept: notCommitted, Lost: true, Sum: "A"}
+
+	m.stillThere(on, tree, m.lastKey.Add(-time.Second))
+
+	if m.confirm != nil || !strings.Contains(m.message, "worktree kept at box:") {
+		t.Errorf("a user who types is asked, and told %q", m.message)
+	}
+
+	m.stillThere(on, tree, m.lastKey)
+
+	if m.confirm == nil || !strings.Contains(m.confirm.question, "anyway") {
+		t.Fatalf("it asks %+v", m.confirm)
+	}
+
+	b.say()
+	m.confirm.yes()
+	b.heard(`"kind":"untree","session":"1","dir":"` + local.Dir + `"`)
+	b.heard(`"sum":"A"`)
 }

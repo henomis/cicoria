@@ -70,7 +70,7 @@ func init() {
 		{"-", "Split: show another session below, or close the split", (*Model).askSplit, false},
 		{keyTab, "Go to the other pane of the split", (*Model).focusOther, false},
 		{"w", "Open another workspace…", (*Model).askWorkspace, false},
-		{"o", "Worktrees: open a session in one, or remove it…", here((*Model).askWorktrees), false},
+		{"o", "Worktrees: open a session in one, or remove it…", (*Model).askWorktrees, false},
 		{"0", "Board: the backlog, and every session by what it needs", (*Model).openBoard, false},
 		{"e", "Timeline: what happened, and what you did", (*Model).openTimeline, false},
 		{"i", "Stats: how your work went, over days", (*Model).openStats, false},
@@ -87,9 +87,9 @@ func init() {
 		{"m", "Queue a message for the agent", (*Model).askQueue, true},
 		{"k", "Send a message to another session, or ask it", (*Model).askSession, false},
 		{"u", "Focus queue", func(m *Model) tea.Cmd { return m.setFocus(focusQueue) }, false},
-		{"d", "Review changes", here((*Model).review), true},
-		{"t", "Send review notes to the agent", here((*Model).askSendNotes), true},
-		{"h", "Review from here: count changes from the last commit", here((*Model).rebase), false},
+		{"d", "Review changes", (*Model).review, true},
+		{"t", "Send review notes to the agent", (*Model).askSendNotes, true},
+		{"h", "Review from here: count changes from the last commit", (*Model).rebase, false},
 		{"/", "Find a file by name…", (*Model).askFile, true},
 		{"!", "Run a command in the session's directory…", here((*Model).askRun), true},
 		{".", "Show the output of the last command run", (*Model).openOutput, true},
@@ -490,7 +490,8 @@ func (m *Model) mixed(a agent.Adapter, dir string) string {
 			continue
 		}
 
-		if filepath.Clean(other.Dir) == filepath.Clean(dir) {
+		theirs, _ := realPath(other.Dir)
+		if here, _ := realPath(dir); here == theirs {
 			return other.Name + " already works in this directory: their changes will be mixed"
 		}
 	}
@@ -740,6 +741,8 @@ func addWorktree(base, name, dir string) (top, in string, err error) {
 	if err = git.AddWorktree(dir, top); err != nil {
 		return "", "", err
 	}
+	// Git and the agent tell the real path, as in resolveDir.
+	top, _ = realPath(top)
 	// A directory git does not know of is not in the worktree.
 	in = top
 	if rel, relErr := filepath.Rel(root, dir); relErr == nil {
@@ -859,13 +862,13 @@ func (m *Model) offerRemoveWorktree(w worktreeMsg) {
 		m.say(keptAt(path, w.kept))
 		return
 	case w.lost:
-		m.offerDiscardWorktree(path, w.kept)
+		m.offerDiscardWorktree(w)
 		return
 	case w.kept != "":
 		m.confirm = &confirm{
 			// The question comes first: the reason can go past the status bar.
 			question: fmt.Sprintf("open a shell in the worktree %s? it is kept: %s", filepath.Base(path), w.kept),
-			yes:      func() tea.Cmd { return m.askSessionIn(path, true) },
+			yes:      func() tea.Cmd { return m.askSessionIn(oldWorktree{worktreeMsg: w}, true) },
 			no:       func() tea.Cmd { m.say(keptAt(path, w.kept)); return nil },
 		}
 
@@ -875,6 +878,10 @@ func (m *Model) offerRemoveWorktree(w worktreeMsg) {
 	m.confirm = &confirm{
 		question: fmt.Sprintf("remove the worktree %s?", tilde(path)),
 		yes: func() tea.Cmd {
+			if w.on != nil {
+				return m.farRemove(w)
+			}
+
 			cfg := m.cfg
 
 			return func() tea.Msg {
@@ -953,8 +960,13 @@ func lastLine(out string) string {
 // workingIn returns a session, other than those in except, that works in
 // the worktree at path, or nil.
 func (m *Model) workingIn(path string, except ...*session.Session) *session.Session {
+	// That of a server is no path here.
+	if !filepath.IsAbs(path) {
+		return nil
+	}
+
 	for _, s := range m.local() {
-		if rel, err := filepath.Rel(path, s.Dir); !slices.Contains(except, s) && err == nil && filepath.IsLocal(rel) {
+		if !slices.Contains(except, s) && holds(path, s.Dir) {
 			return s
 		}
 	}
@@ -980,20 +992,43 @@ func (m *Model) setupsOf(s *session.Session) []*session.Session {
 	return setups
 }
 
-// keepWorktree says why the worktree at path must be kept, or "" when it
-// can go: when it holds work not committed, commits on no branch, or files
-// that removing it would fail to delete.
-func keepWorktree(path string) string {
-	return checkWorktree(path).kept
-}
-
-// checkWorktree looks at whether the worktree at path can go, as
-// keepWorktree does, and whether what keeps it is work that would be lost.
+// checkWorktree looks at why the worktree at path must be kept, if it must: when
+// it has another worktree inside, work not committed, commits on no branch, or
+// files that removing it would fail to delete. It says whether that is work that
+// would be lost.
 func checkWorktree(path string) worktreeMsg {
+	if inner := innerTree(path); inner != "" {
+		return worktreeMsg{path: path, kept: "the worktree " + tilde(inner) + " is inside it"}
+	}
+
 	if lost := unsaved(path); lost != "" {
 		return worktreeMsg{path: path, kept: lost, lost: true}
 	}
 
+	return undeletable(path)
+}
+
+// innerTree returns a work tree of the same repository that is inside the one at
+// path, even where git ignores it, or "".
+func innerTree(path string) string {
+	trees, _ := git.Worktrees(path)
+	if main, ok := git.Main(path); ok {
+		trees = append(trees, main)
+	}
+
+	top, _ := realPath(path)
+
+	for _, t := range trees {
+		if to, _ := realPath(t); to != top && holds(top, to) {
+			return t
+		}
+	}
+
+	return ""
+}
+
+// undeletable is checkWorktree for the files that cannot be deleted alone.
+func undeletable(path string) worktreeMsg {
 	if f := git.Undeletable(path); f != "" {
 		return worktreeMsg{path: path, kept: "it has files you cannot delete, in " + tilde(f)}
 	}
@@ -1001,11 +1036,13 @@ func checkWorktree(path string) worktreeMsg {
 	return worktreeMsg{path: path}
 }
 
+const notCommitted = "it has changes that are not committed"
+
 // unsaved says what work removing the worktree at path would lose, or ""
 // when there is none.
 func unsaved(path string) string {
 	if !git.Clean(path) {
-		return "it has changes that are not committed"
+		return notCommitted
 	}
 
 	if !git.OnBranch(path) {
@@ -1178,6 +1215,10 @@ func (m *Model) choose(it ui.Item) tea.Cmd {
 	case cardAgent:
 		return m.askDir(v.a, &v.card)
 	case sendNotes:
+		if v.sums != nil {
+			return m.farSendNotes(v)
+		}
+
 		return m.sendReview(v.queue)
 	case split:
 		return m.openSplit(v.id)
@@ -1203,6 +1244,8 @@ func (m *Model) choose(it ui.Item) tea.Cmd {
 		return m.askThere(v)
 	case farAgent:
 		return m.warnLoad(v.name == config.Shell, func() tea.Cmd { return m.askFarDir(v) })
+	case farIn:
+		return m.askFarIn(v)
 	case relink:
 		return m.connectAgain(int(v))
 	case string:
@@ -1480,16 +1523,36 @@ func (m *Model) rebase() tea.Cmd {
 		return nil
 	}
 
+	from := "changes of " + s.Name + " are counted from here"
+
+	if m.far[s] != nil {
+		if m.cutOff(s) {
+			return nil
+		}
+
+		return m.ask(s, remote.Action{Kind: remote.ActRebase}, func(r remote.Result) tea.Cmd {
+			if r.Err == nil {
+				m.say(from)
+
+				if m.current() == s {
+					m.commit = ""
+				}
+			}
+
+			return nil
+		})
+	}
+
 	head, ok := git.Head(s.Dir)
 	if !ok {
-		m.say("no commit to count from")
+		m.say(errNoCommit.Error())
 		return nil
 	}
 
 	s.Base = head
 	m.commit = ""
 	m.save()
-	m.say("changes of " + s.Name + " are counted from here")
+	m.say(from)
 
 	return m.refresh()
 }

@@ -16,6 +16,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -528,6 +529,10 @@ func (m *Model) askNote() {
 		return
 	}
 
+	if m.cutOff(s) {
+		return
+	}
+
 	id, old := s.ID, -1
 	if !m.view.pager.Selecting() {
 		old = m.noteAt(m.view.pager.Cursor)
@@ -541,6 +546,12 @@ func (m *Model) askNote() {
 	}
 
 	before := note
+
+	if f := m.far[s]; f != nil {
+		m.askFarNote(s, note, old, p)
+		return
+	}
+
 	p.done = func(text string) tea.Cmd {
 		cur, _ := m.byID(id)
 		if cur == nil || text == "" {
@@ -566,10 +577,10 @@ func (m *Model) askNote() {
 }
 
 // dropNote deletes the note the cursor is on.
-func (m *Model) dropNote() {
+func (m *Model) dropNote() tea.Cmd {
 	if m.view.rendered {
 		m.say(notesOnText)
-		return
+		return nil
 	}
 
 	s := m.current()
@@ -577,13 +588,23 @@ func (m *Model) dropNote() {
 	i := m.noteAt(m.view.pager.Cursor)
 	if s == nil || i < 0 {
 		m.say("no note on this line")
-		return
+		return nil
+	}
+
+	if f := m.far[s]; f != nil {
+		if m.cutOff(s) {
+			return nil
+		}
+
+		return m.ask(s, remote.Action{Kind: remote.ActUnnote, Sum: f.Noted[i].Sum}, nil)
 	}
 
 	s.Notes = slices.Delete(s.Notes, i, i+1)
 
 	m.markNotes()
 	m.save()
+
+	return nil
 }
 
 // askSendNotes asks how the notes of the session on screen should reach
@@ -595,16 +616,33 @@ func (m *Model) askSendNotes() tea.Cmd {
 		return nil
 	}
 
+	if m.cutOff(s) {
+		return nil
+	}
+
+	var sums []string
+
+	if f := m.far[s]; f != nil {
+		for _, n := range f.Noted {
+			sums = append(sums, n.Sum)
+		}
+	}
+
 	m.openPalette(fmt.Sprintf("send %d note(s) to %s › ", len(s.Notes), s.Name), []ui.Item{
-		{Label: "Send to the agent now", Value: sendNotes{queue: false}},
-		{Label: "Add to the queue", Hint: "goes when the agent ends its turn", Value: sendNotes{queue: true}},
+		{Label: "Send to the agent now", Value: sendNotes{false, s.ID, sums}},
+		{Label: "Add to the queue", Hint: "goes when the agent ends its turn", Value: sendNotes{true, s.ID, sums}},
 	})
 
 	return nil
 }
 
-// sendNotes is the choice of how notes are sent: through the queue or not.
-type sendNotes struct{ queue bool }
+// sendNotes is the choice of how notes are sent: through the queue or not. For
+// those of session id of a server, sums are the ones the user saw.
+type sendNotes struct {
+	queue bool
+	id    string
+	sums  []string
+}
 
 // sendReview hands the notes of the session on screen to its agent as one
 // message and forgets them.
@@ -614,43 +652,65 @@ func (m *Model) sendReview(queue bool) tea.Cmd {
 		return nil
 	}
 
-	text := session.Review(s.Notes)
-	// A question on the agent's screen would take the message for its
-	// answer.
-	if !queue && s.Status == agent.NeedsInput {
-		queue = true
-
-		m.say(s.Name + " is waiting for an answer: the notes are in the queue")
-	}
-
-	if !queue && (s.Term == nil || s.Status == agent.Exited) {
-		m.say(s.Name + " is not running")
+	cmd, said, err := m.giveNotes(s, func(session.Note) bool { return true }, queue)
+	if err != nil {
+		m.say(err.Error())
 		return nil
 	}
 
-	var cmd tea.Cmd
-
-	if !queue {
-		var err error
-		if cmd, err = m.deliver(s, text, fromNotes, session.FromTUI); err != nil {
-			queue = true
-
-			m.say(err.Error() + ": the notes are in the queue")
-		}
+	if said != "" {
+		m.say(said)
 	}
-
-	s.Notes = nil
 
 	m.markNotes()
 	// The review is over: back to the agent it went to.
 	m.focus = focusAgent
+
+	return cmd
+}
+
+// giveNotes hands the notes of a session that take picks to its agent as one
+// message, and forgets them. said is why they are in the queue, when they were to
+// be sent now.
+func (m *Model) giveNotes(
+	s *session.Session, take func(session.Note) bool, queue bool,
+) (cmd tea.Cmd, said string, err error) {
+	var notes, rest []session.Note
+
+	for _, n := range s.Notes {
+		if take(n) {
+			notes = append(notes, n)
+		} else {
+			rest = append(rest, n)
+		}
+	}
+
+	text := session.Review(notes)
+	// A question on the agent's screen would take the message for its
+	// answer.
+	if !queue && s.Status == agent.NeedsInput {
+		queue, said = true, s.Name+" is waiting for an answer: the notes are in the queue"
+	}
+
+	if !queue && (s.Term == nil || s.Status == agent.Exited) {
+		return nil, "", errors.New(s.Name + " is not running")
+	}
+
+	if !queue {
+		if cmd, err = m.deliver(s, text, fromNotes, session.FromTUI); err != nil {
+			queue, said = true, err.Error()+": the notes are in the queue"
+		}
+	}
+
+	s.Notes = rest
+
 	if queue {
-		return m.enqueue(s, session.Message{Text: text, From: fromNotes})
+		return m.enqueueFrom(s, session.Message{Text: text, From: fromNotes}, session.FromTUI), said, nil
 	}
 
 	m.save()
 
-	return cmd
+	return cmd, said, nil
 }
 
 // reloadView reads again what the full-screen view shows, keeping its place.
@@ -906,11 +966,6 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	if s := m.current(); s != nil && s.Remote != "" && slices.Contains([]string{"c", "x", "t"}, k.String()) {
-		m.notThere(s)
-		return nil
-	}
-
 	switch k.String() {
 	case keyEsc, "q":
 		m.leaveView(k.String() == keyEsc)
@@ -919,7 +974,7 @@ func (m *Model) viewKey(k tea.KeyPressMsg) tea.Cmd {
 	case "c":
 		m.askNote()
 	case "x":
-		m.dropNote()
+		return m.dropNote()
 	case "t":
 		return m.askSendNotes()
 	case "]":

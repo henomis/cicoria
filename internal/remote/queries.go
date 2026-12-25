@@ -53,6 +53,7 @@ const (
 	maxChanges = 1 << 20
 	maxTouched = 1 << 20
 	maxLog     = 1000
+	maxTrees   = 256
 
 	// maxAnswer is the bytes of an answer that a PC takes: more than the most
 	// above, each character of a path escaped.
@@ -69,6 +70,8 @@ const (
 	QueryLook QueryKind = "look" // Base, Since, Commit, Ignored, Open, HaveList, HaveWork
 	QueryDiff QueryKind = "diff" // Path, and Commit or Base and Untracked; no Path for all of Commit
 	QueryFile QueryKind = "file" // Path
+	// QueryTrees asks for the worktrees of the repository of the session.
+	QueryTrees QueryKind = "trees"
 )
 
 // Query asks for what the panels or the full view show of a session.
@@ -122,7 +125,7 @@ func (q *Query) check() error {
 		return ErrOutside
 	case q.Path == "" && (q.Kind == QueryFile || q.Kind == QueryDiff && q.Commit == ""):
 		return errors.New("no file was named")
-	case q.Kind != QueryLook && q.Kind != QueryDiff && q.Kind != QueryFile:
+	case !slices.Contains([]QueryKind{QueryLook, QueryDiff, QueryFile, QueryTrees}, q.Kind):
 		return errors.New("the server does not know how to read that")
 	}
 
@@ -148,6 +151,7 @@ type Answer struct {
 	// read, by the clock of the server.
 	Touched time.Time `json:"touched,omitzero"`
 	Size    int64     `json:"size,omitempty"`
+	Trees   []Tree    `json:"trees,omitempty"`
 	// There is no Text of a directory or of a binary file, nor when there is a
 	// Problem: what git or the system says.
 	Dir     bool   `json:"dir,omitempty"`
@@ -208,6 +212,13 @@ func (a *Answer) tidy() {
 		if i := strings.LastIndexByte(a.Text, '\n'); i > 0 {
 			a.Text = a.Text[:i+1]
 		}
+	}
+
+	// shortcut: a PC is told of the first 256 worktrees; say so to the user if a
+	// repository ever has more.
+	a.Trees = slices.Clone(a.Trees[:min(len(a.Trees), maxTrees)])
+	for i := range a.Trees {
+		a.Trees[i].tidy()
 	}
 
 	a.Touched = tidyTime(a.Touched)

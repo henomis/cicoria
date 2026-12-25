@@ -110,14 +110,14 @@ func (m *Model) askQuote(q *quote) {
 
 		msg := session.Message{Text: blockquote(q.text()) + "\n\n" + text}
 		if m.far[s] != nil {
-			return m.askText(s, remote.Action{Kind: remote.ActQueue, Text: msg.Text}, draft{aboutQuote, text})
+			return m.askText(s, remote.Action{Kind: remote.ActQueue, Text: msg.Text}, draft{at: aboutQuote, text: text})
 		}
 
 		return m.enqueue(s, msg)
 	}
 
 	if s, _ := m.byID(q.id); s != nil {
-		m.offer(s, aboutQuote, p)
+		m.offer(s, draft{at: aboutQuote}, p)
 	}
 
 	m.prompt = p

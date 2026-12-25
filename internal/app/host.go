@@ -285,7 +285,7 @@ func waitLookup(srv *remote.Server) tea.Cmd {
 
 // lookup answers a query in the background, unless nobody waits for it by then.
 // shortcut: only the git of a diff is stopped when the PC drops its query; stop
-// those of a look too if slow ones ever keep all the readers busy.
+// those of a look or of the worktrees too if slow ones ever keep all the readers busy.
 func (m *Model) lookup(q *remote.Lookup) tea.Cmd {
 	next := waitLookup(m.server)
 
@@ -296,6 +296,9 @@ func (m *Model) lookup(q *remote.Lookup) tea.Cmd {
 	}
 
 	read := m.reader(s, s.Dir, q.Query, true)
+	if q.Kind == remote.QueryTrees {
+		read = m.readTrees(s)
+	}
 
 	return func() tea.Msg {
 		if q.Wanted() {

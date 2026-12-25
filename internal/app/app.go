@@ -255,10 +255,14 @@ type Model struct {
 	linkedAt time.Time
 	// server lets a PC show the sessions of a headless workspace.
 	server *remote.Server
-	// creating says a worktree is being made for a session a PC asked for, and
-	// news is what the PC is to be told of the status of each session.
-	creating bool
-	news     map[string]noticeMsg
+	// treeing says a worktree is being made or removed for a PC, and news is what
+	// the PC is to be told of the status of each session. By session, closing are
+	// the actions that closed those whose agent is still ending, and left the
+	// worktrees of those that were closed.
+	treeing bool
+	news    map[string]noticeMsg
+	closing map[string]*remote.Ask
+	left    map[string]string
 
 	// history is what happened in the workspace, for the timeline.
 	// delivered is when cicoria last gave each session a message, turnFrom
@@ -429,10 +433,13 @@ type (
 	}
 	// worktreeMsg reports why the worktree of a closed session must be
 	// kept, or that it can go when kept is "". lost says that what keeps
-	// it is work that removing it would lose.
+	// it is work that removing it would lose. One on a server has on set, the name
+	// of the server before its path, and in sum what stands for that work.
 	worktreeMsg struct {
 		path, kept string
 		lost       bool
+		on         *there
+		sum        string
 	}
 )
 
@@ -473,6 +480,8 @@ func New(cfg config.Config, dir string, dark, agreed, headless bool) (*Model, er
 		delivered:   map[string]time.Time{},
 		turnFrom:    map[string]time.Time{},
 		answered:    map[string]time.Time{},
+		closing:     map[string]*remote.Ask{},
+		left:        map[string]string{},
 	}
 
 	st, err := session.LoadState(session.StatePath(dir))
@@ -1199,6 +1208,9 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 	case linkMsg:
 		return tea.Batch(m.mirror(msg.l), waitLink(msg.l))
 
+	case laterMsg:
+		m.ended(msg)
+
 	case actedMsg:
 		return m.acted(msg)
 
@@ -1220,6 +1232,10 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 			m.stopping,
 			func(s *session.Session) bool { return s == msg.s || slices.Contains(msg.setups, s) },
 		)
+
+		if a := m.closing[msg.s.ID]; a != nil {
+			return m.treeLeft(a)
+		}
 
 		return m.askRemoveWorktree(msg.s.Worktree)
 

@@ -18,6 +18,8 @@ package git
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -814,9 +816,15 @@ func Undeletable(dir string) string {
 // one counts too. One a branch was on, as the reflog of the branch tells,
 // was left on purpose, by an amend or a rebase, and does not count.
 func OnBranch(dir string) bool {
+	out, err := loose(dir, "--max-count=1")
+	return err == nil && len(bytes.TrimSpace(out)) == 0
+}
+
+// loose lists the commits that OnBranch looks for, as the options say.
+func loose(dir string, options ...string) ([]byte, error) {
 	out, err := run(dir, "log", "--walk-reflogs", "--format=%H", head)
 	if err != nil {
-		return false
+		return nil, err
 	}
 	// Without the reflogs of the branches, every commit counts.
 	left, _ := run(dir, "log", "--walk-reflogs", "--format=%H", "--branches")
@@ -829,9 +837,111 @@ func OnBranch(dir string) bool {
 		}
 	}
 
-	out, err = run(dir, append(append([]string{"rev-list", "--max-count=1"}, commits...), "--not", "--branches")...)
+	return run(dir, slices.Concat([]string{"rev-list"}, options, commits, []string{"--not", "--branches"})...)
+}
 
-	return err == nil && len(bytes.TrimSpace(out)) == 0
+// maxUnsaved is the most that Unsaved reads: each file counts for a page at least.
+var maxUnsaved int64 = 256 * mega
+
+const (
+	mega = 1 << 20
+	page = 4 << 10
+)
+
+// Unsaved stands for the work that would go with the work tree at top: what is
+// not committed, staged or not, and the commits on no branch. It is another text
+// once any of that changed. The error says why it cannot tell.
+func Unsaved(top string) (string, error) {
+	status, err := run(top, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+	if err != nil {
+		return "", err
+	}
+
+	staged, err := run(top, "ls-files", "--stage", "-z")
+	if err != nil {
+		return "", err
+	}
+
+	commits, err := loose(top)
+	if err != nil {
+		return "", err
+	}
+
+	// A submodule may hold work that the status does not show.
+	for entry := range strings.SplitSeq(string(staged), "\x00") {
+		_, path, _ := strings.Cut(entry, "\t")
+		if _, statErr := os.Lstat(filepath.Join(top, path, ".git")); strings.HasPrefix(entry, "160000 ") && statErr == nil {
+			return "", anotherRepo(path)
+		}
+	}
+
+	sum := sha256.New()
+	_, _ = fmt.Fprintf(sum, "%q %q %q", status, staged, commits)
+
+	left := maxUnsaved
+
+	for entry := range strings.SplitSeq(string(status), "\x00") {
+		const code = len("?? ")
+		if len(entry) <= code {
+			continue
+		}
+
+		n, readErr := hashFile(sum, top, entry[code:], left)
+		if readErr != nil {
+			return "", readErr
+		}
+
+		if left -= max(n, page); left < 0 {
+			return "", fmt.Errorf("it is more than the %d MB that are looked at", maxUnsaved/mega)
+		}
+	}
+
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func anotherRepo(path string) error {
+	return fmt.Errorf("%s is another repository, whose work is not looked at", strings.TrimSuffix(path, "/"))
+}
+
+// hashFile adds a file of the work tree at top to sum, and returns how much it
+// read: more than most when there is more.
+func hashFile(sum io.Writer, top, path string, most int64) (int64, error) {
+	full := filepath.Join(top, path)
+
+	st, err := os.Lstat(full)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return 0, nil // deleted: the status says so
+	}
+
+	if err != nil {
+		return 0, err
+	}
+
+	_, _ = fmt.Fprintf(sum, "%q %s ", path, st.Mode())
+
+	switch {
+	case st.IsDir():
+		return 0, anotherRepo(path)
+	case st.Mode()&os.ModeSymlink != 0:
+		to, linkErr := os.Readlink(full)
+		_, _ = fmt.Fprintf(sum, "%q", to)
+
+		return 0, linkErr
+	case !st.Mode().IsRegular():
+		return 0, nil
+	}
+
+	// It may have become a link or a pipe since.
+	f, err := os.OpenFile(full, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = f.Close() }()
+
+	n, err := io.Copy(sum, io.LimitReader(f, most+1))
+	_, _ = fmt.Fprintf(sum, " %d ", n)
+
+	return n, err
 }
 
 // Clean reports whether the work tree containing dir has nothing that is

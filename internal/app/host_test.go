@@ -284,9 +284,9 @@ func TestFarFiles(t *testing.T) {
 		t.Errorf("the text is at line %d", m.view.pager.Cursor)
 	}
 
-	for _, key := range []string{"c", "x", "t", "e", "o"} {
+	for _, key := range []string{"e", "o"} {
 		m.message = ""
-		if m.viewKey(tea.KeyPressMsg{Code: rune(key[0]), Text: key}); !strings.Contains(m.message, "does not work there yet") {
+		if m.viewKey(tea.KeyPressMsg{Code: rune(key[0]), Text: key}); !strings.Contains(m.message, "does not work on a server") {
 			t.Errorf("%s says %q", key, m.message)
 		}
 	}

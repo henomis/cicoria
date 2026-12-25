@@ -16,11 +16,13 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 
 	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/config"
+	"github.com/henomis/cicoria/internal/git"
 	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 )
@@ -42,6 +45,55 @@ type treeMsg struct {
 	adapter agent.Adapter
 	name    string
 	tree    newTree
+}
+
+// askFor is how long what an action does away from Update is waited for: no other
+// PC gets in meanwhile.
+var askFor = 10 * time.Minute
+
+// laterMsg goes on with an action in Update: end says what came of it, and is nil
+// when it took too long.
+type laterMsg struct {
+	ask *remote.Ask
+	end func() remote.Result
+}
+
+// later does the part of an action that takes long. Work that is not over when ctx
+// ends goes on, but must begin nothing more.
+func later(a *remote.Ask, work func(ctx context.Context) func() remote.Result) tea.Cmd {
+	return func() tea.Msg {
+		ctx, stop := context.WithTimeout(context.Background(), askFor)
+		defer stop()
+
+		done := make(chan func() remote.Result, 1)
+
+		go func() { done <- work(ctx) }()
+
+		select {
+		case end := <-done:
+			return laterMsg{a, end}
+		case <-ctx.Done():
+			return laterMsg{ask: a}
+		}
+	}
+}
+
+// ended ends an action that took long.
+func (m *Model) ended(msg laterMsg) {
+	defer m.inform()
+
+	if msg.ask.Kind == remote.ActUntree {
+		m.treeing = false
+	}
+
+	if msg.end == nil {
+		err := fmt.Errorf("it took more than %s and is not waited for: look at what is there", askFor)
+		msg.ask.Reply(remote.Result{Err: err})
+
+		return
+	}
+
+	msg.ask.Reply(msg.end())
 }
 
 // waitAsk blocks until the PC connected asks for something.
@@ -105,6 +157,8 @@ func (m *Model) describe(s *session.Session, now time.Time) remote.Session {
 		r.Queue = append(r.Queue, remote.Message{Text: q.Text, Sum: sum(q), From: cmp.Or(q.ReplyTo, q.Sender)})
 	}
 
+	r.Noted = noted(s)
+
 	if s.Status == agent.NeedsInput {
 		r.Question = s.Question
 		if s.Term != nil {
@@ -117,8 +171,21 @@ func (m *Model) describe(s *session.Session, now time.Time) remote.Session {
 	return r
 }
 
-// sum stands for a queued message, of which a PC may have seen only a part.
-func sum(q session.Message) string {
+// noted is the notes of a session as a PC is told of them.
+func noted(s *session.Session) []remote.Note {
+	all := make([]remote.Note, 0, len(s.Notes))
+	for _, n := range s.Notes {
+		all = append(all, remote.Note{
+			Path: n.Path, From: n.From, To: n.To, Removed: n.Removed, Text: n.Text, Sum: sum(n),
+		})
+	}
+
+	return all
+}
+
+// sum stands for a queued message or a note, of which a PC may have seen only a
+// part.
+func sum(q any) string {
 	data, _ := json.Marshal(q) //nolint:errchkjson // it always encodes
 
 	return fmt.Sprintf("%x", sha256.Sum256(data))
@@ -150,6 +217,8 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 
 			return nil
 		}
+	case remote.ActUntree:
+		return m.untree(a)
 	default:
 	}
 
@@ -159,8 +228,17 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 		return nil
 	}
 
-	if a.Kind == remote.ActClose {
+	switch a.Kind {
+	case remote.ActClose:
 		return m.closeAsked(a, s, i)
+	case remote.ActRebase:
+		return m.rebaseAsked(a, s)
+	case remote.ActSendNotes:
+		cmd, said, err := m.sendNoted(s, a.Action)
+		a.Reply(remote.Result{Text: said, Err: err})
+
+		return cmd
+	default:
 	}
 
 	cmd, err := m.act(s, a.Action)
@@ -172,9 +250,9 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 // act does an action on a session that stays.
 func (m *Model) act(s *session.Session, a remote.Action) (tea.Cmd, error) {
 	switch a.Kind {
-	case remote.ActSend, remote.ActQueue, remote.ActChange:
+	case remote.ActSend, remote.ActQueue, remote.ActChange, remote.ActNote:
 		if strings.TrimSpace(a.Text) == "" {
-			return nil, errors.New("the message is empty")
+			return nil, errors.New("the text is empty")
 		}
 	default:
 	}
@@ -189,6 +267,8 @@ func (m *Model) act(s *session.Session, a remote.Action) (tea.Cmd, error) {
 		return m.enqueueFrom(s, session.Message{Text: a.Text}, src), nil
 	case remote.ActNext, remote.ActChange, remote.ActRemove, remote.ActMove:
 		return m.actQueued(s, a)
+	case remote.ActNote, remote.ActUnnote:
+		return nil, m.actNote(s, a)
 	case remote.ActPause, remote.ActResume:
 		s.Paused = a.Kind == remote.ActPause
 
@@ -280,24 +360,289 @@ func (m *Model) actQueued(s *session.Session, a remote.Action) (tea.Cmd, error) 
 	return nil, nil
 }
 
+// actNote writes, changes or deletes a note: the one the PC saw.
+func (m *Model) actNote(s *session.Session, a remote.Action) error {
+	text, long := remote.Show(a.Text, remote.MaxNote)
+	if long {
+		return errors.New("the note is too long")
+	}
+
+	was, notes := s.Notes, slices.Clone(s.Notes)
+
+	if n := a.Note; a.Kind == remote.ActNote && a.Sum == "" {
+		if n == nil || !remote.Inside(n.Path) || n.From < 1 || n.To < n.From {
+			return errors.New("the note is on no line of a file")
+		}
+
+		note := *n
+		note.Text = text
+		notes = append(notes, note)
+	} else {
+		i := slices.IndexFunc(notes, func(n session.Note) bool { return sum(n) == a.Sum })
+		if i < 0 {
+			return errors.New("this note is not there any more: it may have been sent")
+		}
+
+		if a.Kind == remote.ActUnnote {
+			s.Notes = slices.Delete(notes, i, i+1)
+
+			m.save()
+
+			return nil
+		}
+
+		if _, cut := remote.Show(notes[i].Text, remote.MaxNote); cut {
+			return errors.New("this note is too long to be changed from a PC")
+		}
+
+		notes[i].Text = text
+	}
+
+	// Each note of a PC is one that it shows.
+	if s.Notes = notes; !remote.NotesFit(noted(s)) {
+		s.Notes = was
+		return errors.New("there are too many notes: send or delete some first")
+	}
+
+	m.save()
+
+	return nil
+}
+
+// sendNoted hands the notes the PC saw to the agent, and leaves the others.
+func (m *Model) sendNoted(s *session.Session, a remote.Action) (cmd tea.Cmd, said string, err error) {
+	seen := func(n session.Note) bool { return slices.Contains(a.Sums, sum(n)) }
+
+	there := make([]string, 0, len(s.Notes))
+	for _, n := range s.Notes {
+		there = append(there, sum(n))
+	}
+
+	if len(a.Sums) == 0 || slices.ContainsFunc(a.Sums, func(one string) bool { return !slices.Contains(there, one) }) {
+		return nil, "", errors.New("the notes are not those you saw any more: look again before sending them")
+	}
+
+	return m.giveNotes(s, seen, a.Queue)
+}
+
+// rebaseAsked has the changes of a session counted from its last commit.
+func (m *Model) rebaseAsked(a *remote.Ask, s *session.Session) tea.Cmd {
+	dir := s.Dir
+
+	return later(a, func(context.Context) func() remote.Result {
+		head, ok := git.Head(dir)
+
+		return func() remote.Result {
+			cur, _ := m.byID(a.Session)
+
+			switch {
+			case cur == nil:
+				return remote.Result{Err: errClosed}
+			case !ok:
+				return remote.Result{Err: errNoCommit}
+			}
+
+			cur.Base = head
+
+			m.save()
+
+			return remote.Result{}
+		}
+	})
+}
+
 // closeAsked closes a session, unless its queue has more messages than the user
-// agreed to drop. Its worktree stays, whatever is in it: a server offers nobody
-// to remove it.
+// agreed to drop. Its worktree stays: once the agent has ended the PC is told how
+// it is, and may ask to remove it. See treeLeft and untree.
 func (m *Model) closeAsked(a *remote.Ask, s *session.Session, i int) tea.Cmd {
 	if n := len(s.Queue); n > a.Queued {
 		a.Reply(remote.Result{Err: fmt.Errorf("%s now: look again before closing it", plural(n, "queued message"))})
 		return nil
 	}
 
-	cmd, kept := m.closeSession(i), ""
-	if _, err := os.Stat(s.Worktree); err == nil {
-		kept = keptAt(s.Worktree, "")
+	cmd := m.closeSession(i)
+
+	if _, err := os.Stat(s.Worktree); err != nil {
+		a.Reply(remote.Result{})
+		return cmd
 	}
 
-	a.Reply(remote.Result{Text: kept})
+	m.closing[s.ID], m.left[s.ID] = a, s.Worktree
 
 	return cmd
 }
+
+// treeLeft tells the PC that closed a session how its worktree is, now that the
+// agent has ended.
+func (m *Model) treeLeft(a *remote.Ask) tea.Cmd {
+	delete(m.closing, a.Session)
+
+	path := m.left[a.Session]
+	if w := m.workingIn(path); w != nil {
+		a.Reply(remote.Result{Text: keptAt(path, w.Name+" works there")})
+		return nil
+	}
+
+	return later(a, func(context.Context) func() remote.Result {
+		t := treeNow(checkWorktree(path))
+		return func() remote.Result { return remote.Result{Tree: &t} }
+	})
+}
+
+// treeName is what a PC knows a worktree by, whichever links lead to it.
+func treeName(path string) string {
+	to, _ := realPath(path)
+	return tilde(to)
+}
+
+// treeNow is a worktree that was looked at, as a PC is told of it.
+func treeNow(w worktreeMsg) remote.Tree {
+	t := remote.Tree{Path: treeName(w.path), Kept: w.kept, Lost: w.lost}
+	if w.lost {
+		var err error
+
+		t.Sum, err = git.Unsaved(w.path)
+		// All that would go is named, not only what was found first.
+		if w.kept == notCommitted && !git.OnBranch(w.path) {
+			t.Kept += ", and commits that are on no branch"
+		}
+		// Nobody can agree to lose what cannot be told: a shell there is offered.
+		if err != nil {
+			t.Lost = false
+			t.Kept += ", and " + err.Error() + ": it can only be removed by hand"
+		}
+	}
+
+	return t
+}
+
+// readTrees returns what lists the worktrees of the repository of a session.
+func (m *Model) readTrees(s *session.Session) func(context.Context) remote.Answer {
+	list := m.listWorktrees(s.Dir)
+
+	return func(context.Context) remote.Answer {
+		found := list()
+		if found.err != nil {
+			return remote.Answer{Problem: found.err.Error()}
+		}
+
+		var a remote.Answer
+
+		for _, w := range found.list {
+			t := treeNow(w.worktreeMsg)
+			t.User, t.UserID = w.user, w.userID
+			a.Trees = append(a.Trees, t)
+		}
+
+		return a
+	}
+}
+
+// untree removes a worktree, when it still can go or loses only what the user
+// agreed to. What the PC calls it is only compared with what git lists here.
+func (m *Model) untree(a *remote.Ask) tea.Cmd {
+	dir := m.left[a.Session]
+	if s, _ := m.byID(a.Session); s != nil {
+		dir = s.Dir
+	}
+
+	// No session is created meanwhile, which could work in it.
+	if dir == "" || m.treeing {
+		err := errTreeing
+		if dir == "" {
+			err = errors.New("the session of this worktree is gone: nothing was removed")
+		}
+
+		a.Reply(remote.Result{Err: err})
+
+		return nil
+	}
+
+	m.treeing = true
+	cfg, user := m.cfg, m.worksIn()
+
+	return later(a, func(ctx context.Context) func() remote.Result {
+		path, left, err := removeTree(ctx, cfg, dir, a.Action, user)
+
+		return func() remote.Result {
+			if err == nil && left == nil {
+				delete(m.left, a.Session)
+				m.done(removedMsg{path: path})
+			}
+
+			return remote.Result{Tree: left, Err: err}
+		}
+	})
+}
+
+// removeTree is the part of untree that takes long. It returns the worktree when
+// it must be kept.
+func removeTree(
+	ctx context.Context, cfg config.Config, dir string, a remote.Action, user func(string) (name, id string),
+) (path string, left *remote.Tree, err error) {
+	paths, err := git.Worktrees(dir)
+	if err != nil {
+		return "", nil, err
+	}
+
+	main, _ := git.Main(dir)
+
+	i := slices.IndexFunc(paths, func(p string) bool { return treeName(p) == a.Dir })
+	if i < 0 {
+		return "", nil, errors.New("this is no worktree of the repository: nothing was removed")
+	}
+
+	path = paths[i]
+	if name, _ := user(path); name != "" {
+		return "", nil, errors.New(keptAt(path, name+" works there"))
+	}
+
+	var now remote.Tree
+
+	kept := func() bool {
+		w := checkWorktree(path)
+		if now = treeNow(w); w.lost && now.Sum != "" && now.Sum == a.Sum {
+			// What removing it anyway does not help with.
+			w = undeletable(path)
+			now.Kept, now.Lost = w.kept, w.kept == ""
+		}
+
+		return now.Kept != ""
+	}
+	if kept() {
+		return path, &now, nil
+	}
+
+	if ctx.Err() == nil {
+		if why := teardown(cfg, path); why != "" {
+			return path, &remote.Tree{Path: treeName(path), Kept: why}, nil
+		}
+	}
+
+	// The teardown takes a while, and may leave something itself: that cannot be
+	// told from what somebody else wrote meanwhile.
+	if kept() {
+		if now.Lost && cfg.Worktree(main).Teardown != nil {
+			now.Kept += " (new since its teardown ran: if that leaves new files each time, have git ignore them)"
+		}
+
+		return path, &now, nil
+	}
+
+	switch {
+	case ctx.Err() != nil:
+		return path, nil, ctx.Err()
+	case now.Lost:
+		return path, nil, git.DiscardWorktree(path)
+	}
+
+	return path, nil, git.RemoveWorktree(path)
+}
+
+var (
+	errTreeing  = errors.New("a worktree is being made or removed: try again in a moment")
+	errNoCommit = errors.New("no commit to count from")
+)
 
 // create creates a session. Its worktree is made in the background: no other
 // PC gets in until that is over and the session is there.
@@ -308,8 +653,8 @@ func (m *Model) create(a *remote.Ask) tea.Cmd {
 	}
 
 	// Its name is taken only once its worktree is there.
-	if m.creating {
-		return refused(errors.New("another session is being created: try again in a moment"))
+	if m.treeing {
+		return refused(errTreeing)
 	}
 
 	ad := m.adapter(a.Agent)
@@ -333,7 +678,7 @@ func (m *Model) create(a *remote.Ask) tea.Cmd {
 	base := m.cfg.WorktreeDir
 	name := cmp.Or(a.Name, m.newName(ad, func(name string) bool { return worktreeFree(base, name, dir) }))
 
-	m.creating = true
+	m.treeing = true
 
 	// shortcut: a server stopped meanwhile leaves the worktree with no session,
 	// and nobody is told; record it first if that ever matters.
@@ -344,7 +689,7 @@ func (m *Model) create(a *remote.Ask) tea.Cmd {
 func (m *Model) created(msg treeMsg) tea.Cmd {
 	defer m.inform()
 
-	m.creating = false
+	m.treeing = false
 
 	if msg.tree.err != nil {
 		msg.ask.Reply(remote.Result{Err: fmt.Errorf("no worktree could be made: %w", msg.tree.err)})

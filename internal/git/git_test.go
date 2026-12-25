@@ -834,3 +834,100 @@ func TestAddWorktreeHookLeavesProcess(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// What stands for the work of a work tree changes with any of it.
+func TestUnsaved(t *testing.T) {
+	dir := repo(t)
+	seen := map[string]string{}
+	at := time.Now().Add(-time.Hour)
+
+	// What is written keeps the size and the time of the file.
+	write := func(content string) {
+		writeFile(t, dir, "kept.txt", content)
+
+		if err := os.Chtimes(filepath.Join(dir, "kept.txt"), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(to string) {
+		_ = os.Remove(filepath.Join(dir, "link"))
+
+		if err := os.Symlink(to, filepath.Join(dir, "link")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, step := range []struct {
+		what string
+		do   func()
+	}{
+		{"nothing", func() {}},
+		{"a new file", func() { writeFile(t, dir, "new/a.txt", "a\n") }},
+		{"another beside it", func() { writeFile(t, dir, "new/b.txt", "b\n") }},
+		{"an edit", func() { write("1") }},
+		{"an edit of the same size and time", func() { write("2") }},
+		{"staged", func() { write("33"); gitCmd(t, dir, "add", "kept.txt"); write("5") }},
+		{"other content staged", func() { write("444"); gitCmd(t, dir, "add", "kept.txt"); write("5") }},
+		{"a link", func() { link("aa") }},
+		{"a link elsewhere", func() { link("bb") }},
+		{"a deletion", func() {
+			if err := os.Remove(filepath.Join(dir, "gone.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a commit on no branch", func() {
+			gitCmd(t, dir, "checkout", "-q", "--detach")
+			gitCmd(t, dir, "add", "-A")
+			gitCmd(t, dir, "commit", "-q", "-m", "loose")
+		}},
+	} {
+		step.do()
+
+		sum, err := Unsaved(dir)
+		again, _ := Unsaved(dir)
+
+		if was, twice := seen[sum]; twice || err != nil || sum != again {
+			t.Errorf("%s: %q, %v, as with %q", step.what, sum, err, was)
+		}
+
+		seen[sum] = step.what
+	}
+}
+
+// Where git tells too little, nothing stands for the work.
+func TestUnsavedUnknown(t *testing.T) {
+	sub := repo(t)
+
+	defer func(most int64) { maxUnsaved = most }(maxUnsaved)
+
+	most := maxUnsaved
+
+	for want, do := range map[string]func(dir string){
+		"nested is another repository": func(dir string) {
+			gitCmd(t, dir, "clone", "-q", sub, "nested")
+		},
+		"sub is another repository": func(dir string) {
+			gitCmd(t, dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "sub")
+			gitCmd(t, dir, "commit", "-q", "-m", "sub")
+			writeFile(t, dir, "sub/new.txt", "x\n")
+		},
+		"more than": func(dir string) {
+			maxUnsaved = 2 * page
+
+			writeFile(t, dir, "big.txt", strings.Repeat("x", 2*page+1))
+		},
+	} {
+		dir := repo(t)
+		do(dir)
+
+		if sum, err := Unsaved(dir); sum != "" || err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %q, %v", want, sum, err)
+		}
+
+		maxUnsaved = most
+	}
+
+	if sum, err := Unsaved(t.TempDir()); sum != "" || err == nil {
+		t.Errorf("outside a repository: %q", sum)
+	}
+}

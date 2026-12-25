@@ -3102,7 +3102,7 @@ func TestWorktreePorts(t *testing.T) {
 func TestOldWorktrees(t *testing.T) {
 	w := newWorkspace(t)
 	trees := filepath.Join(filepath.Dir(w.dir), "trees")
-	w.set(fmt.Sprintf("worktree_dir = %q", trees))
+	w.linkTrees(trees)
 	w.launch(160, 40)
 	w.see("claude-1 · claude · idle")
 
@@ -4805,7 +4805,7 @@ func TestRemoteSessions(t *testing.T) {
 		return s.Name == "renamed" && s.Description == "what it\nis about" && s.Group == "group"
 	})
 
-	// Closing keeps the worktree and says so. The queue it drops is the one seen.
+	// Closing keeps the worktree and says how it is. The queue it drops is the one seen.
 	work := filepath.Join(tree, "work.txt")
 	if err := os.WriteFile(work, []byte("work\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -4813,7 +4813,7 @@ func TestRemoteSessions(t *testing.T) {
 
 	refuse(third, remote.Action{Kind: remote.ActClose, Session: two}, "1 queued message now")
 
-	if r := do(third, remote.Action{Kind: remote.ActClose, Session: two, Queued: 1}); !strings.Contains(r.Text, "worktree kept at") {
+	if r := do(third, remote.Action{Kind: remote.ActClose, Session: two, Queued: 1}); r.Tree == nil || !r.Tree.Lost || r.Tree.Sum == "" {
 		t.Errorf("closing it said %+v", r)
 	}
 
@@ -4877,7 +4877,8 @@ func (w *workspace) git(before string) {
 	w.env = append(slices.Clone(w.env), "PATH="+bin+":"+os.Getenv("PATH"))
 }
 
-// create creates a session on box in the repo that dir is completed to, with a
+// create creates a session on box in the repo that dir is completed to, unless it
+// ends with a slash, with a
 // worktree of its own when tree is y.
 func (w *workspace) create(dir, name, tree string) {
 	w.t.Helper()
@@ -4889,7 +4890,11 @@ func (w *workspace) create(dir, name, tree string) {
 	w.see("claude in directory on box: ")
 	w.tm.SendKey(uv.Key{Code: 'u', Mod: uv.ModCtrl})
 	w.typeText(dir)
-	w.tm.SendKey(uv.Key{Code: uv.KeyTab})
+
+	if !strings.HasSuffix(dir, "/") {
+		w.tm.SendKey(uv.Key{Code: uv.KeyTab})
+	}
+
 	w.see("/repo/")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("a git worktree of its own?")
@@ -4945,8 +4950,8 @@ func TestRemotePanel(t *testing.T) {
 	w.see("rename session: far")
 	w.line("away")
 	w.see("faraway · claude · idle")
-	w.prefix('d')
-	w.see("faraway is on box: this does not work there yet")
+	w.prefix('!')
+	w.see("faraway is on box: this does not work on a server")
 
 	// What ends out of sight is news, until it is looked at: on any PC.
 	w.line("work")
@@ -5021,7 +5026,9 @@ func TestRemotePanel(t *testing.T) {
 	w.prefix('x')
 	w.see("close tree on box and stop its agent?")
 	w.typeText("y")
-	w.see("tree closed on box: worktree kept at ")
+	w.see("remove the worktree box:")
+	w.typeText("n")
+	w.see("tree closed on box")
 	w.gone("tree · claude")
 
 	w.quit()
@@ -5125,7 +5132,7 @@ func TestRemoteFiles(t *testing.T) {
 	w.typeText("d")
 	w.see("file  notes.txt", "1 hello from the agent")
 	w.typeText("e")
-	w.see("far is on box: this does not work there yet")
+	w.see("far is on box: this does not work on a server")
 	w.typeText("@")
 	w.line("")
 	w.see("got @notes.txt")
@@ -5191,6 +5198,291 @@ func TestRemoteFiles(t *testing.T) {
 	stop(syscall.SIGTERM)
 
 	if log, _ := os.ReadFile(asked); len(log) == 0 || strings.Contains(string(log), "other/repo") {
+		t.Errorf("git was run here for a session there:\n%s", log)
+	}
+}
+
+// linkTrees has worktrees made in dir, which the settings name by a link to it.
+func (w *workspace) linkTrees(dir string) {
+	w.t.Helper()
+
+	link := filepath.Join(filepath.Dir(dir), "link-to-trees")
+	if err := errors.Join(os.Mkdir(dir, 0o755), os.Symlink(dir, link)); err != nil {
+		w.t.Fatal(err)
+	}
+
+	w.set(fmt.Sprintf("worktree_dir = %q", link))
+}
+
+// The review notes of a session of a server are kept there, for any PC, and its
+// worktrees are removed there: only when nothing is lost but what the user agreed
+// to, as it is by then.
+func TestRemoteWork(t *testing.T) {
+	w, srv := newBox(t)
+	home := filepath.Dir(w.dir)
+	repo := filepath.Join(srv.dir, "repo")
+	trees := filepath.Join(home, "trees", "repo")
+	asked, up, down := filepath.Join(home, "git.log"), filepath.Join(home, "up"), filepath.Join(home, "down")
+
+	w.linkTrees(filepath.Dir(trees))
+
+	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err == nil {
+		_, err = fmt.Fprintf(config, "\n[[worktree]]\nrepo = %q\nsetup = [\"touch\", %q]\nteardown = [\"touch\", %q]\n", repo, up, down)
+		err = errors.Join(err, config.Close())
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	there := func(path string) bool {
+		_, statErr := os.Stat(path)
+		return statErr == nil
+	}
+
+	write := func(path string) {
+		t.Helper()
+
+		if wErr := os.WriteFile(path, []byte("work\n"), 0o644); wErr != nil {
+			t.Fatal(wErr)
+		}
+	}
+
+	stop := srv.serve()
+
+	w.git(fmt.Sprintf("echo \"$PWD $*\" >>%q", asked))
+
+	second := *w
+
+	second.dir = filepath.Join(home, "second")
+	if err = os.Mkdir(second.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	w.launch(240, 40)
+	w.see("box: connected")
+	w.create(srv.dir+"/re", "tree", "y")
+	w.line("edit notes.txt")
+	w.see("Changes (1)")
+	w.line("stop")
+	w.see("tree · claude · idle")
+	w.prefix('d')
+	w.see("diff  notes.txt", "+hello from the agent")
+	w.typeText("Gc")
+	w.see("note on notes.txt:1:")
+	w.line("say hi")
+	w.see("1 note(s)", "*▌+hello from the agent")
+	w.typeText("x")
+	w.gone("note(s)")
+	w.typeText("c")
+	w.line("say hi")
+	w.see("1 note(s)")
+
+	// The next PC finds the note, changes it and sends it.
+	pc := &second
+	pc.launch(240, 40)
+	pc.see("take over box? in use by ")
+	pc.typeText("y")
+	pc.see("tree")
+	pc.prefix('2')
+	pc.see("tree · claude · idle", "Changes (1)")
+	pc.prefix('d')
+	pc.see("1 note(s)", "*", "+hello from the agent")
+	pc.typeText("Gc")
+	pc.see("note on notes.txt:1: say hi")
+	pc.line(" properly")
+
+	state := func(text string) bool {
+		files, _ := filepath.Glob(filepath.Join(home, "state", "cicoria", "*", "*.json"))
+		more, _ := filepath.Glob(filepath.Join(home, "state", "cicoria", "*.json"))
+
+		return slices.ContainsFunc(append(files, more...), func(f string) bool {
+			data, _ := os.ReadFile(f)
+			return strings.Contains(string(data), text)
+		})
+	}
+	for deadline := time.Now().Add(10 * time.Second); !state("say hi properly"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the note was never saved on the server")
+		}
+	}
+
+	// The PC has it too once its prompt does.
+	pc.typeText("c")
+
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(pc.tm.String(), "say hi properly"); pc.typeText("c") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the PC never had the note:\n%s", pc.tm.String())
+		}
+
+		pc.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	pc.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+	pc.gone("note on notes.txt")
+	pc.typeText("t")
+	pc.see("send 1 note(s) to tree", "Send to the agent now")
+	pc.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	pc.see("got Review", "got notes.txt:1", "got say hi properly")
+	pc.prefix('h')
+	pc.see("changes of tree are counted from here")
+
+	remove := func(name string) {
+		t.Helper()
+		pc.prefix('x')
+		pc.see("close " + name + " on box and stop its agent?")
+		pc.typeText("y")
+		pc.see("remove the worktree ")
+	}
+
+	// There is more to lose by the time of the answer: it is asked again.
+	tree := filepath.Join(trees, "tree")
+
+	remove("tree")
+	pc.see("remove the worktree tree anyway? it has changes that are not committed, lost with it")
+
+	for _, args := range [][]string{
+		{"add", "-A"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "work"},
+	} {
+		if out, gitErr := exec.Command("git", append([]string{"-C", tree}, args...)...).CombinedOutput(); gitErr != nil {
+			t.Fatalf("git %v: %v\n%s", args, gitErr, out)
+		}
+	}
+
+	pc.typeText("y")
+	pc.see("remove the worktree tree anyway? it has commits that are on no branch, lost with it")
+
+	if !there(tree) || there(down) || !there(up) {
+		t.Errorf("the worktree is there: %v, its teardown ran: %v, its setup: %v", there(tree), there(down), there(up))
+	}
+
+	pc.typeText("y")
+	pc.see("removed the worktree box:")
+
+	if there(tree) || !there(down) {
+		t.Errorf("the worktree is there: %v, its teardown ran: %v", there(tree), there(down))
+	}
+
+	// A clean one goes, but not with work that came since the question.
+	pc.create(srv.dir+"/repo/", "clean", "y")
+	remove("clean")
+	pc.typeText("y")
+	pc.see("removed the worktree box:")
+
+	if there(filepath.Join(trees, "clean")) {
+		t.Error("the clean worktree is still there")
+	}
+
+	pc.create(srv.dir+"/repo/", "other", "y")
+	remove("other")
+
+	other := filepath.Join(trees, "other")
+	write(filepath.Join(other, "work.txt"))
+	pc.typeText("y")
+	pc.see("remove the worktree other anyway? it has changes that are not committed, lost with it")
+	pc.typeText("n")
+	pc.see("worktree kept at box:", "it has changes that are not committed")
+
+	// The list has it, for a session to work there: then it is not removed.
+	pc.create(srv.dir+"/repo/", "far", "n")
+
+	pick := func(what string) {
+		t.Helper()
+		pc.prefix('o')
+		pc.see("worktree ›", "other ")
+		pc.line("other")
+		pc.see("other ›", "New session there", "Shell there")
+		pc.line(what)
+	}
+
+	pick("Shell there")
+	pc.see("session name (empty: box picks one")
+	pc.line("sh")
+	pc.see("sh · shell", "work.txt")
+	pc.prefix('o')
+	pc.see("worktree ›", "sh works there")
+	pc.line("other")
+	pc.see("other ›", "Go to sh")
+	pc.gone("Remove")
+	pc.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+	pc.gone("other ›")
+	pc.prefix('x')
+	pc.see("close sh on box and stop its shell?")
+	pc.typeText("y")
+	pc.see("sh closed on box")
+	pc.gone("sh · shell")
+
+	// Another PC takes over before the answer: nothing is removed.
+	pick("anyway")
+	pc.see("remove the worktree other anyway?")
+	w.typeText("q")
+	w.gone("diff  notes.txt")
+	w.prefix(' ')
+	w.see("› ", "New session")
+	w.line("Connect again")
+	w.see("take over box? in use by ")
+	w.typeText("y")
+	w.see("far")
+	pc.typeText("y")
+	pc.see("box: the server is offline: nothing was done")
+	pc.quit()
+	w.quit()
+
+	// What is named is one of the worktrees, and a link lost leaves it there.
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+
+	l := srv.link("raw")
+
+	act := func(a remote.Action) remote.Result {
+		t.Helper()
+
+		select {
+		case r := <-l.Act(a):
+			return r
+		case <-time.After(15 * time.Second):
+			t.Fatalf("%+v was never answered", a)
+			return remote.Result{}
+		}
+	}
+
+	for deadline := time.Now().Add(10 * time.Second); l.Snapshot().Offline; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the link is %+v", l.Status())
+		}
+	}
+
+	far := l.Snapshot().Sessions[0].ID
+	for _, dir := range []string{repo, w.dir, trees, other + "/", other + "/../other", "", "other"} {
+		if r := act(remote.Action{Kind: remote.ActUntree, Session: far, Dir: dir}); r.Err == nil ||
+			!strings.Contains(r.Err.Error(), "no worktree of the repository") {
+			t.Errorf("%q: %+v", dir, r)
+		}
+	}
+
+	if r := act(remote.Action{Kind: remote.ActUntree, Session: "gone", Dir: other}); r.Err == nil {
+		t.Error("a worktree of no session was removed")
+	}
+
+	if r := act(remote.Action{Kind: remote.ActUntree, Session: far, Dir: other}); r.Tree == nil || !r.Tree.Lost {
+		t.Errorf("with work nobody agreed to lose: %+v", r)
+	}
+
+	made := act(remote.Action{Kind: remote.ActCreate, Agent: "claude", Dir: repo, Name: "last", Worktree: true})
+	if r := act(remote.Action{Kind: remote.ActClose, Session: made.ID}); r.Tree == nil || r.Tree.Kept != "" {
+		t.Errorf("closing it says %+v", r)
+	}
+
+	l.Close()
+	stop(syscall.SIGTERM)
+
+	if !there(filepath.Join(other, "work.txt")) || !there(filepath.Join(trees, "last")) || !there(repo) {
+		t.Error("a worktree went with nobody to agree")
+	}
+
+	if log, _ := os.ReadFile(asked); len(log) == 0 || strings.Contains(string(log), "/other/") {
 		t.Errorf("git was run here for a session there:\n%s", log)
 	}
 }

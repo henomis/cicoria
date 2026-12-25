@@ -38,6 +38,15 @@ const (
 	MaxDescription = 8 << 10
 	// MaxPath is the bytes of a path, or of what a reply says.
 	MaxPath = 4 << 10
+	// MaxNote is the bytes shown of a review note, as MaxMessage, and MaxQuote
+	// the lines a new one quotes at most.
+	MaxNote  = 2 << 10
+	MaxQuote = 21
+
+	maxQuoted = 1 << 10 // bytes of a line quoted
+	// maxNotes is the bytes the notes of a session take at most in a frame, more
+	// than the largest one. The notes after those are only counted.
+	maxNotes = 48 << 10
 
 	maxText     = 2 << 10 // bytes of a question, or of what a tool does
 	maxShown    = 20      // queued messages of a session
@@ -122,6 +131,91 @@ type Session struct {
 	Files   int          `json:"files,omitempty"`
 	Commits int          `json:"commits,omitempty"`
 	Notes   int          `json:"notes,omitempty"`
+	// Noted is the first notes, as many as fit: the others show once these are
+	// sent or deleted.
+	Noted []Note `json:"noted,omitempty"`
+}
+
+// Note is a review note, without the lines it quotes.
+type Note struct {
+	Path    string `json:"path"`
+	From    int    `json:"from"`
+	To      int    `json:"to"`
+	Removed bool   `json:"removed,omitempty"`
+	Text    string `json:"text"`
+	Cut     bool   `json:"cut,omitempty"` // it goes on after Text
+	// Sum stands for the whole note: an action on it gives it back.
+	Sum string `json:"sum"`
+}
+
+// Tree is a worktree on a server, as it was when it was looked at.
+type Tree struct {
+	// Path names it: an action gives it back.
+	Path string `json:"path"`
+	// User is a session that works there, by name and ID, and Kept why it must be
+	// kept. It can go when both are empty.
+	User   string `json:"user,omitempty"`
+	UserID string `json:"user_id,omitempty"`
+	Kept   string `json:"kept,omitempty"`
+	// Lost says that what keeps it is work that would go with it, which Sum
+	// stands for: only that work is given up with it.
+	Lost bool   `json:"lost,omitempty"`
+	Sum  string `json:"sum,omitempty"`
+}
+
+func (t *Tree) tidy() {
+	t.Path = tidyPath(t.Path)
+	t.User, t.UserID, t.Sum = clean(t.User), clean(t.UserID), clean(t.Sum)
+	t.Kept, _ = Show(t.Kept, MaxPath)
+	t.Kept = strings.ReplaceAll(t.Kept, "\n", " ")
+}
+
+// NotesFit reports whether a snapshot shows all of these notes.
+func NotesFit(notes []Note) bool { return len(tidyNotes(notes)) == len(notes) }
+
+func tidyNotes(notes []Note) []Note {
+	var out []Note
+
+	size := 0
+
+	for _, n := range notes {
+		text, cut := Show(n.Text, MaxNote)
+
+		n.Path, n.Text, n.Cut, n.Sum = tidyPath(n.Path), text, n.Cut || cut, clean(n.Sum)
+
+		data, _ := json.Marshal(n) //nolint:errchkjson // it always encodes
+		if size += len(data); size > maxNotes {
+			break
+		}
+
+		out = append(out, n)
+	}
+
+	return out
+}
+
+// tidyNote returns a new note with what it quotes cleaned, and cut to size. Both
+// sides do it, and doing it again changes nothing.
+func tidyNote(n *session.Note) *session.Note {
+	if n == nil {
+		return nil
+	}
+
+	out := *n
+	out.Quote = nil
+
+	for _, line := range n.Quote[:min(len(n.Quote), MaxQuote)] {
+		// The tabs of code stay.
+		parts := strings.Split(line[:min(len(line), maxQuoted)], "\t")
+		for i, p := range parts {
+			p, _ = Show(p, maxQuoted)
+			parts[i] = strings.ReplaceAll(p, "\n", " ")
+		}
+
+		out.Quote = append(out.Quote, strings.Join(parts, "\t"))
+	}
+
+	return &out
 }
 
 // Message is a queued message.
@@ -166,6 +260,7 @@ func (s *Session) tidy() {
 		q.Sum, q.From = clean(q.Sum), clean(q.From)
 	}
 
+	s.Noted = tidyNotes(s.Noted)
 	s.Choices = cleanAll(s.Choices, maxChoices)
 
 	if s.Usage != nil {
@@ -262,6 +357,15 @@ const (
 	ActDescribe  Kind = "describe"  // Text
 	ActGroup     Kind = "group"     // Name, "" for none
 	ActSeen      Kind = "seen"      // Since: the user saw what is new since then
+
+	ActNote      Kind = "note"       // Text, and Note for a new one or the Sum of the one to change
+	ActUnnote    Kind = "unnote"     // Sum: deletes a note
+	ActSendNotes Kind = "send_notes" // Sums, and Queue: not now, but when the turn ends
+	ActRebase    Kind = "rebase"     // counts the changes from the last commit
+	// ActUntree removes the worktree Dir, as a Tree names it, of the repository of
+	// the session, or the one a closed session had. Sum is that of the work the
+	// user agreed to lose, if any. A Tree in the result says why it was kept.
+	ActUntree Kind = "untree"
 )
 
 // Action is what the user of a PC asks of a server. An answer names the choice
@@ -281,6 +385,10 @@ type Action struct {
 	Index  int    `json:"index,omitempty"`
 	Sum    string `json:"sum,omitempty"`
 	Queued int    `json:"queued,omitempty"`
+
+	Note  *session.Note `json:"note,omitempty"`
+	Sums  []string      `json:"sums,omitempty"`
+	Queue bool          `json:"queue,omitempty"`
 
 	Worktree bool `json:"worktree,omitempty"`
 	Fresh    bool `json:"fresh,omitempty"`
@@ -303,6 +411,9 @@ type Result struct {
 	// the directory as far as it is known, with Matches when it is not one.
 	Text    string   `json:"text,omitempty"`
 	Matches []string `json:"matches,omitempty"`
+	// Tree is a worktree that is still there, for the user to say what becomes
+	// of it: that of a session closed, or one that was not removed.
+	Tree *Tree `json:"tree,omitempty"`
 }
 
 type replyMsg struct {
@@ -317,6 +428,12 @@ func (r *Result) tidy() {
 	r.ID = clean(r.ID)
 	r.Text, _ = Show(r.Text, MaxPath)
 	r.Matches = cleanAll(r.Matches, maxMatches)
+
+	if r.Tree != nil {
+		t := *r.Tree
+		t.tidy()
+		r.Tree = &t
+	}
 }
 
 var (
@@ -346,7 +463,7 @@ func (s *Server) Done() <-chan struct{} { return s.stop }
 
 // ask hands an action over, with s.mu held. It never waits.
 func (s *Server) ask(p *peer, msg askMsg) {
-	msg.Name, msg.Group = clean(msg.Name), clean(msg.Group)
+	msg.Name, msg.Group, msg.Note = clean(msg.Name), clean(msg.Group), tidyNote(msg.Note)
 	a := &Ask{Action: msg.Action, s: s, p: p, n: msg.N}
 
 	select {
@@ -490,6 +607,7 @@ func (l *Link) Snapshot() Snapshot {
 // after the result: a session just created may not be in it yet.
 func (l *Link) Act(a Action) <-chan Result {
 	done := make(chan Result, 1)
+	a.Note = tidyNote(a.Note)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()

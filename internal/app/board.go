@@ -806,12 +806,7 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 		}
 	}
 
-	notes := len(s.Notes)
-	if f := m.far[s]; f != nil {
-		notes = f.Notes
-	}
-
-	if notes > 0 {
+	if notes := m.noteCount(s); notes > 0 {
 		stats = append(stats, ui.Warn.Render(plural(notes, "note")))
 	}
 

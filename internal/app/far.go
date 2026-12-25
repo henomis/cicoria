@@ -85,8 +85,9 @@ func (f *far) keep(msg *refreshMsg) {
 }
 
 // draft is a text the user wrote at a prompt: of a new message when at is empty,
-// about a quote, or of the queued message with that Sum.
-type draft struct{ at, text string }
+// about a quote, or of the queued message with that Sum. With path it is that of a
+// note on that file instead.
+type draft struct{ at, path, text string }
 
 const aboutQuote = "quote"
 
@@ -176,9 +177,18 @@ func (m *Model) queueLen(s *session.Session) int {
 	return len(s.Queue)
 }
 
+// noteCount is how many notes a session has: a server shows the first.
+func (m *Model) noteCount(s *session.Session) int {
+	if f := m.far[s]; f != nil {
+		return f.Notes
+	}
+
+	return len(s.Notes)
+}
+
 // notThere says that a command does not work on a session of a server.
 func (m *Model) notThere(s *session.Session) {
-	m.say(s.Name + " is on " + s.Remote + ": this does not work there yet")
+	m.say(s.Name + " is on " + s.Remote + ": this does not work on a server")
 }
 
 // here makes a command one of the sessions of this PC, whose files it needs.
@@ -386,6 +396,8 @@ func (m *Model) heard(s *session.Session, r remote.Session, isOffline bool) (eve
 		}
 	}
 
+	notes := !slices.Equal(r.Noted, f.Noted)
+
 	// One that was found to be gone does not come back: see refreshed.
 	if r.Base != f.Base {
 		s.Base = r.Base
@@ -420,6 +432,15 @@ func (m *Model) heard(s *session.Session, r remote.Session, isOffline bool) (eve
 		}
 
 		s.Queue = append(s.Queue, msg)
+	}
+
+	if notes {
+		s.Notes = nil
+		for _, n := range r.Noted {
+			s.Notes = append(s.Notes, session.Note{Path: n.Path, From: n.From, To: n.To, Removed: n.Removed, Text: n.Text})
+		}
+
+		m.markNotes()
 	}
 
 	return event
@@ -543,22 +564,27 @@ func notTaken(s *session.Session, err error) string {
 }
 
 // offer fills a prompt with the first text kept for it, which is dropped once
-// the user confirms the prompt: esc leaves it for the next time.
-func (m *Model) offer(s *session.Session, at string, p *prompt) {
+// the user confirms the prompt: esc leaves it for the next time. what says which
+// texts the prompt is for.
+func (m *Model) offer(s *session.Session, what draft, p *prompt) {
 	f := m.far[s]
 	if f == nil {
 		return
 	}
 
 	i := slices.IndexFunc(f.kept, func(d *draft) bool {
-		if d.at == at {
+		if d.path != what.path {
+			return false
+		}
+
+		if d.at == what.at {
 			return true
 		}
 		// The change of a message that is not queued any more makes a new one,
-		// unless it was done.
-		return at == "" && d.at != aboutQuote && !slices.ContainsFunc(f.Queue, func(q remote.Message) bool {
-			return q.Sum == d.at || q.Text == d.text
-		})
+		// unless it was done. So does that of a note.
+		return what.at == "" && d.at != aboutQuote &&
+			!slices.ContainsFunc(f.Queue, func(q remote.Message) bool { return q.Sum == d.at || q.Text == d.text }) &&
+			!slices.ContainsFunc(f.Noted, func(n remote.Note) bool { return n.Sum == d.at || n.Text == d.text })
 	})
 	if i < 0 {
 		return
@@ -616,9 +642,9 @@ func (m *Model) farQueueKey(s *session.Session, i int, key string) tea.Cmd {
 
 				a.Kind, a.Text = remote.ActChange, text
 
-				return m.askText(cur, a, draft{q.Sum, text})
+				return m.askText(cur, a, draft{at: q.Sum, text: text})
 			}
-			m.offer(s, q.Sum, p)
+			m.offer(s, draft{at: q.Sum}, p)
 			m.prompt = p
 		}
 
@@ -672,16 +698,175 @@ func (m *Model) farRestart(s *session.Session) tea.Cmd {
 // farClose closes a session, with the queue of that many messages the user
 // agreed to drop.
 func (m *Model) farClose(s *session.Session, queued int) tea.Cmd {
-	closed := s.Name + " closed on " + s.Remote
+	closed, typed := s.Name+" closed on "+s.Remote, m.lastKey
+	on := &there{m.far[s].link, s.Remote, m.far[s].ID}
 
 	return m.ask(s, remote.Action{Kind: remote.ActClose, Queued: queued}, func(r remote.Result) tea.Cmd {
 		if r.Err == nil {
-			// Where its worktree was kept, if it had one.
 			m.say(strings.TrimSuffix(closed+": "+r.Text, ": "))
+			m.stillThere(on, r.Tree, typed)
 		}
 
 		return nil
 	})
+}
+
+// askFarNote has a prompt send a note to the server: a new one, or the text of
+// note old.
+func (m *Model) askFarNote(s *session.Session, note session.Note, old int, p *prompt) {
+	a, id := remote.Action{Kind: remote.ActNote, Note: &note}, s.ID
+	if old >= 0 {
+		n := m.far[s].Noted[old]
+		if n.Cut {
+			m.say("this note is too long to be changed from here")
+			return
+		}
+
+		a.Note, a.Sum = nil, n.Sum
+	}
+
+	p.done = func(text string) tea.Cmd {
+		cur, _ := m.byID(id)
+		if cur == nil || text == "" || old >= 0 && text == note.Text {
+			return nil
+		}
+
+		a.Text = text
+
+		m.view.pager.Unselect()
+
+		return m.askText(cur, a, draft{a.Sum, note.Path, text})
+	}
+	m.offer(s, draft{at: a.Sum, path: note.Path}, p)
+	m.prompt = p
+}
+
+// farSendNotes has the server hand the notes the user saw to the agent.
+func (m *Model) farSendNotes(v sendNotes) tea.Cmd {
+	s, _ := m.byID(v.id)
+	if s == nil || m.cutOff(s) {
+		return nil
+	}
+
+	m.focus = focusAgent
+
+	return m.ask(s, remote.Action{Kind: remote.ActSendNotes, Sums: v.sums, Queue: v.queue},
+		func(r remote.Result) tea.Cmd {
+			if r.Text != "" {
+				m.say(r.Text)
+			}
+
+			return nil
+		})
+}
+
+// there is where a worktree of a server is: in the repository of a session, or
+// left by it if it was closed. The path of such a worktree starts with the name of
+// the server, so that it is none here.
+type there struct {
+	link            *remote.Link
+	server, session string
+}
+
+func (t *there) worktree(w remote.Tree) worktreeMsg {
+	return worktreeMsg{path: t.server + ":" + w.Path, kept: w.Kept, lost: w.Lost, on: t, sum: w.Sum}
+}
+
+// farWorktrees is askWorktrees for a session of a server.
+func (m *Model) farWorktrees(s *session.Session) tea.Cmd {
+	if m.cutOff(s) {
+		return nil
+	}
+
+	f := m.far[s]
+	on := &there{f.link, s.Remote, f.ID}
+	wait, _ := f.link.Query(remote.Query{Kind: remote.QueryTrees, Session: f.ID})
+
+	m.say(lookingAtTrees)
+
+	return func() tea.Msg {
+		a, err := wait()
+		if err == nil && a.Problem != "" {
+			err = errors.New(a.Problem)
+		}
+
+		if err != nil {
+			return worktreesMsg{err: fmt.Errorf("%s: %w", on.server, err)}
+		}
+
+		var list []oldWorktree
+		for _, t := range a.Trees {
+			list = append(list, oldWorktree{on.worktree(t), t.User, farID(on.server, t.UserID)})
+		}
+
+		return worktreesMsg{list: list}
+	}
+}
+
+// farRemove has the server remove a worktree, with the work the user agreed to
+// lose. It looks again first, and says why when it keeps it.
+func (m *Model) farRemove(w worktreeMsg) tea.Cmd {
+	typed := m.lastKey
+	a := remote.Action{
+		Kind: remote.ActUntree, Session: w.on.session, Dir: strings.TrimPrefix(w.path, w.on.server+":"), Sum: w.sum,
+	}
+
+	m.say("removing the worktree " + w.path + "…")
+
+	return askServer(w.on.link, w.on.server, a, func(r remote.Result) tea.Cmd {
+		if r.Err == nil && r.Tree == nil {
+			m.say("removed the worktree " + w.path)
+		}
+
+		m.stillThere(w.on, r.Tree, typed)
+
+		return nil
+	})
+}
+
+// stillThere asks what becomes of a worktree of a server, if there is one. A user
+// who went on typing is only told: a key could answer what they did not read.
+func (m *Model) stillThere(on *there, t *remote.Tree, typed time.Time) {
+	if t == nil {
+		return
+	}
+
+	w := on.worktree(*t)
+	if !m.lastKey.Equal(typed) {
+		m.say(keptAt(w.path, w.kept))
+		return
+	}
+
+	m.offerRemoveWorktree(w)
+}
+
+// askFarSessionIn is askSessionIn for a worktree of a server.
+func (m *Model) askFarSessionIn(w oldWorktree, shell bool) tea.Cmd {
+	i := slices.Index(m.links, w.on.link)
+
+	m.newGroup = ""
+	if s := m.current(); s != nil && s.Remote == w.on.server {
+		m.newGroup = s.Group
+	}
+
+	var items []ui.Item
+
+	for _, name := range w.on.link.Snapshot().Agents {
+		if (name == config.Shell) == shell {
+			in := farIn{farAgent{i, name}, strings.TrimPrefix(w.path, w.on.server+":"), shell || w.user == ""}
+			items = append(items, ui.Item{Label: name, Value: in})
+		}
+	}
+
+	if len(items) == 1 {
+		if in, ok := items[0].Value.(farIn); ok {
+			return m.askFarIn(in)
+		}
+	}
+
+	m.openPalette("agent on "+w.on.server+" › ", items)
+
+	return nil
 }
 
 // where is a place to create a session: a link, or this PC when it is -1.
@@ -774,23 +959,41 @@ func (m *Model) askFarDir(v farAgent) tea.Cmd {
 			return nil
 		})
 	}
-	p.done = func(dir string) tea.Cmd {
-		a := remote.Action{Kind: remote.ActCreate, Agent: v.name, Dir: dir}
-		if v.name == config.Shell {
-			return m.askFarName(l, server, a)
-		}
-
-		tree := a
-		tree.Worktree = true
-		m.confirm = &confirm{
-			question: "give this session a git worktree of its own?",
-			yes:      func() tea.Cmd { return m.askFarName(l, server, tree) },
-			no:       func() tea.Cmd { return m.askFarName(l, server, a) },
-		}
-
-		return nil
-	}
+	p.done = func(dir string) tea.Cmd { return m.askFarTree(farIn{v, dir, v.name == config.Shell}) }
 	m.prompt = p
+
+	return nil
+}
+
+// farIn is an agent of a server picked to start a new session in dir. alone says
+// that it gets no worktree of its own.
+type farIn struct {
+	farAgent
+
+	dir   string
+	alone bool
+}
+
+func (m *Model) askFarIn(v farIn) tea.Cmd {
+	return m.warnLoad(v.name == config.Shell, func() tea.Cmd { return m.askFarTree(v) })
+}
+
+// askFarTree asks whether a new session gets a worktree, then for its name.
+func (m *Model) askFarTree(v farIn) tea.Cmd {
+	l, server := m.links[v.i], m.cfg.Remotes[v.i].Name
+
+	a := remote.Action{Kind: remote.ActCreate, Agent: v.name, Dir: v.dir}
+	if v.alone {
+		return m.askFarName(l, server, a)
+	}
+
+	tree := a
+	tree.Worktree = true
+	m.confirm = &confirm{
+		question: "give this session a git worktree of its own?",
+		yes:      func() tea.Cmd { return m.askFarName(l, server, tree) },
+		no:       func() tea.Cmd { return m.askFarName(l, server, a) },
+	}
 
 	return nil
 }

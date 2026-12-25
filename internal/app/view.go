@@ -1010,8 +1010,8 @@ func (m *Model) statusHint(under mode) (string, []string) {
 	switch under {
 	case modeView:
 		left = append(left, m.view.pager.Status(m.viewHeight()))
-		if s := m.current(); s != nil && len(s.Notes) > 0 {
-			left = append(left, ui.Warn.Render(fmt.Sprintf("%d note(s)", len(s.Notes))))
+		if s := m.current(); s != nil && m.noteCount(s) > 0 {
+			left = append(left, ui.Warn.Render(fmt.Sprintf("%d note(s)", m.noteCount(s))))
 		}
 
 		right = "q back · / search · [ ] hunks · tab file · d diff · v select · c note · t send"

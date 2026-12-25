@@ -16,7 +16,9 @@ package app
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,13 +34,10 @@ import (
 // oldWorktree is a worktree of the repository on screen, as the list of
 // worktrees shows it.
 type oldWorktree struct {
-	path string
-	// user is a session that works there, by name and id, and kept why it
-	// must be kept. When both are "", it can go.
-	user, userID, kept string
-	// lost is the work that removing it anyway would lose, when that is
-	// what keeps it.
-	lost string
+	worktreeMsg
+
+	// user is a session that works there, by name and id: it is kept then too.
+	user, userID string
 }
 
 // worktreeAction is something to do with a worktree picked from the list.
@@ -62,22 +61,86 @@ type worktreesMsg struct {
 // askWorktrees lists the worktrees of the repository on screen, the ones
 // that can go first, to act on one.
 func (m *Model) askWorktrees() tea.Cmd {
+	if s := m.current(); m.far[s] != nil {
+		return m.farWorktrees(s)
+	}
+
 	dir := m.project()
 	if _, ok := git.Root(dir); !ok {
 		m.say("not a git repository")
 		return nil
 	}
 
+	list := m.listWorktrees(dir)
+
+	m.say(lookingAtTrees)
+
+	return func() tea.Msg { return list() }
+}
+
+const lookingAtTrees = "looking at the worktrees…"
+
+// realPath returns where the symbolic links of a path lead. What is not there any
+// more is where it would be. It reports false when it cannot tell.
+func realPath(path string) (string, bool) {
+	rest := ""
+
+	for p := filepath.Clean(path); ; p = filepath.Dir(p) {
+		if to, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(to, rest), true
+		}
+
+		// A link that leads nowhere now is there itself.
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			return path, false
+		}
+
+		rest = filepath.Join(filepath.Base(p), rest)
+	}
+}
+
+// holds reports whether dir is in the directory top, or may be when it cannot tell.
+func holds(top, dir string) bool {
+	realTop, ok := realPath(top)
+	realDir, known := realPath(dir)
+	rel, err := filepath.Rel(realTop, realDir)
+
+	return !ok || !known || err == nil && filepath.IsLocal(rel)
+}
+
+// worksIn returns what tells which session of this PC works in a directory. It is
+// called in Update; what it returns may be called elsewhere.
+func (m *Model) worksIn() func(path string) (name, id string) {
 	type at struct{ name, id, dir string }
 
-	var sessions []at
-	for _, s := range m.local() {
+	all := m.local()
+	if m.headless {
+		// An agent that is ending may still write.
+		all = slices.Concat(all, m.stopping)
+	}
+
+	sessions := make([]at, 0, len(all))
+	for _, s := range all {
 		sessions = append(sessions, at{s.Name, s.ID, s.Dir})
 	}
 
-	m.say("looking at the worktrees…")
+	return func(path string) (name, id string) {
+		for _, s := range sessions {
+			if holds(path, s.dir) {
+				return s.name, s.id
+			}
+		}
 
-	return func() tea.Msg {
+		return "", ""
+	}
+}
+
+// listWorktrees returns what looks at the worktrees of the repository of dir. It
+// is called in Update; what it returns takes long.
+func (m *Model) listWorktrees(dir string) func() worktreesMsg {
+	user := m.worksIn()
+
+	return func() worktreesMsg {
 		paths, err := git.Worktrees(dir)
 		if err != nil {
 			return worktreesMsg{err: err}
@@ -86,21 +149,9 @@ func (m *Model) askWorktrees() tea.Cmd {
 		var list []oldWorktree
 
 		for _, path := range paths {
-			w := oldWorktree{path: path}
-			for _, s := range sessions {
-				if rel, relErr := filepath.Rel(path, s.dir); relErr == nil && filepath.IsLocal(rel) {
-					w.user, w.userID = s.name, s.id
-					break
-				}
-			}
-
-			if w.user == "" {
-				w.kept = keepWorktree(path)
-				// Removing it anyway does not help with files that cannot
-				// be deleted.
-				if lost := unsaved(path); lost == w.kept {
-					w.lost = lost
-				}
+			w := oldWorktree{worktreeMsg: worktreeMsg{path: path}}
+			if w.user, w.userID = user(path); w.user == "" {
+				w.worktreeMsg = checkWorktree(path)
 			}
 
 			list = append(list, w)
@@ -179,25 +230,30 @@ func (m *Model) chooseWorktree(w oldWorktree) {
 		})
 	}
 
-	add("New session there", "", func(m *Model) tea.Cmd { return m.askSessionIn(w.path, false) })
-	add("Shell there", "", func(m *Model) tea.Cmd { return m.askSessionIn(w.path, true) })
+	add("New session there", "", func(m *Model) tea.Cmd { return m.askSessionIn(w, false) })
+	add("Shell there", "", func(m *Model) tea.Cmd { return m.askSessionIn(w, true) })
 
 	switch {
 	case w.user != "":
 	case w.kept == "":
 		// Whether it can go is looked at again once the answer is yes.
-		add("Remove", "", func(m *Model) tea.Cmd { m.offerRemoveWorktree(worktreeMsg{path: w.path}); return nil })
-	case w.lost != "":
-		add("Remove anyway", strings.TrimPrefix(w.lost, "it ")+", lost with it",
-			func(m *Model) tea.Cmd { m.offerDiscardWorktree(w.path, w.lost); return nil })
+		add("Remove", "", func(m *Model) tea.Cmd { m.offerRemoveWorktree(w.worktreeMsg); return nil })
+	case w.lost:
+		add("Remove anyway", strings.TrimPrefix(w.kept, "it ")+", lost with it",
+			func(m *Model) tea.Cmd { m.offerDiscardWorktree(w.worktreeMsg); return nil })
 	}
 
 	m.openPalette(filepath.Base(w.path)+" › ", items)
 }
 
-// askSessionIn starts a new session in dir: a shell, or one of the agents,
+// askSessionIn starts a new session in a worktree: a shell, or one of the agents,
 // asking which.
-func (m *Model) askSessionIn(dir string, shell bool) tea.Cmd {
+func (m *Model) askSessionIn(w oldWorktree, shell bool) tea.Cmd {
+	if w.on != nil {
+		return m.askFarSessionIn(w, shell)
+	}
+
+	dir := w.path
 	if _, err := os.Stat(dir); err != nil {
 		m.say(tilde(dir) + " is gone")
 		return nil
@@ -230,9 +286,10 @@ func (m *Model) askSessionIn(dir string, shell bool) tea.Cmd {
 	return nil
 }
 
-// offerDiscardWorktree asks whether to remove the worktree at path with the
-// work it holds, which lost says, and keeps it on a no.
-func (m *Model) offerDiscardWorktree(path, lost string) {
+// offerDiscardWorktree asks whether to remove a worktree with the work that
+// keeps it, and keeps it on a no.
+func (m *Model) offerDiscardWorktree(w worktreeMsg) {
+	path, lost := w.path, w.kept
 	if s := m.workingIn(path); s != nil {
 		m.say(s.Name + " works in " + tilde(path) + ": close it first")
 		return
@@ -243,9 +300,18 @@ func (m *Model) offerDiscardWorktree(path, lost string) {
 		question: fmt.Sprintf("remove the worktree %s anyway? %s, lost with it", filepath.Base(path), lost),
 		no:       func() tea.Cmd { m.say(keptAt(path, lost)); return nil },
 		yes: func() tea.Cmd {
+			if w.on != nil {
+				return m.farRemove(w)
+			}
+
 			cfg := m.cfg
 
 			return func() tea.Msg {
+				// Another worktree in it is no work the user agreed to lose.
+				if found := checkWorktree(path); found.kept != "" && !found.lost {
+					return found
+				}
+
 				if kept := teardown(cfg, path); kept != "" {
 					return worktreeMsg{path: path, kept: kept}
 				}

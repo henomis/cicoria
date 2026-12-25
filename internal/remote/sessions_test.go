@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,6 +207,12 @@ func TestHugeSessions(t *testing.T) {
 		one.Usage.Limits = append(one.Usage.Limits, agent.Limit{Label: huge})
 	}
 
+	// The largest note, and as many as there is room for.
+	one.Noted = []Note{{Path: huge, Text: huge, Sum: huge}}
+	for range 1000 {
+		one.Noted = append(one.Noted, Note{Path: "a.go", Text: "<", Sum: strings.Repeat("a", 64)})
+	}
+
 	snap := Snapshot{Dir: huge, Default: huge}
 	for range 2 * maxAgents {
 		snap.Agents = append(snap.Agents, huge)
@@ -230,6 +237,10 @@ func TestHugeSessions(t *testing.T) {
 	got := informed(t, l, "0 1 2").Sessions[2]
 	if !got.DescriptionCut || len(got.Queue) != maxShown || !got.Queue[0].Cut || len(one.Queue[0].Text) != len(huge) {
 		t.Errorf("cut: %v, %d messages", got.DescriptionCut, len(got.Queue))
+	}
+
+	if n := len(got.Noted); n < 50 || n > 1000 || !got.Noted[0].Cut || got.Noted[2].Cut || NotesFit(one.Noted) || !NotesFit(got.Noted) {
+		t.Errorf("%d notes, the first cut: %v", n, got.Noted[0].Cut)
 	}
 }
 
@@ -424,5 +435,22 @@ func TestShow(t *testing.T) {
 		if got, cut := Show(c.in, 8); got != c.want || cut != c.cut {
 			t.Errorf("Show(%q) = %q, %v", c.in, got, cut)
 		}
+	}
+}
+
+// What a new note quotes is cleaned and bounded, by either side.
+func TestTidyNote(t *testing.T) {
+	n := session.Note{Path: "a.go", Quote: []string{"\tx :=\t\x1b[31m1\nrm\x00", strings.Repeat("è", maxQuoted)}}
+	for range 2 * MaxQuote {
+		n.Quote = append(n.Quote, "x")
+	}
+
+	got := tidyNote(&n)
+	if len(got.Quote) != MaxQuote || got.Quote[0] != "\tx :=\t1 rm" || len(got.Quote[1]) > maxQuoted || len(n.Quote) == MaxQuote {
+		t.Errorf("%d lines: %q", len(got.Quote), got.Quote[:2])
+	}
+
+	if again := tidyNote(got); !slices.Equal(again.Quote, got.Quote) {
+		t.Error("it changes when it is done again")
 	}
 }

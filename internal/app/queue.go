@@ -68,7 +68,7 @@ func (m *Model) askQueueFor(s *session.Session) tea.Cmd {
 
 		return cmd
 	}
-	m.offer(s, "", p)
+	m.offer(s, draft{}, p)
 	m.prompt = p
 
 	return nil
