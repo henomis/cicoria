@@ -32,7 +32,8 @@ func TestRenderSettings(t *testing.T) {
 	long := strings.Repeat("echo alert; ", 30) + "END-OF-COMMAND"
 	file := "prefix = \"ctrl+b\"\nnotify = true\nnotify_command = [\"sh\", \"-c\", \"" + long + "\"]\n" +
 		"[agents.aider]\ncommand = [\"no-such-aider\"]\nacp = true\n" +
-		"[[remote]]\nname = \"devbox\"\ncommand = [\"ssh\", \"box\"]\n"
+		"[[remote]]\nname = \"devbox\"\ncommand = [\"ssh\", \"box\"]\n" +
+		"[[remote]]\nname = \"pod\"\naddress = \"kube-pod://cicoria-0\"\n"
 
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
@@ -51,12 +52,12 @@ func TestRenderSettings(t *testing.T) {
 
 	got := screen()
 	for _, want := range []string{
-		"settings  " + path + " · 5 set in the file",
+		"settings  " + path + " · 6 set in the file",
 		"setting", "type", "default", "meaning", "boolean", "list needs-input|failed|done",
 		"prefix", `"ctrl+b"`, `"ctrl+a"`,
 		"notify", "true", "off in this run: ctrl+b N turns notifications on again",
 		"timeline.keep_days", "30", "default",
-		"[[remote]]", "devbox · ssh box", "aider", "yours acp", "no-such-aider", "not found on PATH", "guessed from the screen",
+		"[[remote]]", "devbox · ssh box", "pod · kube-pod://cicoria-0", "aider", "yours acp", "no-such-aider", "not found on PATH", "guessed from the screen",
 		"claude", "built in", "/bin/claude", "reported, answers questions",
 		"In this run: \"ctrl+b\". Default: \"ctrl+a\".", "Allowed: a key", "In config.toml:  prefix = \"ctrl+b\"",
 	} {
@@ -79,6 +80,12 @@ func TestRenderSettings(t *testing.T) {
 
 	if got = screen(); !strings.Contains(got, "─ notify_command") || !strings.Contains(got, "END-OF-COMMAND") {
 		t.Errorf("the box does not show the whole command:\n%s", got)
+	}
+
+	item := remoteItem(cfg.Remotes[1])
+	if got = strings.Join(item.detail, "\n"); !strings.Contains(got, "kubectl exec -i cicoria-0 -- cicoria server connect") ||
+		!strings.Contains(got, `address = "kube-pod://cicoria-0"`) {
+		t.Errorf("the box of an address:\n%s", got)
 	}
 
 	m.settings.cursor = 0

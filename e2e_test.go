@@ -4858,6 +4858,44 @@ func newBox(t *testing.T) (w, srv *workspace) {
 	return w, srv
 }
 
+// An address over ssh reaches the server in a directory with a space, with cicoria
+// only where install.sh puts it.
+func TestRemoteAddress(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+
+	srv := *w
+	srv.dir = filepath.Join(home, "my src")
+	bin, there := filepath.Join(home, "fakebin"), filepath.Join(home, ".local", "bin")
+
+	// As ssh does, it gives a shell the words after the host as one line.
+	ssh := fmt.Sprintf(`#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "-o BatchMode=yes -p 2222 me@box" ] || { echo "ssh got $*" >&2; exit 1; }
+shift 5
+HOME=%q PATH=/usr/bin:/bin exec sh -c "$*"
+`, home)
+
+	config, err := os.OpenFile(filepath.Join(home, "config.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = config.WriteString("\n[[remote]]\nname = \"box\"\naddress = \"ssh://me@box:2222/~/my%20src\"\n")
+	if err = errors.Join(err, config.Close(), os.MkdirAll(srv.dir, 0o755), os.MkdirAll(bin, 0o755), os.MkdirAll(there, 0o755),
+		os.Symlink(w.bin, filepath.Join(there, "cicoria")),
+		os.WriteFile(filepath.Join(bin, "ssh"), []byte(ssh), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := srv.serve()
+
+	w.env = append(w.env, "PATH="+bin+":"+os.Getenv("PATH"))
+	w.launch(200, 40)
+	w.see("box: connected")
+	w.quit()
+	stop(syscall.SIGTERM)
+}
+
 // git has the workspace do something in a shell before each git it runs.
 func (w *workspace) git(before string) {
 	w.t.Helper()

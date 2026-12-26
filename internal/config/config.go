@@ -158,8 +158,12 @@ type WorktreeConfig struct {
 type RemoteConfig struct {
 	// Name is what the server is called on screen.
 	Name string `toml:"name"`
+	// Address is where the server is, such as ssh://me@box/~/src. Load makes
+	// Command from it.
+	Address string `toml:"address"`
 	// Command is the command line that joins its input and output to the
-	// server: "cicoria server connect", through ssh or kubectl exec.
+	// server: "cicoria server connect", through ssh or kubectl exec. The
+	// settings have it or Address.
 	Command []string `toml:"command"`
 }
 
@@ -378,21 +382,36 @@ func checkAgents(path string, cfg *Config) error {
 	return nil
 }
 
-// checkRemotes checks the [[remote]] entries.
+// checkRemotes checks the [[remote]] entries, and makes a command of each address.
 func checkRemotes(path string, cfg *Config) error {
 	seen := map[string]bool{}
 
-	for _, r := range cfg.Remotes {
+	for i := range cfg.Remotes {
+		r := &cfg.Remotes[i]
+
 		switch {
 		case r.Name == "":
 			return fmt.Errorf("%s: a remote has no name", path)
-		case len(r.Command) == 0 || r.Command[0] == "":
-			return fmt.Errorf("%s: remote %q has no command", path, r.Name)
+		case r.Address != "" && r.Command != nil:
+			return fmt.Errorf("%s: remote %q has an address and a command: it takes one of them", path, r.Name)
+		case r.Address == "" && (len(r.Command) == 0 || r.Command[0] == ""):
+			return fmt.Errorf("%s: remote %q has no address and no command: it takes one of them", path, r.Name)
 		case seen[r.Name]:
 			return fmt.Errorf("%s: two remotes are named %q", path, r.Name)
 		}
 
 		seen[r.Name] = true
+
+		if r.Address == "" {
+			continue
+		}
+
+		argv, err := addressCommand(r.Address)
+		if err != nil {
+			return fmt.Errorf("%s: the address of remote %q: %w", path, r.Name, err)
+		}
+
+		r.Command = argv
 	}
 
 	return nil

@@ -452,7 +452,7 @@ teardown = ["docker", "compose", "down"]
 # see "Servers" below.
 [[remote]]
 name = "box"
-command = ["ssh", "-o", "BatchMode=yes", "me@box", "~/.local/bin/cicoria", "server", "connect", "~/src"]
+address = "ssh://me@box/~/src"
 ```
 
 A plain `shell` is always available as a session type.
@@ -546,23 +546,39 @@ cicoria server ~/src   # ~/src holds the projects
 
 It has no screen and runs until `ctrl+c` or SIGTERM. It uses the settings of the server: its agents, `worktree_dir`, `[[worktree]]` and `notify_command`, which can tell you that an agent waits while no PC is connected.
 
-On each PC, name the server in the settings, with the command that reaches it:
+On each PC, name the server in the settings, with its address:
 
 ```toml
 [[remote]]
 name = "box"
-command = ["ssh", "-o", "BatchMode=yes", "me@box", "~/.local/bin/cicoria", "server", "connect", "~/src"]
+address = "ssh://me@box/~/src"
 
 [[remote]]
 name = "docker"
-command = ["docker", "exec", "-i", "cicoria", "cicoria", "server", "connect"]
+address = "docker-container://cicoria"
 
 [[remote]]
 name = "pod"
-command = ["kubectl", "--context", "home", "exec", "-i", "cicoria-0", "--", "cicoria", "server", "connect"]
+address = "kube-pod://cicoria-0?context=home"
 ```
 
-`cicoria server connect` takes the same directory as `cicoria server`, or else the one it is run in. SSH must log in with a key. cicoria cannot show a password prompt, and with `BatchMode=yes` ssh fails at once and says why. Run `ssh me@box` by hand once first, to accept the key of the host. With `docker` and `kubectl`, use `-i` and not `-t`.
+The path is the directory that `cicoria server` was given. Without one, it is the directory a command starts in there: the home directory over SSH, the working directory in a container. Write a space in it as `%20`.
+
+- `ssh://[user@]host[:port][/path]`: a path that starts with `/~/` is in the home directory. cicoria is looked for on the `PATH` and in `~/.local/bin`.
+- `docker-container://container[/path]`: add `?context=` for another Docker context.
+- `kube-pod://pod[/path]`: add `?context=`, `namespace=` or `container=`, with `&` between two of them.
+
+SSH must log in with a key: cicoria cannot show a password prompt, and says why ssh failed. Run `ssh me@box` by hand once first, to accept the key of the host.
+
+For anything else, such as cicoria installed in another place, give a `command` instead of the `address`. It must run `cicoria server connect` on the server:
+
+```toml
+[[remote]]
+name = "box"
+command = ["ssh", "-o", "BatchMode=yes", "me@box", "/opt/cicoria", "server", "connect", "~/src"]
+```
+
+With `BatchMode=yes` ssh fails at once where it would ask. With `docker` and `kubectl`, use `-i` and not `-t`.
 
 ### Work on a server
 

@@ -370,12 +370,20 @@ func worktreeItem(wt config.WorktreeConfig) settingsItem {
 
 // remoteItem is the row of one [[remote]] entry.
 func remoteItem(r config.RemoteConfig) settingsItem {
+	about := "The command that reaches the cicoria server " + r.Name + "."
+	shown, set := strings.Join(r.Command, " "), "command = "+formatArgv(r.Command)
+
+	if r.Address != "" {
+		about = "Where the cicoria server " + r.Name + " is. It is reached with:  " + shown
+		shown, set = r.Address, fmt.Sprintf("address = %q", r.Address)
+	}
+
 	return settingsItem{
-		row: fmt.Sprintf("  %-20s %s · %s", "[[remote]]", r.Name, strings.Join(r.Command, " ")),
+		row: fmt.Sprintf("  %-20s %s · %s", "[[remote]]", r.Name, shown),
 		detail: []string{
-			"The command that reaches the cicoria server " + r.Name + ".",
+			about,
 			"Read when cicoria starts.",
-			fmt.Sprintf("In config.toml:  [[remote]]  name = %q  command = %s", r.Name, formatArgv(r.Command)),
+			fmt.Sprintf("In config.toml:  [[remote]]  name = %q  %s", r.Name, set),
 		},
 	}
 }

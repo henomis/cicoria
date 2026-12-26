@@ -1176,7 +1176,8 @@ func helpSessions(p string) []string {
 func helpServers(p string) []string {
 	return []string{
 		ui.Bold.Render("  Servers"),
-		"    a [[remote]] in the settings, with a name and a command such as ssh,",
+		"    a [[remote]] in the settings, with a name and an address such as",
+		"    ssh://me@box/~/src, docker-container://name or kube-pod://name,",
 		"    shows the sessions of a \"cicoria server\" as a group of the panel. They go",
 		"    on when you quit, and wait for you on any PC. " + p + " c asks where to run",
 		"    a new session. Offline, what you type is not sent; a message or a note",

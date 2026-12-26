@@ -591,19 +591,30 @@ and add a test for it.</pre>
       <p>On the server, install cicoria, <code>git</code> and the agents, and log the agents in there. Use the same version of cicoria on both sides: when the two cannot talk, cicoria says which one to update. Then run:</p>
       <pre>cicoria server ~/src   <span class="c"># ~/src holds the projects</span></pre>
       <p>It has no screen and runs until <kbd>ctrl+c</kbd> or SIGTERM. It uses the settings of the server: its agents, <code>worktree_dir</code>, <code>[[worktree]]</code> and <code>notify_command</code>, which can tell you that an agent waits while no PC is connected.</p>
-      <p>On each PC, name the server in the settings, with the command that reaches it:</p>
+      <p>On each PC, name the server in the settings, with its address:</p>
       <pre>[[remote]]
 name = "box"
-command = ["ssh", "-o", "BatchMode=yes", "me@box", "~/.local/bin/cicoria", "server", "connect", "~/src"]
+address = "ssh://me@box/~/src"
 
 [[remote]]
 name = "docker"
-command = ["docker", "exec", "-i", "cicoria", "cicoria", "server", "connect"]
+address = "docker-container://cicoria"
 
 [[remote]]
 name = "pod"
-command = ["kubectl", "--context", "home", "exec", "-i", "cicoria-0", "--", "cicoria", "server", "connect"]</pre>
-      <p><code>cicoria server connect</code> takes the same directory as <code>cicoria server</code>, or else the one it is run in. SSH must log in with a key. cicoria cannot show a password prompt, and with <code>BatchMode=yes</code> ssh fails at once and says why. Run <code>ssh me@box</code> by hand once first, to accept the key of the host. With <code>docker</code> and <code>kubectl</code>, use <code>-i</code> and not <code>-t</code>.</p>
+address = "kube-pod://cicoria-0?context=home"</pre>
+      <p>The path is the directory that <code>cicoria server</code> was given. Without one, it is the directory a command starts in there: the home directory over SSH, the working directory in a container. Write a space in it as <code>%20</code>.</p>
+      <ul>
+        <li><code>ssh://[user@]host[:port][/path]</code>: a path that starts with <code>/~/</code> is in the home directory. cicoria is looked for on the <code>PATH</code> and in <code>~/.local/bin</code>.</li>
+        <li><code>docker-container://container[/path]</code>: add <code>?context=</code> for another Docker context.</li>
+        <li><code>kube-pod://pod[/path]</code>: add <code>?context=</code>, <code>namespace=</code> or <code>container=</code>, with <code>&amp;</code> between two of them.</li>
+      </ul>
+      <p>SSH must log in with a key: cicoria cannot show a password prompt, and says why ssh failed. Run <code>ssh me@box</code> by hand once first, to accept the key of the host.</p>
+      <p>For anything else, such as cicoria installed in another place, give a <code>command</code> instead of the <code>address</code>. It must run <code>cicoria server connect</code> on the server:</p>
+      <pre>[[remote]]
+name = "box"
+command = ["ssh", "-o", "BatchMode=yes", "me@box", "/opt/cicoria", "server", "connect", "~/src"]</pre>
+      <p>With <code>BatchMode=yes</code> ssh fails at once where it would ask. With <code>docker</code> and <code>kubectl</code>, use <code>-i</code> and not <code>-t</code>.</p>
       <h3>Work on a server</h3>
       <ul>
         <li>Each server is a group in the sessions panel, and its groups follow it. <kbd>ctrl+a</kbd> <kbd>c</kbd> asks where to run the new session.</li>
@@ -794,7 +805,7 @@ teardown = ["docker", "compose", "down"]
 <span class="c"># of this PC: see Servers.</span>
 [[remote]]
 name = "box"
-command = ["ssh", "-o", "BatchMode=yes", "me@box", "~/.local/bin/cicoria", "server", "connect", "~/src"]</pre>
+address = "ssh://me@box/~/src"</pre>
       <h3 id="notify-command">Notifications</h3>
       <p>A notice is for a session not on screen, and only when its status still holds a second later: a turn that ends and starts again at once, with the next queued message, is not news. <code>notify_on</code> says what it is for: <code>needs-input</code> (the default), <code>failed</code> (a turn ended on an error) and <code>done</code> (a turn ended). Claude Code, Codex CLI, Copilot CLI, Grok CLI and ACP agents report when a turn ends; Claude Code, Copilot CLI and ACP agents report when it fails. A shell or another command of yours reports neither, so it gives no notice.</p>
       <p><code>notify_via</code> says how the notice of <code>notify</code> comes. <code>desktop</code> raises a desktop notification. <code>terminal</code> asks the terminal cicoria runs in to show it, so it works over SSH too. It works in a terminal that shows these notifications, such as kitty, iTerm2, WezTerm or Ghostty. Inside tmux it needs <code>set -g allow-passthrough on</code>. <code>bell</code> rings the terminal's bell. With <code>notify = false</code> no notice comes, whatever <code>notify_via</code> says.</p>
