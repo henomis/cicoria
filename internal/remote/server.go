@@ -24,8 +24,10 @@ import (
 	"log/slog"
 	"maps"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -151,7 +153,7 @@ var errNonsense = errors.New("it sent what the server does not understand")
 
 // left logs that the PC connected is gone, with s.mu held.
 func (s *Server) left(level slog.Level, why string) {
-	slog.Log(context.Background(), level, "PC disconnected", "from", s.hi.From, "why", why)
+	slog.Log(context.Background(), level, "PC disconnected", append(s.hi.who(), "why", why)...)
 }
 
 func (s *Server) accept() {
@@ -180,6 +182,17 @@ func (s *Server) handle(c net.Conn) {
 
 	// ReadSlice gives up on a line longer than its buffer.
 	line, err := r.ReadSlice('\n')
+
+	var addr string
+
+	if from, ok := strings.CutPrefix(string(line), connectLine); ok && err == nil {
+		if ip, ipErr := netip.ParseAddr(strings.TrimSpace(from)); ipErr == nil {
+			addr = ip.String()
+		}
+
+		line, err = r.ReadSlice('\n')
+	}
+
 	if err != nil {
 		slog.Debug("a connection said nothing, as a health check does")
 		return
@@ -191,9 +204,11 @@ func (s *Server) handle(c net.Conn) {
 		return
 	}
 
+	hi.addr = addr
+
 	if hi.V != Version {
-		slog.Warn("PC refused: the two sides need the same version of cicoria", "from", hi.From,
-			"protocol", hi.V, "protocol_here", Version)
+		slog.Warn("PC refused: the two sides need the same version of cicoria",
+			append(hi.who(), "protocol", hi.V, "protocol_here", Version)...)
 		p.queue(jsonLine(reply{V: Version, Why: whyVersion}))
 
 		return
@@ -458,7 +473,7 @@ func (s *Server) take(p *peer, hi hello) bool {
 				s.left(slog.LevelWarn, "its link was lost: it connects again")
 				s.client.close()
 			case !hi.Takeover:
-				slog.Info("PC kept out: another one is connected", "from", hi.From, "connected", s.hi.From)
+				slog.Info("PC kept out: another one is connected", append(hi.who(), "connected", s.hi.From)...)
 				p.queue(jsonLine(reply{V: Version, Why: whyBusy, By: s.hi.From, Since: s.since}))
 
 				return false
@@ -486,7 +501,7 @@ func (s *Server) take(p *peer, hi hello) bool {
 	s.state, s.sent, s.sentOrder = nil, map[string]json.RawMessage{}, nil
 
 	p.queue(jsonLine(reply{V: Version, OK: true}))
-	slog.Info("PC connected", "from", hi.From)
+	slog.Info("PC connected", hi.who()...)
 
 	return true
 }
@@ -527,6 +542,16 @@ func jsonLine(v any) []byte {
 	return append(data, '\n')
 }
 
+// connectLine starts the line that Connect sends before all that the PC says, with
+// the address of the PC after it. It is always sent, so that a PC cannot send it.
+const connectLine = "cicoria-connect "
+
+// clientAddr returns where the SSH connection that this runs in comes from.
+func clientAddr() string {
+	addr, _, _ := strings.Cut(os.Getenv("SSH_CONNECTION"), " ")
+	return addr
+}
+
 // Connect is "cicoria server connect": it joins in and out to the server on
 // dir until either side ends.
 func Connect(dir string, in io.Reader, out io.Writer) error {
@@ -545,6 +570,10 @@ func Connect(dir string, in io.Reader, out io.Writer) error {
 	}
 
 	defer func() { _ = conn.Close() }()
+
+	if _, err = io.WriteString(conn, connectLine+clientAddr()+"\n"); err != nil {
+		return err
+	}
 
 	done := make(chan error, 2) //nolint:mnd // one for each direction
 

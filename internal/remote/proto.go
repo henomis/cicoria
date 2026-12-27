@@ -95,6 +95,20 @@ type hello struct {
 	ID       string `json:"id"`
 	From     string `json:"from"`
 	Takeover bool   `json:"takeover,omitempty"`
+
+	// addr is where the PC connects from, as Connect told it: "" when not known.
+	addr string
+}
+
+// who names the PC in the log. It is what the PC says of itself, and what whoever
+// can log in as the user of the server can make up: of use to trace, no proof.
+func (h hello) who() []any {
+	who := []any{"from", h.From}
+	if h.addr != "" {
+		who = append(who, "addr", h.addr)
+	}
+
+	return who
 }
 
 // reply is the server's answer to a hello. V and Why stay in every version.

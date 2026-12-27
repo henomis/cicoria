@@ -4571,13 +4571,21 @@ func TestServerLog(t *testing.T) {
 	wait(`"msg":"agent started"`, `"session":"api"`, `"agent":"claude"`)
 	raw("")
 	wait(`"level":"DEBUG"`, "said nothing")
+	// A PC cannot say where it connects from: only sshd does.
+	raw("cicoria-connect 192.0.2.9\n")
+	wait("a connection is not from cicoria")
 	raw(`{"v":99,"id":"x","from":"old-pc"}` + "\n")
 	wait(`"level":"WARN"`, "PC refused", `"from":"old-pc"`)
 
 	host, _ := os.Hostname()
+	from := `"from":"` + host + `","addr":"192.0.2.7"`
+
+	// As sshd does for the command it runs.
+	t.Setenv("SSH_CONNECTION", "192.0.2.7 50000 192.0.2.1 22")
+
 	l := w.link("first")
 
-	wait(`"msg":"PC connected"`, `"from":"`+host+`"`)
+	wait(`"msg":"PC connected"`, from)
 
 	act := func(a remote.Action) {
 		t.Helper()
@@ -4592,7 +4600,7 @@ func TestServerLog(t *testing.T) {
 	pc.tm = l.Terminal("a", 70, 15)
 	pc.see("agent ready")
 	pc.line("reply " + secret)
-	wait(`"msg":"turn ended"`, `"session":"api"`)
+	wait(`"msg":"turn ended"`, `"session":"api","agent":"claude"}`)
 	pc.line("fail")
 	wait(`"level":"WARN"`, "the turn ended on an error")
 	act(remote.Action{Kind: remote.ActQueue, Text: secret})
@@ -4604,12 +4612,13 @@ func TestServerLog(t *testing.T) {
 	pc.line("exit")
 	wait(`"msg":"agent exited"`)
 	act(remote.Action{Kind: remote.ActRestart})
+	wait("restarting api", from)
 	act(remote.Action{Kind: remote.ActCreate, Agent: "claude", Name: "web", Dir: "."})
-	wait(`"msg":"session created"`, `"session":"web"`)
+	wait(`"msg":"session created"`, `"session":"web"`, from)
 	act(remote.Action{Kind: remote.ActClose, Queued: 9})
-	wait(`"msg":"session closed"`, `"session":"api"`)
+	wait(`"msg":"session closed"`, `"session":"api"`, from)
 	l.Close()
-	wait(`"msg":"PC disconnected"`, "the connection ended")
+	wait(`"msg":"PC disconnected"`, "the connection ended", from)
 
 	if err = cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)

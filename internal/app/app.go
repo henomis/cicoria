@@ -256,6 +256,8 @@ type Model struct {
 	linkedAt time.Time
 	// server lets a PC show the sessions of a headless workspace.
 	server *remote.Server
+	// asker names in the log the PC whose action is being done, if any.
+	asker []any
 	// treeing says a worktree is being made or removed for a PC, and news is what
 	// the PC is to be told of the status of each session. By session, closing are
 	// the actions that closed those whose agent is still ending, and left the

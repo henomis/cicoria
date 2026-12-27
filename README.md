@@ -646,7 +646,7 @@ time=2026-12-27T17:09:30.007+01:00 level=WARN msg="PC disconnected" from=laptop 
 - `-log-format json` writes a line of JSON for each event, for a system that collects logs. The default is `text`.
 - `-log-level` is the least that is logged: `debug`, `info` (the default), `warn` or `error`. `debug` adds what the PC asks for, by its kind only.
 
-The log has names of sessions and PCs, and paths. It never has what you or an agent wrote: no message, prompt, question, answer, note or key. An agent that does not report its status is logged only when it starts and exits.
+The log has names of sessions and PCs, and paths. What a PC asked for has its name in `from` and, over SSH, its IP address in `addr`: the last hop, after a VPN or a jump host. Use them to trace what happened, not as proof: whoever can log in as that user can make them up. The log never has what you or an agent wrote: no message, prompt, question, answer, note or key. An agent that does not report its status is logged only when it starts and exits.
 
 ## Develop
 

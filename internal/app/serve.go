@@ -82,6 +82,7 @@ func later(a *remote.Ask, work func(ctx context.Context) func() remote.Result) t
 // ended ends an action that took long.
 func (m *Model) ended(msg laterMsg) {
 	defer m.inform()
+	defer m.doneFor(msg.ask)()
 
 	if msg.ask.Kind == remote.ActUntree {
 		m.treeing = false
@@ -200,6 +201,7 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 	}
 
 	defer m.inform()
+	defer m.doneFor(a)()
 
 	s, i := m.byID(a.Session)
 	m.logAt(slog.LevelDebug, "asked by the PC", s, "action", a.Kind)
@@ -725,6 +727,7 @@ func (m *Model) create(a *remote.Ask) tea.Cmd {
 // created opens the session a PC asked for, now that its directory is there.
 func (m *Model) created(msg treeMsg) tea.Cmd {
 	defer m.inform()
+	defer m.doneFor(msg.ask)()
 
 	m.treeing = false
 

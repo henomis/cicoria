@@ -17,7 +17,9 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 
+	"github.com/henomis/cicoria/internal/remote"
 	"github.com/henomis/cicoria/internal/session"
 )
 
@@ -41,6 +43,15 @@ func (m *Model) logExit(s *session.Session) {
 	m.logAt(slog.LevelInfo, "agent exited", s)
 }
 
+// doneFor has what is logged name the PC that asked for it, until the function
+// it returns is called.
+func (m *Model) doneFor(a *remote.Ask) (end func()) {
+	before := m.asker
+	m.asker = a.Who
+
+	return func() { m.asker = before }
+}
+
 // logAt writes to the log of a server what happened, to session s if it is not
 // nil. With a screen there is no log.
 func (m *Model) logAt(level slog.Level, msg string, s *session.Session, args ...any) {
@@ -52,5 +63,5 @@ func (m *Model) logAt(level slog.Level, msg string, s *session.Session, args ...
 		args = append([]any{"session", s.Name, "agent", s.Adapter.Name()}, args...)
 	}
 
-	slog.Log(context.Background(), level, msg, args...)
+	slog.Log(context.Background(), level, msg, slices.Concat(args, m.asker)...)
 }

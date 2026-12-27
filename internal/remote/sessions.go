@@ -452,6 +452,9 @@ var (
 type Ask struct {
 	Action
 
+	// Who names the PC that asks, for the log.
+	Who []any
+
 	s *Server
 	p *peer
 	n uint32
@@ -466,7 +469,7 @@ func (s *Server) Done() <-chan struct{} { return s.stop }
 // ask hands an action over, with s.mu held. It never waits.
 func (s *Server) ask(p *peer, msg askMsg) {
 	msg.Name, msg.Group, msg.Note = clean(msg.Name), clean(msg.Group), tidyNote(msg.Note)
-	a := &Ask{Action: msg.Action, s: s, p: p, n: msg.N}
+	a := &Ask{Action: msg.Action, Who: s.hi.who(), s: s, p: p, n: msg.N}
 
 	select {
 	case s.asked <- a:
