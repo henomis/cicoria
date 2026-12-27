@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -200,6 +201,9 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 
 	defer m.inform()
 
+	s, i := m.byID(a.Session)
+	m.logAt(slog.LevelDebug, "asked by the PC", s, "action", a.Kind)
+
 	switch a.Kind {
 	case remote.ActCreate:
 		return m.create(a)
@@ -222,7 +226,6 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 	default:
 	}
 
-	s, i := m.byID(a.Session)
 	if s == nil {
 		a.Reply(remote.Result{Err: errClosed})
 		return nil
@@ -565,7 +568,12 @@ func (m *Model) untree(a *remote.Ask) tea.Cmd {
 		path, left, err := removeTree(ctx, cfg, dir, a.Action, user)
 
 		return func() remote.Result {
-			if err == nil && left == nil {
+			switch {
+			case err != nil:
+				m.logAt(slog.LevelWarn, "worktree not removed", nil, "dir", dir, "err", err)
+			case left != nil:
+				m.logAt(slog.LevelWarn, "worktree kept", nil, "dir", path, "why", left.Kept)
+			default:
 				delete(m.left, a.Session)
 				m.done(removedMsg{path: path})
 			}
@@ -692,7 +700,9 @@ func (m *Model) created(msg treeMsg) tea.Cmd {
 	m.treeing = false
 
 	if msg.tree.err != nil {
+		m.logAt(slog.LevelWarn, "no worktree could be made", nil, "err", msg.tree.err)
 		msg.ask.Reply(remote.Result{Err: fmt.Errorf("no worktree could be made: %w", msg.tree.err)})
+
 		return nil
 	}
 

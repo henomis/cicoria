@@ -37,6 +37,7 @@ spec:
       containers:
         - name: cicoria
           image: registry.example.com/cicoria:latest # yours
+          args: ["-log-format", "json"]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

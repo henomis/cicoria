@@ -633,6 +633,21 @@ docker exec -it cicoria claude   # log in once
 
 In Kubernetes, push the image, put its name in `kubernetes.yaml` and apply it. Then log in with `kubectl exec -it cicoria-0 -- claude`. There is one pod, never two at once, with no Service and no port.
 
+### Logs
+
+The server logs to stderr, so `journalctl --user -u cicoria`, `docker logs` and `kubectl logs` show what happened: when it started and why it stopped, which PC connected or left, sessions created and closed, agents that started, exited, ended a turn or need you, and what failed.
+
+```
+time=2026-12-27T17:02:40.120+01:00 level=INFO msg="PC connected" from=laptop
+time=2026-12-27T17:05:02.310+01:00 level=INFO msg="agent needs input" session=api agent=claude
+time=2026-12-27T17:09:30.007+01:00 level=WARN msg="PC disconnected" from=laptop why="no answer for 30s"
+```
+
+- `-log-format json` writes a line of JSON for each event, for a system that collects logs. The default is `text`.
+- `-log-level` is the least that is logged: `debug`, `info` (the default), `warn` or `error`. `debug` adds what the PC asks for, by its kind only.
+
+The log has names of sessions and PCs, and paths. It never has what you or an agent wrote: no message, prompt, question, answer, note or key. An agent that does not report its status is logged only when it starts and exits.
+
 ## Develop
 
 ```sh

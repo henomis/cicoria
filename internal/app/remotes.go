@@ -31,6 +31,9 @@ const askAfter = 2 * time.Second
 // have started. The caller closes srv.
 func (m *Model) Serve(srv *remote.Server) { m.server, m.news = srv, map[string]noticeMsg{} }
 
+// Sessions returns how many sessions there are.
+func (m *Model) Sessions() int { return len(m.sessions) }
+
 // share gives the PC connected the terminal of a session, or none.
 func (m *Model) share(id string, t *term.Terminal) {
 	if m.server != nil {

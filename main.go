@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -49,9 +50,11 @@ Usage:
   cicoria ls                    list the cicorias kept alive on this machine
   cicoria keep [-config PATH] [-stop-after DURATION] directory
                                 hold cicoria for keep-alive (started by cicoria)
-  cicoria server [-config PATH] [directory]
+  cicoria server [-config PATH] [-log-format text|json]
+                 [-log-level debug|info|warn|error] [directory]
                                 run the workspace without a screen until it is
-                                stopped with SIGTERM or ctrl+c
+                                stopped with SIGTERM or ctrl+c; it logs to
+                                stderr
   cicoria server connect [directory]
                                 join stdin and stdout to the server running
                                 there (run by the command of a [[remote]])
@@ -270,19 +273,45 @@ const (
 	serverHeight = 48
 )
 
-// serve is "cicoria server": the workspace without a screen, in the
-// foreground, until a signal stops it.
+// serve is "cicoria server". Once it knows how to log, what fails is logged too.
 func serve(args []string) error {
 	flags := flag.NewFlagSet("cicoria server", flag.ExitOnError)
 	configPath := flags.String("config", config.Path(), "path of the config file")
+	format := flags.String("log-format", "text", "how the log is written: text or json")
+
+	var level slog.Level
+
+	flags.TextVar(&level, "log-level", slog.LevelInfo, "the least that is logged: debug, info, warn or error")
 	_ = flags.Parse(args)
 
-	dir, err := workspaceDir(flags.Args())
+	options := &slog.HandlerOptions{Level: level}
+
+	switch *format {
+	case "text":
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, options)))
+	case "json":
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, options)))
+	default:
+		return fmt.Errorf("-log-format is %q: it can be text or json", *format)
+	}
+
+	if err := runServer(*configPath, flags.Args()); err != nil {
+		slog.Error("server failed", "err", err)
+		os.Exit(1)
+	}
+
+	return nil
+}
+
+// runServer runs the workspace without a screen, in the foreground, until a
+// signal stops it.
+func runServer(configPath string, args []string) error {
+	dir, err := workspaceDir(args)
 	if err != nil {
 		return err
 	}
 
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.Load(configPath)
 	if err != nil {
 		return err
 	}
@@ -321,14 +350,18 @@ func serve(args []string) error {
 
 	go func() {
 		<-ctx.Done()
+		slog.Info("server stopping", "why", context.Cause(ctx))
 		p.Quit()
 	}()
 
-	fmt.Fprintln(os.Stderr, "cicoria: serving", dir)
+	slog.Info("server started", "version", version(), "dir", dir, "sessions", m.Sessions(), "pid", os.Getpid())
 
 	_, err = p.Run()
+	if err = errors.Join(err, srv.Close(), m.Close()); err == nil {
+		slog.Info("server stopped")
+	}
 
-	return errors.Join(err, srv.Close(), m.Close())
+	return err
 }
 
 // pushTitle and popTitle save the terminal's window and icon titles and

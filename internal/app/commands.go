@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -530,6 +531,12 @@ func (m *Model) openSession(
 		s.Description = card.Description()
 		m.dropCard(card.ID)
 	}
+
+	if made != "" {
+		m.logAt(slog.LevelInfo, "worktree made", s, "dir", made)
+	}
+
+	m.logAt(slog.LevelInfo, "session created", s, "dir", tree.dir)
 
 	m.place(s)
 	cmds := []tea.Cmd{m.start(s)}
@@ -1404,6 +1411,7 @@ func (m *Model) closeSession(i int) tea.Cmd {
 	setups := m.setupsOf(closed)
 	for _, gone := range append(setups, closed) {
 		m.record(gone, session.Event{K: session.KindSessionClose, V: gone.Name, Src: session.FromTUI})
+		m.logAt(slog.LevelInfo, "session closed", gone)
 		m.share(gone.ID, nil)
 
 		j := slices.Index(m.sessions, gone)

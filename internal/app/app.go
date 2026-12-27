@@ -20,6 +20,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"runtime"
@@ -716,13 +717,11 @@ func (m *Model) watching(i int) bool {
 // program.
 type Notice string
 
-// say shows a message in the status bar for a while, or writes it to stderr
-// when there is no screen.
-func (m *Model) say(msg string) {
-	if m.headless {
-		fmt.Fprintln(os.Stderr, "cicoria:", msg)
-	}
+// say shows a message in the status bar for a while, or logs it when there is no
+// screen.
+func (m *Model) say(msg string) { m.sayAt(slog.LevelInfo, msg) }
 
+func (m *Model) show(msg string) {
 	m.message, m.messageAt = msg, time.Now()
 }
 
@@ -740,7 +739,7 @@ func (m *Model) sayUnknown() {
 		}
 	}
 
-	m.say(fmt.Sprintf("%d saved session(s) not opened, and kept: no agent %s in the settings",
+	m.sayAt(slog.LevelWarn, fmt.Sprintf("%d saved session(s) not opened, and kept: no agent %s in the settings",
 		len(m.unknown), strings.Join(names, ", ")))
 }
 
@@ -794,7 +793,7 @@ func (m *Model) save() {
 	slices.Sort(st.Closed)
 
 	if err := session.SaveState(session.StatePath(m.dir), st); err != nil {
-		m.say("could not save sessions: " + err.Error())
+		m.sayAt(slog.LevelError, "could not save sessions: "+err.Error())
 	}
 }
 
@@ -821,7 +820,9 @@ func (m *Model) Close() error {
 	m.stopWeb()
 	m.history.Record(session.Event{K: session.KindRunEnd})
 
-	if err := m.history.Close(); err != nil && !m.declined {
+	if err := m.history.Close(); err != nil && m.headless {
+		slog.Error("could not write the history", "err", err)
+	} else if err != nil && !m.declined {
 		fmt.Fprintln(os.Stderr, "cicoria: could not write the history:", err)
 	}
 
@@ -1003,9 +1004,11 @@ func (m *Model) start(s *session.Session) tea.Cmd {
 	m.share(s.ID, s.Term)
 
 	if err != nil {
-		m.say(err.Error())
+		m.sayAt(slog.LevelError, s.Name+" could not start: "+err.Error())
 		return nil
 	}
+
+	m.logAt(slog.LevelInfo, "agent started", s)
 
 	return waitOutput(s.ID, s.Term)
 }
@@ -1146,7 +1149,7 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 		}
 
 		if msg.err != nil {
-			m.say("could not read the history: " + msg.err.Error())
+			m.sayAt(slog.LevelWarn, "could not read the history: "+msg.err.Error())
 		}
 
 	case cardEditedMsg:
@@ -1168,7 +1171,7 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 		// Said once: a command that keeps failing does not fill the status line.
 		if !m.notifyFailed {
 			m.notifyFailed = true
-			m.say("notify_command failed: " + msg.err.Error())
+			m.sayAt(slog.LevelWarn, "notify_command failed: "+msg.err.Error())
 		}
 
 	case removedMsg:
@@ -1309,6 +1312,10 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 		return m.follow(i, "")
 	}
 
+	if m.headless {
+		m.logExit(s)
+	}
+
 	if m.closesOnExit(s) {
 		m.say(s.Name + " exited")
 		return m.closeSession(i)
@@ -1329,7 +1336,7 @@ func (m *Model) exited(msg exitMsg) tea.Cmd {
 		if m.headless {
 			// What failed at boot may fail for every session at once, with
 			// nobody to see it: their conversations are kept.
-			m.say(s.Name + " ended as soon as it started: its conversation is kept")
+			m.sayAt(slog.LevelWarn, s.Name+" ended as soon as it started: its conversation is kept")
 			return nil
 		}
 
@@ -1474,8 +1481,16 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 		m.save()
 	}
 
+	if s.Status != before && s.Status == agent.NeedsInput {
+		m.logAt(slog.LevelInfo, "agent needs input", s)
+	}
+
+	if u.TurnEnded && !u.Failed {
+		m.logAt(slog.LevelInfo, "turn ended", s)
+	}
+
 	if u.Failed {
-		m.say(s.Name + ": the turn ended on an error")
+		m.sayAt(slog.LevelWarn, s.Name+": the turn ended on an error")
 	}
 
 	var cmds []tea.Cmd
@@ -1654,7 +1669,7 @@ func (m *Model) handleTick(now time.Time) tea.Cmd {
 	m.inform()
 
 	if err := m.history.Flush(now); err != nil && m.ticks%120 == 0 {
-		m.say("could not write the history: " + err.Error())
+		m.sayAt(slog.LevelError, "could not write the history: "+err.Error())
 	}
 	// Nobody sees the panels of a terminal that is not in front: the work
 	// tree is looked at again when it comes back. The board looks at the

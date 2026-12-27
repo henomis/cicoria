@@ -16,10 +16,12 @@ package remote
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"os"
@@ -137,10 +139,19 @@ func (s *Server) Close() error {
 	}
 
 	if s.client != nil {
+		// Why it is gone is known here, not in leave.
+		s.left(slog.LevelInfo, "the server stops")
 		s.client.close()
 	}
 
 	return s.ln.Close()
+}
+
+var errNonsense = errors.New("it sent what the server does not understand")
+
+// left logs that the PC connected is gone, with s.mu held.
+func (s *Server) left(level slog.Level, why string) {
+	slog.Log(context.Background(), level, "PC disconnected", "from", s.hi.From, "why", why)
 }
 
 func (s *Server) accept() {
@@ -170,29 +181,42 @@ func (s *Server) handle(c net.Conn) {
 	// ReadSlice gives up on a line longer than its buffer.
 	line, err := r.ReadSlice('\n')
 	if err != nil {
+		slog.Debug("a connection said nothing, as a health check does")
 		return
 	}
 
 	var hi hello
 	if json.Unmarshal(line, &hi) != nil {
+		slog.Warn("a connection is not from cicoria")
 		return
 	}
 
 	if hi.V != Version {
+		slog.Warn("PC refused: the two sides need the same version of cicoria", "from", hi.From,
+			"protocol", hi.V, "protocol_here", Version)
 		p.queue(jsonLine(reply{V: Version, Why: whyVersion}))
+
 		return
 	}
 
 	if hi.ID == "" || !s.take(p, hi) {
 		return
 	}
-	defer s.leave(p)
+
+	var why error
+	defer func() { s.leave(p, why) }()
 
 	for {
 		_ = c.SetReadDeadline(time.Now().Add(s.timeout))
 
 		t, payload, readErr := keep.ReadFrame(r)
-		if readErr != nil || !s.obey(p, t, payload) {
+		if readErr != nil {
+			why = readErr
+			return
+		}
+
+		if !s.obey(p, t, payload) {
+			why = errNonsense
 			return
 		}
 	}
@@ -431,11 +455,15 @@ func (s *Server) take(p *peer, hi hello) bool {
 			switch {
 			case hi.ID == s.hi.ID:
 				// The same cicoria is back before its lost connection was missed.
+				s.left(slog.LevelWarn, "its link was lost: it connects again")
 				s.client.close()
 			case !hi.Takeover:
+				slog.Info("PC kept out: another one is connected", "from", hi.From, "connected", s.hi.From)
 				p.queue(jsonLine(reply{V: Version, Why: whyBusy, By: s.hi.From, Since: s.since}))
+
 				return false
 			default:
+				s.left(slog.LevelInfo, "taken over by "+hi.From)
 				s.client.frame(frameTaken, []byte(hi.From))
 				s.client.finish()
 			}
@@ -458,6 +486,7 @@ func (s *Server) take(p *peer, hi hello) bool {
 	s.state, s.sent, s.sentOrder = nil, map[string]json.RawMessage{}, nil
 
 	p.queue(jsonLine(reply{V: Version, OK: true}))
+	slog.Info("PC connected", "from", hi.From)
 
 	return true
 }
@@ -470,11 +499,23 @@ func (s *Server) Connected() bool {
 	return s.client != nil
 }
 
-func (s *Server) leave(p *peer) {
+func (s *Server) leave(p *peer, why error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.client == p {
+		switch {
+		case s.closed:
+		case errors.Is(why, io.EOF):
+			s.left(slog.LevelInfo, "the connection ended")
+		case errors.Is(why, os.ErrDeadlineExceeded):
+			s.left(slog.LevelWarn, "no answer for "+s.timeout.String())
+		case errors.Is(why, net.ErrClosed):
+			s.left(slog.LevelWarn, "it did not take what was sent")
+		default:
+			s.left(slog.LevelWarn, why.Error())
+		}
+
 		s.client, s.views, s.unacked = nil, nil, nil
 		s.dropAll()
 	}

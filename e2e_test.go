@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -4175,7 +4176,7 @@ func (w *workspace) serve() (stop func(os.Signal)) {
 	w.t.Cleanup(func() { _ = cmd.Process.Kill() })
 
 	log := bufio.NewReader(stderr)
-	if line, _ := log.ReadString('\n'); !strings.HasPrefix(line, "cicoria: serving ") {
+	if line, _ := log.ReadString('\n'); !strings.Contains(line, `msg="server started"`) {
 		w.t.Fatalf("the server said %q", line)
 	}
 
@@ -4504,6 +4505,128 @@ func TestRemote(t *testing.T) {
 
 	if out, _ := exec.Command("pgrep", "-f", w.bin+" server connect").Output(); len(out) > 0 {
 		t.Errorf("a connection is left after quitting: %s", out)
+	}
+}
+
+// The log of a server says what happened, and never what was written: no
+// message, prompt, answer or note.
+func TestServerLog(t *testing.T) {
+	const secret = "Tr0ub4dor"
+
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+
+	if err := session.SaveState(session.StatePath(w.dir), session.State{
+		Version: session.StateVersion, Dir: w.dir,
+		Sessions: []session.Saved{{ID: "a", Name: "api", Agent: "claude", Queue: []session.Message{{Text: secret}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(home, "log")
+
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = out.Close() }()
+
+	cmd := w.server()
+	cmd.Args = slices.Insert(cmd.Args, 2, "-log-format", "json", "-log-level", "debug")
+	cmd.Stderr = out
+
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+	// wait returns once the log has a line with all of these.
+	wait := func(wants ...string) {
+		t.Helper()
+
+		var data []byte
+
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			data, _ = os.ReadFile(path)
+			for line := range strings.SplitSeq(string(data), "\n") {
+				if !slices.ContainsFunc(wants, func(want string) bool { return !strings.Contains(line, want) }) {
+					return
+				}
+			}
+		}
+
+		t.Fatalf("no line with %q in the log:\n%s", wants, data)
+	}
+
+	raw := func(input string) {
+		c := exec.Command(w.bin, "server", "connect", w.dir)
+		c.Env, c.Stdin = w.env, strings.NewReader(input)
+		_ = c.Run()
+	}
+
+	wait(`"level":"INFO"`, `"msg":"server started"`, `"sessions":1`)
+	wait(`"msg":"agent started"`, `"session":"api"`, `"agent":"claude"`)
+	raw("")
+	wait(`"level":"DEBUG"`, "said nothing")
+	raw(`{"v":99,"id":"x","from":"old-pc"}` + "\n")
+	wait(`"level":"WARN"`, "PC refused", `"from":"old-pc"`)
+
+	host, _ := os.Hostname()
+	l := w.link("first")
+
+	wait(`"msg":"PC connected"`, `"from":"`+host+`"`)
+
+	act := func(a remote.Action) {
+		t.Helper()
+
+		a.Session = "a"
+		if r := <-l.Act(a); r.Err != nil {
+			t.Fatalf("%s: %v", a.Kind, r.Err)
+		}
+	}
+
+	pc := *w
+	pc.tm = l.Terminal("a", 70, 15)
+	pc.see("agent ready")
+	pc.line("reply " + secret)
+	wait(`"msg":"turn ended"`, `"session":"api"`)
+	pc.line("fail")
+	wait(`"level":"WARN"`, "the turn ended on an error")
+	act(remote.Action{Kind: remote.ActQueue, Text: secret})
+	act(remote.Action{Kind: remote.ActDescribe, Text: secret})
+	act(remote.Action{Kind: remote.ActNote, Text: secret, Note: &session.Note{Path: "main.go", From: 1, To: 1, Text: secret}})
+	wait(`"level":"DEBUG"`, "asked by the PC", `"action":"note"`)
+	pc.line("ask")
+	wait(`"msg":"agent needs input"`)
+	pc.line("exit")
+	wait(`"msg":"agent exited"`)
+	act(remote.Action{Kind: remote.ActRestart})
+	act(remote.Action{Kind: remote.ActCreate, Agent: "claude", Name: "web", Dir: "."})
+	wait(`"msg":"session created"`, `"session":"web"`)
+	act(remote.Action{Kind: remote.ActClose, Queued: 9})
+	wait(`"msg":"session closed"`, `"session":"api"`)
+	l.Close()
+	wait(`"msg":"PC disconnected"`, "the connection ended")
+
+	if err = cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	wait(`"msg":"server stopping"`, "terminated")
+	wait(`"msg":"server stopped"`)
+
+	data, _ := os.ReadFile(path)
+	for line := range strings.Lines(string(data)) {
+		if !json.Valid([]byte(line)) || strings.Contains(line, secret) {
+			t.Errorf("a line that must not be in the log: %s", line)
+		}
 	}
 }
 

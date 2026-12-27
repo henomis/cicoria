@@ -38,6 +38,7 @@ Why: the files an agent keeps are its own. Their place and format change between
 - One PC is connected at a time. Nothing that a PC sent is begun after another took its place.
 - The directory of a session of a server is no path of this PC: it never reaches git, `os` or `exec` here. The server reads and changes its own files.
 - Every check before a worktree is removed runs on the server, and again when the user has answered. Of the work git knows of, only what the user was shown may be lost.
+- The log of a server never holds what the user or an agent wrote, such as a message, a prompt, an answer or a note: others read it.
 - Nobody is at a server: nothing there waits for an answer. What would ask is refused, or its answer comes with the request.
 
 ## Web cockpit

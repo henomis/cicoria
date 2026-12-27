@@ -654,6 +654,16 @@ loginctl enable-linger   <span class="c"># else it stops when you log out</span>
 docker run -d --name cicoria -v cicoria-home:/home/node cicoria
 docker exec -it cicoria claude   <span class="c"># log in once</span></pre>
       <p>In Kubernetes, push the image, put its name in <code>kubernetes.yaml</code> and apply it. Then log in with <code>kubectl exec -it cicoria-0 -- claude</code>. There is one pod, never two at once, with no Service and no port.</p>
+      <h3>Logs</h3>
+      <p>The server logs to stderr, so <code>journalctl --user -u cicoria</code>, <code>docker logs</code> and <code>kubectl logs</code> show what happened: when it started and why it stopped, which PC connected or left, sessions created and closed, agents that started, exited, ended a turn or need you, and what failed.</p>
+      <pre>time=2026-12-27T17:02:40.120+01:00 level=INFO msg="PC connected" from=laptop
+time=2026-12-27T17:05:02.310+01:00 level=INFO msg="agent needs input" session=api agent=claude
+time=2026-12-27T17:09:30.007+01:00 level=WARN msg="PC disconnected" from=laptop why="no answer for 30s"</pre>
+      <ul>
+        <li><code>-log-format json</code> writes a line of JSON for each event, for a system that collects logs. The default is <code>text</code>.</li>
+        <li><code>-log-level</code> is the least that is logged: <code>debug</code>, <code>info</code> (the default), <code>warn</code> or <code>error</code>. <code>debug</code> adds what the PC asks for, by its kind only.</li>
+      </ul>
+      <p>The log has names of sessions and PCs, and paths. It never has what you or an agent wrote: no message, prompt, question, answer, note or key. An agent that does not report its status is logged only when it starts and exits.</p>
     </section>
 
     <section id="hooks">
