@@ -871,7 +871,7 @@ func (m *Model) askFarSessionIn(w oldWorktree, shell bool) tea.Cmd {
 
 	for _, name := range w.on.link.Snapshot().Agents {
 		if (name == config.Shell) == shell {
-			in := farIn{farAgent{i, name}, strings.TrimPrefix(w.path, w.on.server+":"), shell || w.user == ""}
+			in := farIn{farAgent{i, name}, strings.TrimPrefix(w.path, w.on.server+":")}
 			items = append(items, ui.Item{Label: name, Value: in})
 		}
 	}
@@ -977,48 +977,71 @@ func (m *Model) askFarDir(v farAgent) tea.Cmd {
 			return nil
 		})
 	}
-	p.done = func(dir string) tea.Cmd { return m.askFarTree(farIn{v, dir, v.name == config.Shell}) }
+	p.done = func(dir string) tea.Cmd { return m.askFarTree(farIn{v, dir}) }
 	m.prompt = p
 
 	return nil
 }
 
-// farIn is an agent of a server picked to start a new session in dir. alone says
-// that it gets no worktree of its own.
+// farIn is an agent of a server picked to start a new session in dir.
 type farIn struct {
 	farAgent
 
-	dir   string
-	alone bool
+	dir string
 }
 
 func (m *Model) askFarIn(v farIn) tea.Cmd {
 	return m.warnLoad(v.name == config.Shell, func() tea.Cmd { return m.askFarTree(v) })
 }
 
-// askFarTree asks whether a new session gets a worktree, then for its name.
+// askFarTree has the server look at the directory of a new session, then asks
+// what askWorktree does here: whether it gets a worktree, where another one works,
+// and its name.
 func (m *Model) askFarTree(v farIn) tea.Cmd {
 	l, server := m.links[v.i], m.cfg.Remotes[v.i].Name
 
 	a := remote.Action{Kind: remote.ActCreate, Agent: v.name, Dir: v.dir}
-	if v.alone {
-		return m.askFarName(l, server, a)
-	}
+	// The group is forgotten while no question is open.
+	_, a.Group = groupParts(m.newGroup)
+	typed, looking := m.lastKey, "looking at the directory on "+server+"…"
 
-	tree := a
-	tree.Worktree = true
-	m.confirm = &confirm{
-		question: "give this session a git worktree of its own?",
-		yes:      func() tea.Cmd { return m.askFarName(l, server, tree) },
-		no:       func() tea.Cmd { return m.askFarName(l, server, a) },
-	}
+	m.say(looking)
 
-	return nil
+	check := remote.Action{Kind: remote.ActCheck, Agent: v.name, Dir: v.dir}
+
+	return askServer(l, server, check, func(r remote.Result) tea.Cmd {
+		if r.Err != nil {
+			return nil
+		}
+
+		// A key could answer what they did not read.
+		if _, asking := m.statusAsk(); asking || !m.lastKey.Equal(typed) {
+			m.say("no session was created on " + server + ": you went on to something else")
+			return nil
+		}
+
+		if m.message == looking {
+			m.message = ""
+		}
+
+		other := remote.Label(r.Text)
+		if other == "" {
+			return m.askFarName(l, server, a)
+		}
+
+		tree := a
+		tree.Worktree = true
+		m.confirm = &confirm{
+			question: treeQuestion(other),
+			yes:      func() tea.Cmd { return m.askFarName(l, server, tree) },
+			no:       func() tea.Cmd { return m.askFarName(l, server, a) },
+		}
+
+		return nil
+	})
 }
 
 func (m *Model) askFarName(l *remote.Link, server string, a remote.Action) tea.Cmd {
-	_, a.Group = groupParts(m.newGroup)
-
 	label := "session name (empty: " + server + " picks one"
 	if a.Group != "" {
 		label += ", in " + a.Group

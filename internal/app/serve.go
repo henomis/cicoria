@@ -221,6 +221,8 @@ func (m *Model) asked(a *remote.Ask) tea.Cmd {
 
 			return nil
 		}
+	case remote.ActCheck:
+		return m.check(a)
 	case remote.ActUntree:
 		return m.untree(a)
 	default:
@@ -652,6 +654,33 @@ var (
 	errNoCommit = errors.New("no commit to count from")
 )
 
+func errNoAgent(name string) error {
+	return fmt.Errorf("no agent %q is configured on the server", name)
+}
+
+// check looks at the directory of a session a PC is about to ask for, as
+// askWorktree does here: the PC asks the user.
+func (m *Model) check(a *remote.Ask) tea.Cmd {
+	ad := m.adapter(a.Agent)
+	if ad == nil {
+		a.Reply(remote.Result{Err: errNoAgent(a.Agent)})
+		return nil
+	}
+
+	base, sharing := m.dir, m.sharing(ad)
+
+	return later(a, func(context.Context) func() remote.Result {
+		var other string
+
+		dir, err := resolveDir(base, a.Dir)
+		if err == nil {
+			other, _ = sharing(dir)
+		}
+
+		return func() remote.Result { return remote.Result{Text: other, Err: err} }
+	})
+}
+
 // create creates a session. Its worktree is made in the background: no other
 // PC gets in until that is over and the session is there.
 func (m *Model) create(a *remote.Ask) tea.Cmd {
@@ -667,7 +696,7 @@ func (m *Model) create(a *remote.Ask) tea.Cmd {
 
 	ad := m.adapter(a.Agent)
 	if ad == nil {
-		return refused(fmt.Errorf("no agent %q is configured on the server", a.Agent))
+		return refused(errNoAgent(a.Agent))
 	}
 
 	dir, err := resolveDir(m.dir, a.Dir)

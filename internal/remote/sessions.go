@@ -341,6 +341,7 @@ type Kind string
 const (
 	ActCreate    Kind = "create"    // Agent, Dir, Name ("" for a free one), Group, Worktree; no Session
 	ActComplete  Kind = "complete"  // Text, a directory typed in part; no Session
+	ActCheck     Kind = "check"     // Agent, Dir, before ActCreate; no Session
 	ActClose     Kind = "close"     // Queued: how many messages the user agreed to drop
 	ActRestart   Kind = "restart"   // Fresh: without the conversation it had
 	ActSend      Kind = "send"      // Text
@@ -408,7 +409,8 @@ type Result struct {
 	// ID is that of the session created.
 	ID string `json:"id,omitempty"`
 	// Text is what the user should know though it was done, or for ActComplete
-	// the directory as far as it is known, with Matches when it is not one.
+	// the directory as far as it is known, with Matches when it is not one. For
+	// ActCheck it names the session that works there already, if any.
 	Text    string   `json:"text,omitempty"`
 	Matches []string `json:"matches,omitempty"`
 	// Tree is a worktree that is still there, for the user to say what becomes

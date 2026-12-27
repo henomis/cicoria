@@ -330,7 +330,7 @@ func TestFarFilesLeftAlone(t *testing.T) {
 		}
 	}
 
-	if m.workingIn(m.dir, local) != nil || m.sharing(m.dir) == far || m.mixed(far.Adapter, "/x") != "" {
+	if other, _ := m.sharing(far.Adapter)(m.dir); m.workingIn(m.dir, local) != nil || other == far.Name || m.mixed(far.Adapter, "/x") != "" {
 		t.Error("its directory was taken for one here")
 	}
 
@@ -614,6 +614,59 @@ func TestFarCreated(t *testing.T) {
 
 		if shown := m.active == 1; shown == typed || m.goTo != "" {
 			t.Errorf("typed %v: shown %v, still to go %q", typed, shown, m.goTo)
+		}
+	}
+}
+
+// What the server says of the directory of a new session is asked about in its
+// group, unless the user went on to something else.
+func TestFarChecked(t *testing.T) {
+	const frameReply = 12
+
+	taken := &confirm{question: "take over?"}
+
+	for _, c := range []struct {
+		what, reply, question, prompt string
+		meanwhile                     func(m *Model)
+	}{
+		{what: "nobody there", reply: `{"n":1}`, prompt: "in api"},
+		{what: "another agent there", reply: `{"n":1,"text":"o\u001b[1mne"}`, question: "one already works in this repository: give"},
+		{what: "refused", reply: `{"n":1,"refused":"/x does not exist"}`},
+		{what: "a key", reply: `{"n":1,"text":"one"}`, meanwhile: func(m *Model) { m.noteKey(time.Now()) }},
+		{what: "a question", reply: `{"n":1}`, question: "take over?", meanwhile: func(m *Model) { m.confirm = taken }},
+	} {
+		b, _ := newBox(t)
+		m := b.m
+		b.say()
+
+		m.lastKey = time.Now().Add(-time.Second)
+		m.newGroup = farGroup("box", "api")
+		cmd := m.askFarTree(farIn{farAgent{0, "claude"}, "~/x"})
+		m.newGroup = "" // as handleKey does
+
+		b.heard(`"kind":"check"`)
+
+		if c.meanwhile != nil {
+			c.meanwhile(m)
+		}
+
+		b.write(keep.AppendFrame(nil, frameReply, []byte(c.reply)))
+
+		msg, _ := cmd().(actedMsg)
+		m.acted(msg)
+
+		question, asked := "", ""
+		if m.confirm != nil {
+			question = m.confirm.question
+		}
+
+		if m.prompt != nil {
+			asked = m.prompt.input.Prompt
+		}
+
+		if (question != "") != (c.question != "") || !strings.HasPrefix(question, c.question) ||
+			(asked != "") != (c.prompt != "") || !strings.Contains(asked, c.prompt) {
+			t.Errorf("%s: it asks %q, and for %q", c.what, question, asked)
 		}
 	}
 }

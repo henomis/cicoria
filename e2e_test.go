@@ -5038,18 +5038,24 @@ func (w *workspace) git(before string) {
 	w.env = append(slices.Clone(w.env), "PATH="+bin+":"+os.Getenv("PATH"))
 }
 
-// create creates a session on box in the repo that dir is completed to, unless it
-// ends with a slash, with a
-// worktree of its own when tree is y.
-func (w *workspace) create(dir, name, tree string) {
+// startOn asks for a new session for an agent on box, up to its directory.
+func (w *workspace) startOn(agent string) {
 	w.t.Helper()
 	w.prefix('c')
 	w.see("new session on ›", "This PC")
 	w.line("box")
 	w.see("agent on box ›")
-	w.line("claude")
-	w.see("claude in directory on box: ")
+	w.line(agent)
+	w.see(agent + " in directory on box: ")
 	w.tm.SendKey(uv.Key{Code: 'u', Mod: uv.ModCtrl})
+}
+
+// create creates a session on box in the repo that dir is completed to, unless it
+// ends with a slash. tree answers whether it gets a worktree of its own, and is
+// empty where no other agent works: then that is not asked.
+func (w *workspace) create(dir, name, tree string) {
+	w.t.Helper()
+	w.startOn("claude")
 	w.typeText(dir)
 
 	if !strings.HasSuffix(dir, "/") {
@@ -5058,8 +5064,12 @@ func (w *workspace) create(dir, name, tree string) {
 
 	w.see("/repo/")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.see("a git worktree of its own?")
-	w.typeText(tree)
+
+	if tree != "" {
+		w.see("already works in this repository: give this session a worktree of its own?")
+		w.typeText(tree)
+	}
+
 	w.see("session name (empty: box picks one")
 	w.line(name)
 	w.see(name+" · claude · idle", "box:", "main.go")
@@ -5089,7 +5099,7 @@ func TestRemotePanel(t *testing.T) {
 	w.launch(170, 40)
 	w.see("box: connected", "▾ box", "claude-1 · claude · idle")
 
-	w.create(srv.dir+"/re", "far", "n")
+	w.create(srv.dir+"/re", "far", "")
 	w.line("pwd")
 	w.see("in " + repo)
 
@@ -5208,6 +5218,71 @@ func TestRemotePanel(t *testing.T) {
 	}
 }
 
+// A session on a server is offered a worktree as one here is: only where another
+// agent works, in a repository with a commit. A directory that is not there is
+// said before anything else is asked.
+func TestRemoteTreeQuestion(t *testing.T) {
+	w, srv := newBox(t)
+	repo, bare := filepath.Join(srv.dir, "repo"), filepath.Join(srv.dir, "bare")
+
+	if out, err := exec.Command("git", "init", "-q", bare).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+
+	stop := srv.serve()
+
+	w.launch(200, 40)
+	w.see("box: connected")
+
+	const question = "far already works in this repository: give this session a worktree of its own?"
+
+	// start gives the directory, and waits for what is asked then.
+	start := func(agent, dir, asked string) {
+		t.Helper()
+		w.startOn(agent)
+		w.line(dir)
+		w.see(asked)
+
+		if screen := w.tm.String(); asked != question && strings.Contains(screen, "a worktree of its own?") {
+			t.Errorf("%s in %s was offered a worktree:\n%s", agent, dir, screen)
+		}
+	}
+
+	const name = "session name (empty: box picks one"
+
+	start("claude", repo+"/nowhere", "nowhere does not exist")
+
+	if screen := w.tm.String(); strings.Contains(screen, name) {
+		t.Errorf("a name was asked for:\n%s", screen)
+	}
+
+	start("claude", bare, name)
+	w.line("one")
+	w.see("one · claude · idle")
+	start("claude", bare, name)
+	w.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+	w.gone(name)
+
+	start("shell", repo, name)
+	w.line("sh")
+	w.see("sh · shell")
+	start("claude", repo, name)
+	w.line("far")
+	w.see("far · claude · idle")
+
+	start("shell", repo, name)
+	w.tm.SendKey(uv.Key{Code: uv.KeyEsc})
+	w.gone(name)
+	start("claude", repo, question)
+	w.typeText("y")
+	w.see(name)
+	w.line("tree")
+	w.see("tree · claude · idle")
+
+	w.quit()
+	stop(syscall.SIGTERM)
+}
+
 // The files and the git state of a session of a server are shown as those of one
 // here, and are the server's though this PC has the same directory.
 func TestRemoteFiles(t *testing.T) {
@@ -5260,7 +5335,7 @@ func TestRemoteFiles(t *testing.T) {
 	w.env = append(w.env, "HOME="+here)
 	w.launch(170, 40)
 	w.see("box: connected")
-	w.create("~/other/re", "far", "n")
+	w.create("~/other/re", "far", "")
 	w.see("box:~/other/repo", "Files · repo", "working tree clean")
 
 	find := func(name string) {
@@ -5423,6 +5498,8 @@ func TestRemoteWork(t *testing.T) {
 
 	w.launch(240, 40)
 	w.see("box: connected")
+	// A worktree is offered only where another agent works.
+	w.create(srv.dir+"/re", "base", "")
 	w.create(srv.dir+"/re", "tree", "y")
 	w.line("edit notes.txt")
 	w.see("Changes (1)")
@@ -5446,7 +5523,7 @@ func TestRemoteWork(t *testing.T) {
 	pc.see("take over box? in use by ")
 	pc.typeText("y")
 	pc.see("tree")
-	pc.prefix('2')
+	pc.prefix('3')
 	pc.see("tree · claude · idle", "Changes (1)")
 	pc.prefix('d')
 	pc.see("1 note(s)", "*", "+hello from the agent")

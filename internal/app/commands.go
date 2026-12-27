@@ -644,25 +644,30 @@ func (m *Model) askDirNow(a agent.Adapter, card *session.Card) tea.Cmd {
 // The session of a card of the backlog is always offered one, which enter
 // takes: a card is work of its own.
 func (m *Model) askWorktree(a agent.Adapter, dir string, card *session.Card) tea.Cmd {
-	other := m.sharing(dir)
-	// A worktree starts from a commit.
-	if _, ok := git.Head(dir); other == nil && card == nil || !ok || isShell(a) {
+	other, ok := m.sharing(a)(dir)
+	if other == "" && card == nil || !ok {
 		return m.askName(a, dir, false, card)
 	}
 
-	question := "give this session a worktree of its own?"
-	if other != nil {
-		question = other.Name + " already works in this repository: " + question
-	}
-
 	m.confirm = &confirm{
-		question: question,
+		question: treeQuestion(other),
 		yes:      func() tea.Cmd { return m.askName(a, dir, true, card) },
 		no:       func() tea.Cmd { return m.askName(a, dir, false, card) },
 		yesFirst: card != nil,
 	}
 
 	return nil
+}
+
+// treeQuestion offers a worktree to a new session, where the session called other
+// works, if any.
+func treeQuestion(other string) string {
+	question := "give this session a worktree of its own?"
+	if other != "" {
+		question = other + " already works in this repository: " + question
+	}
+
+	return question
 }
 
 // isShell tells the plain shell from an agent: it is a way to run a command
@@ -677,25 +682,41 @@ func isACP(a agent.Adapter) bool {
 	return ok
 }
 
-// sharing returns a session that works in the git work tree of dir, if any.
-// A shell is not one.
-func (m *Model) sharing(dir string) *session.Session {
-	root, ok := git.Root(dir)
-	if !ok {
-		return nil
-	}
+// sharing returns what tells whether a new session for an agent can get a git
+// worktree instead of working in dir, and the name of the session that works in
+// the work tree of dir, if any. A shell gets none, and is not one that works. It
+// is called in Update; what it returns runs git, and may be called elsewhere.
+func (m *Model) sharing(a agent.Adapter) func(dir string) (other string, ok bool) {
+	type at struct{ name, dir string }
+
+	var sessions []at
 
 	for _, s := range m.local() {
-		if isShell(s.Adapter) {
-			continue
-		}
-
-		if r, isRepo := git.Root(s.Dir); isRepo && r == root {
-			return s
+		if !isShell(s.Adapter) {
+			sessions = append(sessions, at{s.Name, s.Dir})
 		}
 	}
 
-	return nil
+	return func(dir string) (other string, ok bool) {
+		if isShell(a) {
+			return "", false
+		}
+
+		// A worktree starts from a commit.
+		if _, ok = git.Head(dir); !ok {
+			return "", false
+		}
+
+		root, _ := git.Root(dir)
+
+		for _, s := range sessions {
+			if r, isRepo := git.Root(s.dir); isRepo && r == root {
+				return s.name, true
+			}
+		}
+
+		return "", true
+	}
 }
 
 var notSlug = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
