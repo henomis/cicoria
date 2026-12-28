@@ -305,6 +305,16 @@ func askInfo(sock string) (Info, error) {
 
 const infoTimeout = time.Second
 
+// ResetTerminal puts the terminal back after a connection that dropped
+// before the client on the other side could.
+func ResetTerminal() {
+	fmt.Print(reset)
+	DropInput()
+}
+
+// DropInput throws away what was typed and not read yet.
+func DropInput() { _ = flushInput(os.Stdin.Fd()) }
+
 // busy is the holder's answer when another terminal has the screen.
 type busy struct{ by string }
 

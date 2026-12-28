@@ -20,6 +20,9 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
+
+	"github.com/henomis/cicoria/internal/keep"
 )
 
 // remoteScript runs cicoria on the server. A command given to ssh does not
@@ -32,6 +35,15 @@ const remoteScript = `PATH="$PATH:$HOME/.local/bin"; exec cicoria "$@"`
 
 // notFound is the status of a shell that did not find the command.
 const notFound = 127
+
+// sshFailed is the status of ssh when the connection failed or dropped.
+const sshFailed = 255
+
+// retryWait is the wait before connecting again after a drop.
+//
+// shortcut: always the same, make it grow when a server that stays down for
+// long is a problem.
+const retryWait = 5 * time.Second
 
 // remoteTarget splits "[user@]server:path" as scp does: a colon with no
 // slash before it. A path in the home on the server comes back with "./" in
@@ -68,33 +80,69 @@ func remoteCommand(args ...string) string {
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// openRemote opens the workspace at path on host, kept alive there.
+// openRemote opens the workspace at path on host, kept alive there. A
+// connection that drops is made again until ctrl+c, which is not caught.
 func openRemote(host, path string) error {
 	if os.Getenv("CICORIA_SESSION") != "" {
 		return errors.New("a workspace on another machine does not open from inside a cicoria session")
 	}
 
-	// A shared connection uses the ServerAlive settings of its master, and a
-	// dead link would go unnoticed: hence ControlPath=none. The "--" keeps a
-	// host that starts with "-" from being read as an option.
-	cmd := exec.Command("ssh", "-t", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
-		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-		"--", host, remoteCommand("-keep", "--", path))
-	cmd.Stdin = os.Stdin
+	out := &output{}
 
-	return runSSH(cmd, host)
+	for {
+		before := out.n
+
+		// A shared connection uses the ServerAlive settings of its master, and a
+		// dead link would go unnoticed: hence ControlPath=none. The "--" keeps a
+		// host that starts with "-" from being read as an option.
+		cmd := exec.Command("ssh", "-t", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
+			"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+			"--", host, remoteCommand("-keep", "--", path))
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, os.Stderr
+
+		err := cmd.Run()
+
+		// With nothing from the server so far, the login never worked.
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != sshFailed || out.n == 0 {
+			return endSSH(err, host)
+		}
+
+		// A retry that never connected left nothing to put back.
+		if out.n > before {
+			keep.ResetTerminal()
+		}
+
+		fmt.Fprintf(os.Stderr, "cicoria: the connection to %s was lost. Trying again in %d seconds, ctrl+c stops.\n",
+			host, retryWait/time.Second)
+		time.Sleep(retryWait)
+
+		// Keys typed during the wait must not answer the takeover question.
+		keep.DropInput()
+	}
+}
+
+// output is the terminal, counting what came from the server. That is how a
+// connection that dropped is told from a login that never worked.
+type output struct{ n int }
+
+func (o *output) Write(p []byte) (int, error) {
+	o.n += len(p)
+
+	return os.Stdout.Write(p)
 }
 
 // listRemote is "cicoria ls HOST": what is kept alive on host.
 func listRemote(host string) error {
-	return runSSH(exec.Command("ssh", "-o", "ConnectTimeout=10", "--", host, remoteCommand("ls")), host)
-}
-
-// runSSH runs cmd on the terminal. A status other than 0 becomes cicoria's own.
-func runSSH(cmd *exec.Cmd, host string) error {
+	cmd := exec.Command("ssh", "-o", "ConnectTimeout=10", "--", host, remoteCommand("ls"))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 
-	err := cmd.Run()
+	return endSSH(cmd.Run(), host)
+}
+
+// endSSH ends cicoria as ssh ended, with err: a status other than 0 becomes
+// cicoria's own.
+func endSSH(err error, host string) error {
 	if errors.Is(err, exec.ErrNotFound) {
 		return errors.New("ssh is not installed on this machine")
 	}

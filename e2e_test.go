@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -4341,4 +4343,176 @@ func TestKeepAlive(t *testing.T) {
 	}
 
 	w.quit()
+}
+
+// fakeSSH stands in for ssh: the server is this machine, with the test's
+// home. It fails once, saying nothing, when the file "silent" is there, and
+// a remote client that is killed is a connection that dropped.
+//
+// The remote cicoria needs a terminal on its output, which ssh -t gives it:
+// here it gets the test's own, and one byte goes through ssh's output.
+const fakeSSH = `#!/bin/sh
+opts=" "
+while [ "$1" != -- ]; do
+  [ $# -gt 0 ] || { echo "no -- before the host"; exit 64; }
+  opts="$opts$1 "
+  shift
+done
+[ "$2" = me@server ] || { echo "host $2"; exit 64; }
+cd "$HOME" || exit 64
+echo "$opts" >> attempts
+[ -e silent ] && rm silent && exit 255
+case "$3" in
+  *"'-keep'"*) ;;
+  *) exec sh -c "$3" ;;
+esac
+case "$opts" in
+  *" -t "*" ControlPath=none "*) ;;
+  *) echo "options $opts"; exit 64 ;;
+esac
+printf '\r'
+tty=$(stty -g)
+sh -c "echo \$\$ > client.pid; $3" > /dev/tty
+status=$?
+stty "$tty"
+[ $status = 137 ] && exit 255
+exit $status
+`
+
+// A workspace on a server opens over ssh, detaches with ctrl+a D and is
+// listed there. A connection that drops is made again until ctrl+c; one that
+// never worked is not.
+func TestRemote(t *testing.T) {
+	w := newWorkspace(t)
+	home := filepath.Dir(w.dir)
+	local := filepath.Join(home, ".local", "bin")
+	settings := filepath.Join(home, ".config", "cicoria")
+
+	must := func(err error) {
+		t.Helper()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(local, 0o755))
+	must(os.MkdirAll(settings, 0o755))
+	must(os.MkdirAll(filepath.Join(home, "bin"), 0o755))
+	must(os.WriteFile(filepath.Join(home, "bin", "ssh"), []byte(fakeSSH), 0o755))
+	must(os.Rename(filepath.Join(home, "config.toml"), filepath.Join(settings, "config.toml")))
+	// The PATH set here keeps out a cicoria installed on this machine.
+	must(os.WriteFile(filepath.Join(home, ".profile"), []byte("PATH=/usr/bin:/bin\n"), 0o600))
+
+	// Moved, not linked: the holder runs from this path, and stopHeld looks for it.
+	bin := filepath.Join(local, "cicoria")
+	must(os.Rename(w.bin, bin))
+	w.bin = bin
+	w.env = append(w.env, "CICORIA_BIN="+bin, "HOME="+home, "XDG_CONFIG_HOME=",
+		"PATH="+filepath.Join(home, "bin")+":/usr/bin:/bin")
+
+	t.Cleanup(func() { stopHeld(t, w.bin) })
+
+	open := func() {
+		t.Helper()
+
+		cmd := exec.Command(w.bin, "me@server:project")
+		cmd.Env = w.env
+
+		tm, err := term.Start(cmd, 140, 40)
+		must(err)
+
+		w.tm = tm
+
+		t.Cleanup(func() { _ = tm.Close() })
+	}
+	attempts := func(want int) {
+		t.Helper()
+
+		data, _ := os.ReadFile(filepath.Join(home, "attempts"))
+		if got := strings.Count(string(data), "\n"); got != want {
+			t.Fatalf("ssh ran %d times, want %d; screen:\n%s", got, want, w.tm.String())
+		}
+	}
+	silent := filepath.Join(home, "silent")
+	drop := func() {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Join(home, "client.pid"))
+		must(err)
+
+		pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+		must(err)
+		must(syscall.Kill(pid, syscall.SIGKILL))
+		// The workspace leaves the screen: the terminal was put back.
+		w.gone("claude-1 · claude · idle")
+	}
+
+	// A login that never works ends with the status of ssh.
+	must(os.WriteFile(silent, nil, 0o600))
+	open()
+	w.done()
+
+	var exit *exec.ExitError
+	if err := w.tm.Err(); !errors.As(err, &exit) || exit.ExitCode() != 255 {
+		t.Fatalf("a failed login ended with %v, want status 255", err)
+	}
+
+	attempts(1)
+
+	// ctrl+a D ends it well, with no reconnect.
+	open()
+	w.see("claude-1 · claude · idle", "agent ready")
+	w.prefix('D')
+	w.done()
+	w.see("cicoria is still running")
+
+	if err := w.tm.Err(); err != nil {
+		t.Fatalf("a detach ended with %v", err)
+	}
+
+	attempts(2)
+
+	ls := exec.Command(w.bin, "ls", "me@server")
+	ls.Env = w.env
+
+	out, err := ls.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "~/project") || !strings.Contains(string(out), "detached since ") {
+		t.Fatalf("ls me@server: %v\n%s", err, out)
+	}
+
+	attempts(3)
+
+	// After a drop, an attempt that says nothing is followed by another.
+	open()
+	w.see("claude-1 · claude · idle")
+	must(os.WriteFile(silent, nil, 0o600))
+	drop()
+	w.see("the connection to me@server was lost")
+	w.line("early")
+
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if _, err = os.Stat(silent); err != nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("no new attempt after a drop; screen:\n%s", w.tm.String())
+		}
+	}
+
+	w.see("claude-1 · claude · idle")
+	attempts(6)
+	w.line("back")
+	w.see("got back")
+
+	// What was typed during the wait went nowhere.
+	if screen := w.tm.String(); strings.Contains(screen, "got early") {
+		t.Fatalf("keys typed during the wait reached the server:\n%s", screen)
+	}
+
+	// ctrl+c while it waits ends it.
+	drop()
+	w.tm.SendKey(uv.Key{Code: 'c', Mod: uv.ModCtrl})
+	w.done()
+	attempts(6)
 }
