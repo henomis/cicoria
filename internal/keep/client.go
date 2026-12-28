@@ -58,6 +58,13 @@ const (
 // workspace's holder, starting one with args when there is none, and
 // returns cicoria's exit status.
 func Attach(dir string, args []string) (int, error) {
+	again := "cicoria -keep in " + dir
+	if remote := os.Getenv(EnvRemote); remote != "" {
+		again = "cicoria " + remote
+		// The holder and its agents may be started from here.
+		_ = os.Unsetenv(EnvRemote)
+	}
+
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return 1, err
@@ -131,7 +138,7 @@ func Attach(dir string, args []string) (int, error) {
 	case detachTakeover:
 		fmt.Println("cicoria was taken over by another terminal; it is still running.")
 	case detachAsked:
-		fmt.Printf("cicoria is still running. Run cicoria -keep in %s to see it again.\n", dir)
+		fmt.Printf("cicoria is still running. Run %s to see it again.\n", again)
 	}
 
 	return status, err

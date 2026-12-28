@@ -68,9 +68,10 @@ func remoteTarget(arg string) (host, path string, ok bool) {
 	return host, path, true
 }
 
-// remoteCommand is the one string ssh hands to the login shell there.
-func remoteCommand(args ...string) string {
-	cmd := "exec sh -lc " + quote(remoteScript) + " cicoria"
+// remoteCommand is the one string ssh hands to the login shell there. The
+// cicoria there is told remote, what the user typed here.
+func remoteCommand(remote string, args ...string) string {
+	cmd := "exec env " + quote(keep.EnvRemote+"="+remote) + " sh -lc " + quote(remoteScript) + " cicoria"
 	for _, a := range args {
 		cmd += " " + quote(a)
 	}
@@ -80,9 +81,11 @@ func remoteCommand(args ...string) string {
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// openRemote opens the workspace at path on host, kept alive there. A
-// connection that drops is made again until ctrl+c, which is not caught.
-func openRemote(host, path string) error {
+// openRemote opens the workspace that arg names on a server, kept alive there.
+// A connection that drops is made again until ctrl+c, which is not caught.
+func openRemote(arg string) error {
+	host, path, _ := remoteTarget(arg)
+
 	if os.Getenv("CICORIA_SESSION") != "" {
 		return errors.New("a workspace on another machine does not open from inside a cicoria session")
 	}
@@ -97,7 +100,7 @@ func openRemote(host, path string) error {
 		// host that starts with "-" from being read as an option.
 		cmd := exec.Command("ssh", "-t", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
 			"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-			"--", host, remoteCommand("-keep", "--", path))
+			"--", host, remoteCommand(arg, "-keep", "--", path))
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, os.Stderr
 
 		err := cmd.Run()
@@ -134,7 +137,7 @@ func (o *output) Write(p []byte) (int, error) {
 
 // listRemote is "cicoria ls HOST": what is kept alive on host.
 func listRemote(host string) error {
-	cmd := exec.Command("ssh", "-o", "ConnectTimeout=10", "--", host, remoteCommand("ls"))
+	cmd := exec.Command("ssh", "-o", "ConnectTimeout=10", "--", host, remoteCommand(host, "ls"))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 
 	return endSSH(cmd.Run(), host)

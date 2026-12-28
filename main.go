@@ -297,12 +297,12 @@ func run(args []string) error {
 		keepSet = keepSet || f.Name == "keep"
 	})
 
-	if host, path, ok := remoteTarget(flags.Arg(0)); ok && flags.NArg() == 1 {
+	if _, _, ok := remoteTarget(flags.Arg(0)); ok && flags.NArg() == 1 {
 		if err := remoteFlags(flags.Arg(0), configSet, keepSet && !*keepAlive); err != nil {
 			return err
 		}
 
-		return openRemote(host, path)
+		return openRemote(flags.Arg(0))
 	}
 
 	dir, err := workspaceDir(flags.Args())

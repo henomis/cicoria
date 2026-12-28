@@ -4285,7 +4285,7 @@ func TestKeepAlive(t *testing.T) {
 	// (c) ctrl+a D gives the terminal back and leaves cicoria running.
 	w.prefix('D')
 	w.done()
-	w.see("cicoria is still running")
+	w.see("cicoria is still running. Run cicoria -keep in ")
 
 	if w.keepSocket() == "" {
 		t.Fatal("the holder went with a detach")
@@ -4476,7 +4476,15 @@ func TestRemote(t *testing.T) {
 	w.see("claude-1 · claude · idle", "agent ready")
 	w.prefix('D')
 	w.done()
-	w.see("cicoria is still running")
+	w.see("cicoria is still running. Run cicoria me@server:project to see it again.")
+
+	// The variable that says so stops at the client.
+	holder, _ := exec.Command("pgrep", "-f", w.bin+" keep").Output()
+	for _, pid := range strings.Fields(string(holder)) {
+		if env, _ := os.ReadFile("/proc/" + pid + "/environ"); strings.Contains(string(env), "CICORIA_REMOTE=") {
+			t.Fatal("the holder has CICORIA_REMOTE")
+		}
+	}
 
 	if err := w.tm.Err(); err != nil {
 		t.Fatalf("a detach ended with %v", err)

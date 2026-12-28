@@ -66,18 +66,20 @@ func TestRemoteCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fake := "#!/bin/sh\nprintf '%s\\n' \"$@\"\n"
+	fake := "#!/bin/sh\nprintf '%s\\n' \"$CICORIA_REMOTE\" \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "cicoria"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
+	const remote = "me@server:it's $(echo no)"
+
 	args := []string{"-keep", "--", "./a b", "./it's", "./$(echo no)", "-dash", "./odd:name"}
-	cmd := exec.Command("sh", "-c", remoteCommand(args...))
+	cmd := exec.Command("sh", "-c", remoteCommand(remote, args...))
 
 	cmd.Env = append(os.Environ(), "HOME="+home)
 
 	out, err := cmd.CombinedOutput()
-	if want := strings.Join(args, "\n") + "\n"; err != nil || string(out) != want {
+	if want := remote + "\n" + strings.Join(args, "\n") + "\n"; err != nil || string(out) != want {
 		t.Errorf("got %q, %v, want %q", out, err, want)
 	}
 }
