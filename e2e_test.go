@@ -4258,8 +4258,20 @@ func TestKeepAlive(t *testing.T) {
 		t.Fatalf("ls while held:\n%s", out)
 	}
 
-	// (b) A second terminal asks, and on yes the first one ends.
+	// (b) A second terminal asks: ctrl+c ends it with a status, not a signal,
+	// which ssh would report as a dropped connection.
 	first := w.tm
+	w.launchKeep()
+	w.see("Take it over?")
+	w.tm.SendKey(uv.Key{Code: 'c', Mod: uv.ModCtrl})
+	w.done()
+
+	var exit *exec.ExitError
+	if err := w.tm.Err(); !errors.As(err, &exit) || exit.ExitCode() != 130 {
+		t.Fatalf("ctrl+c at the question ended with %v, want status 130", err)
+	}
+
+	// On yes the first one ends.
 	w.launchKeep()
 	w.see("Take it over?")
 	w.line("y")

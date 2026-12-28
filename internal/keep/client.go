@@ -41,6 +41,9 @@ import (
 const reset = "\x1b[?2026l\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l" +
 	"\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[?25h\x1b[0m\x1b[23;0t"
 
+// interrupted is the status of a program that ctrl+c ended, as shells have it.
+const interrupted = 130
+
 const pushTitle = "\x1b[22;0t"
 
 const (
@@ -93,10 +96,7 @@ func Attach(dir string, args []string) (int, error) {
 	for errors.As(err, &b) {
 		_ = term.Restore(in, state)
 
-		fmt.Printf("cicoria is open in another terminal (%s). Take it over? [y/N] ", b.by)
-
-		answer, _ := stdin.ReadString('\n')
-		if a := strings.TrimSpace(strings.ToLower(answer)); a != "y" && a != "yes" {
+		if !askTakeover(stdin, b.by) {
 			return 0, nil
 		}
 
@@ -135,6 +135,32 @@ func Attach(dir string, args []string) (int, error) {
 	}
 
 	return status, err
+}
+
+// askTakeover asks whether to take cicoria over from the terminal by.
+// ctrl+c ends the client with a status: over SSH, a death by signal would
+// look like a dropped connection.
+func askTakeover(stdin *bufio.Reader, by string) bool {
+	intr := make(chan os.Signal, 1)
+	signal.Notify(intr, os.Interrupt)
+
+	go func() {
+		if _, ok := <-intr; ok {
+			fmt.Println()
+			os.Exit(interrupted)
+		}
+	}()
+
+	fmt.Printf("cicoria is open in another terminal (%s). Take it over? [y/N] ", by)
+
+	answer, _ := stdin.ReadString('\n')
+
+	signal.Stop(intr)
+	close(intr)
+
+	answer = strings.TrimSpace(strings.ToLower(answer))
+
+	return answer == "y" || answer == "yes"
 }
 
 // relay copies the terminal to the holder and back until the holder says

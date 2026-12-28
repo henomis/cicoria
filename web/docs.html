@@ -621,9 +621,9 @@ and add a test for it.</pre>
       <h3 id="remote">On another machine</h3>
       <p><code>cicoria me@server:src/app</code> opens a workspace on a server over SSH, always with keep-alive on. Run it again to see the workspace again. <code>cicoria ls me@server</code> lists what is kept alive there.</p>
       <ul>
-        <li>The server needs cicoria, in a version that has <code>-keep</code>, and your agents. cicoria there uses its own settings, so <code>-config</code> and <code>-keep=false</code> are refused.</li>
+        <li>The server needs your agents, and cicoria in a version that has <code>-keep</code>. cicoria must be in <code>~/.local/bin</code>, or on the <code>PATH</code> that <code>~/.profile</code> sets. cicoria there uses its own settings, so <code>-config</code> and <code>-keep=false</code> are refused.</li>
         <li>cicoria there gets what <code>~/.profile</code> sets, but not what only <code>~/.bashrc</code> or <code>~/.zshrc</code> sets, such as nvm. To use an agent found only that way, add its directory to the <code>PATH</code> in <code>~/.profile</code> on the server.</li>
-        <li>When the link drops, cicoria notices within about a minute and connects again by itself, and may then ask whether to take the screen over: answer <kbd>y</kbd>. It waits 5 seconds before each try, and <kbd>ctrl+c</kbd> during that wait stops it. Keys typed during the wait are thrown away.</li>
+        <li>When the link drops, cicoria notices within about a minute and connects again by itself, and may then ask whether to take the screen over: answer <kbd>y</kbd>. It waits 5 seconds before each try, and <kbd>ctrl+c</kbd> during that wait stops it. Keys typed during the wait are thrown away. If you log in with a password, <code>ssh</code> asks for it again each time.</li>
       </ul>
     </section>
 
