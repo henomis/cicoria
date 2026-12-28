@@ -1,0 +1,114 @@
+// Copyright 2026 Simone Vellei
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// remoteScript runs cicoria on the server. A command given to ssh does not
+// get the PATH of a login shell, so sh runs as one (-l), and the installer's
+// directory is added.
+//
+// shortcut: what only ~/.bashrc or ~/.zshrc sets, such as nvm, is not seen;
+// run the user's own shell when someone needs it.
+const remoteScript = `PATH="$PATH:$HOME/.local/bin"; exec cicoria "$@"`
+
+// notFound is the status of a shell that did not find the command.
+const notFound = 127
+
+// remoteTarget splits "[user@]server:path" as scp does: a colon with no
+// slash before it. A path in the home on the server comes back with "./" in
+// front, so that the cicoria there never takes it for a remote one.
+//
+// shortcut: no IPv6 address in brackets, add it when someone needs one that
+// ~/.ssh/config cannot name.
+func remoteTarget(arg string) (host, path string, ok bool) {
+	host, path, ok = strings.Cut(arg, ":")
+	if !ok || host == "" || strings.Contains(host, "/") {
+		return "", "", false
+	}
+
+	if path == "~" {
+		path = ""
+	}
+
+	if rest, home := strings.CutPrefix(path, "~/"); home || !strings.HasPrefix(path, "/") {
+		path = "./" + rest
+	}
+
+	return host, path, true
+}
+
+// remoteCommand is the one string ssh hands to the login shell there.
+func remoteCommand(args ...string) string {
+	cmd := "exec sh -lc " + quote(remoteScript) + " cicoria"
+	for _, a := range args {
+		cmd += " " + quote(a)
+	}
+
+	return cmd
+}
+
+func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// openRemote opens the workspace at path on host, kept alive there.
+func openRemote(host, path string) error {
+	if os.Getenv("CICORIA_SESSION") != "" {
+		return errors.New("a workspace on another machine does not open from inside a cicoria session")
+	}
+
+	// A shared connection uses the ServerAlive settings of its master, and a
+	// dead link would go unnoticed: hence ControlPath=none. The "--" keeps a
+	// host that starts with "-" from being read as an option.
+	cmd := exec.Command("ssh", "-t", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
+		"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+		"--", host, remoteCommand("-keep", "--", path))
+	cmd.Stdin = os.Stdin
+
+	return runSSH(cmd, host)
+}
+
+// listRemote is "cicoria ls HOST": what is kept alive on host.
+func listRemote(host string) error {
+	return runSSH(exec.Command("ssh", "-o", "ConnectTimeout=10", "--", host, remoteCommand("ls")), host)
+}
+
+// runSSH runs cmd on the terminal. A status other than 0 becomes cicoria's own.
+func runSSH(cmd *exec.Cmd, host string) error {
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrNotFound) {
+		return errors.New("ssh is not installed on this machine")
+	}
+
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return err
+	}
+
+	if exit.ExitCode() == notFound {
+		fmt.Fprintf(os.Stderr, "cicoria: cicoria was not found on %s: install it there first\n", host)
+	}
+
+	os.Exit(exit.ExitCode())
+
+	return nil
+}
