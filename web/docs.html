@@ -137,10 +137,12 @@
       <h2>Run it</h2>
       <pre>cicoria                              <span class="c"># a workspace on the current directory</span>
 cicoria ~/src/app                    <span class="c"># or on another one</span>
+cicoria me@server:src/app            <span class="c"># or on another machine, over SSH</span>
 cicoria -config ./my.toml ~/src/app  <span class="c"># with another settings file</span>
 cicoria -version                     <span class="c"># which version this is</span>
 cicoria -keep                        <span class="c"># keep cicoria running when the terminal closes</span></pre>
       <p>The first time, one session starts with the default agent. When that agent is not installed, cicoria asks which agent to start instead: the installed ones come first, and the others are marked <code>not found</code>. <kbd>esc</kbd> leaves the workspace empty, and <kbd>ctrl+a</kbd> <kbd>c</kbd> starts a session later. Everything you type goes to the agent on screen. To talk to cicoria instead, press the prefix, <kbd>ctrl+a</kbd>, then a command key. Clicks in a panel select it, clicks in the agent pane go to the agent, and the wheel scrolls what is under it.</p>
+      <p><code>cicoria me@server:src/app</code> opens <code>src/app</code> in your home on the server, and <code>me@server:/srv/app</code> opens <code>/srv/app</code>. See <a href="#remote">On another machine</a>.</p>
       <p>The binary has a second command, <code>cicoria hook</code>, which the agents' hooks call. You never run it yourself; see <a href="#hooks">How status is known</a>.</p>
     </section>
 
@@ -598,7 +600,7 @@ and add a test for it.</pre>
       <h2>Keep alive</h2>
       <p>With keep-alive on, closing the terminal or losing the SSH link leaves cicoria and its agents running. Turn it on for one run with <code>cicoria -keep [dir]</code>, or for every run with <code>keep_alive = true</code> in the <a href="#configure">settings</a>. <code>cicoria -keep=false</code> turns it off for one run when <code>keep_alive = true</code>. If a cicoria is kept alive in the same directory, it asks whether to open a second one.</p>
       <ul>
-        <li>Run <code>cicoria -keep</code> again in the same directory to see it again. Over SSH, <code>ssh -t user@host cicoria -keep /dir</code> does it in one step. With <code>keep_alive = true</code>, plain <code>cicoria</code> does too.</li>
+        <li>Run <code>cicoria -keep</code> again in the same directory to see it again. With <code>keep_alive = true</code>, plain <code>cicoria</code> does too.</li>
         <li>When another terminal has it, cicoria asks whether to take the screen over. The other terminal is let go.</li>
         <li><kbd>ctrl+a</kbd> <kbd>D</kbd> detaches: it gives the terminal back and leaves cicoria running.</li>
         <li><kbd>ctrl+a</kbd> <kbd>q</kbd> quits, and stops the agents.</li>
@@ -607,7 +609,7 @@ and add a test for it.</pre>
       <p><code>cicoria ls</code> lists the cicorias kept alive on this machine, one line each. Each line shows the directory, and the terminal that has it, or since when no terminal has had it:</p>
       <pre>~/proj    attached: pts/4 on laptop since 14:02
 ~/other   detached since 13:40</pre>
-      <p>To open a workspace folder named <code>ls</code>, run <code>cicoria ./ls</code>.</p>
+      <p>To open a workspace folder named <code>ls</code>, run <code>cicoria ./ls</code>. A folder with a colon in its name needs <code>./</code> in front too, or cicoria takes it for a server.</p>
       <p>Good to know:</p>
       <ul>
         <li>Queued messages still go out while no terminal is attached. Pause a queue before you detach if it should wait.</li>
@@ -615,6 +617,13 @@ and add a test for it.</pre>
         <li>After an upgrade, <code>cicoria</code> attaches to the old cicoria still running. Quit it and start again.</li>
         <li>On Linux with systemd, your processes may be killed when you log out. <code>loginctl enable-linger</code> keeps them.</li>
         <li>An agent runs as you, so it could attach and type into cicoria. cicoria refuses to attach from inside one of its own sessions, but that is advice, not a wall.</li>
+      </ul>
+      <h3 id="remote">On another machine</h3>
+      <p><code>cicoria me@server:src/app</code> opens a workspace on a server over SSH, always with keep-alive on. Run it again to see the workspace again. <code>cicoria ls me@server</code> lists what is kept alive there.</p>
+      <ul>
+        <li>The server needs cicoria, in a version that has <code>-keep</code>, and your agents. cicoria there uses its own settings, so <code>-config</code> and <code>-keep=false</code> are refused.</li>
+        <li>cicoria there gets what <code>~/.profile</code> sets, but not what only <code>~/.bashrc</code> or <code>~/.zshrc</code> sets, such as nvm. To use an agent found only that way, add its directory to the <code>PATH</code> in <code>~/.profile</code> on the server.</li>
+        <li>When the link drops, cicoria notices within about a minute and connects again by itself, and may then ask whether to take the screen over: answer <kbd>y</kbd>. It waits 5 seconds before each try, and <kbd>ctrl+c</kbd> during that wait stops it. Keys typed during the wait are thrown away.</li>
       </ul>
     </section>
 
