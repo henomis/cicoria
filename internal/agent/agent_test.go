@@ -36,6 +36,8 @@ func TestClaudeMapEvent(t *testing.T) {
 		// The start and the end of a turn name the message it is for.
 		{`{"hook_event_name":"UserPromptSubmit","prompt_id":"p1"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"UserPromptSubmit","prompt":"fix it"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Text: "fix it"}, true},
+		// A turn it starts by itself is for no message.
+		{`{"hook_event_name":"UserPromptSubmit","prompt_id":"p1","prompt":"<task-notification>\n<task-id>b1</task-id>"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Own: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"Stop","prompt_id":"p1"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"PreToolUse","tool_input":{"file_path":"/p/a.go"}}`, Update{Status: Working, HasStatus: true}, true},
 		// The tool about to run is what a question for permission is about.

@@ -49,7 +49,7 @@ func TestThread(t *testing.T) {
 	}
 
 	// A turn Claude Code starts by itself is not a message of the user.
-	s.Apply(working(agent.Update{TurnStarted: true, Text: "<task-notification>\n<task-id>b1</task-id>"}), true, now)
+	s.Apply(working(agent.Update{TurnStarted: true, Own: true}), true, now)
 
 	// A message cicoria sent is not there twice once the agent takes it.
 	s.Thread.Sent("fix it\n", now)
@@ -193,7 +193,7 @@ func TestThreadOwnTurn(t *testing.T) {
 	for _, u := range []agent.Update{
 		{TurnStarted: true, Text: "go"},
 		{TurnEnded: true, Answer: "Done."},
-		{TurnStarted: true, Text: "<task-notification>x"},
+		{TurnStarted: true, Own: true},
 		{TurnEnded: true, Answer: "Done. It found 3 bugs."},
 	} {
 		now = now.Add(time.Second)

@@ -72,7 +72,7 @@ type statsMsg struct {
 
 // summary is what Stats counts in the history, from a time to now.
 type summary struct {
-	turns, typed, sent, interrupted, failed int
+	turns, typed, sent, own, interrupted, failed int
 	// lengths are how long the turns that ended took, the shortest first,
 	// and waits how long agents waited for you each time.
 	lengths, waits []time.Duration
@@ -82,12 +82,12 @@ type summary struct {
 	days  [7]int
 	// grid counts them by day of the week and hour.
 	grid [7][24]int
-	// typedBy and sentBy count the turns typed and sent in each cell of the
-	// sparklines, and work is when each agent worked, for the time from
-	// from to now.
-	typedBy, sentBy []int
-	work            [][2]time.Time
-	from, now       time.Time
+	// typedBy, sentBy and ownBy count the turns typed, sent and started by
+	// the agent itself in each cell of the sparklines, and work is when each
+	// agent worked, for the time from from to now.
+	typedBy, sentBy, ownBy []int
+	work                   [][2]time.Time
+	from, now              time.Time
 	// idle are how long agents that ended a turn waited for the next one,
 	// and together how long one, two, three, four or more worked at once.
 	idle     []time.Duration
@@ -203,7 +203,7 @@ func summarize(events []session.Event, from, now time.Time, days int, w who) sum
 		sum.buckets = 24
 	}
 
-	sum.typedBy, sum.sentBy = make([]int, sum.buckets), make([]int, sum.buckets)
+	sum.typedBy, sum.sentBy, sum.ownBy = make([]int, sum.buckets), make([]int, sum.buckets), make([]int, sum.buckets)
 	byID := map[string][]session.Event{}
 
 	for _, e := range events {
@@ -274,7 +274,8 @@ func (sum *summary) countTurns(evs []session.Event, ends []time.Time, files map[
 
 		switch e.K {
 		case session.KindTurnStart:
-			if g := e.T.Sub(ended); !ended.IsZero() && g <= idleMax && !endedBetween(ends, ended, e.T) {
+			// Before a turn of its own the agent did not wait for a message.
+			if g := e.T.Sub(ended); e.V != turnOwn && !ended.IsZero() && g <= idleMax && !endedBetween(ends, ended, e.T) {
 				sum.idle = append(sum.idle, g)
 			}
 
@@ -317,16 +318,20 @@ func (sum *summary) countStart(e session.Event, days int) {
 	b := sum.bucket(e.T, days)
 
 	in := b >= 0 && b < sum.buckets
-	if e.V == turnTyped {
-		sum.typed++
-		if in {
-			sum.typedBy[b]++
-		}
-	} else {
-		sum.sent++
-		if in {
-			sum.sentBy[b]++
-		}
+
+	n, by := &sum.sent, sum.sentBy
+
+	switch e.V {
+	case turnTyped:
+		n, by = &sum.typed, sum.typedBy
+	case turnOwn:
+		n, by = &sum.own, sum.ownBy
+	}
+
+	*n++
+
+	if in {
+		by[b]++
 	}
 
 	day := (int(e.T.Weekday()) + 6) % 7
@@ -747,6 +752,7 @@ func statsStarts(sum summary, w int) []string {
 		section("how turns start", w),
 		line("typed by you", sum.typed, ui.Accent.Render),
 		line("sent by cicoria", sum.sent, ui.Accent.Render),
+		line("started by the agent", sum.own, ui.Accent.Render),
 		line("interrupted", sum.interrupted, ui.Warn.Render),
 		line("failed", sum.failed, ui.Bad.Render),
 	}

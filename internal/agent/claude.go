@@ -276,6 +276,10 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 		if u.TurnEnded {
 			u.Background = inBackground(h.Tasks)
 		}
+		// Claude Code starts a turn by itself when work in the background ends.
+		if u.TurnStarted && strings.HasPrefix(u.Text, "<task-notification>") {
+			u.Own, u.Text = true, ""
+		}
 	}
 
 	return u, ok
