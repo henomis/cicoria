@@ -125,6 +125,8 @@ while read -r cmd arg; do
   case "$cmd" in
     work) hook SessionStart '"source":"startup"'
           hook UserPromptSubmit '"prompt":"work"' ;;
+    sub)  hook UserPromptSubmit '"agent_id":"a1","agent_type":"default","prompt":"look around"'
+          echo "subagent told" ;;
     ask)  hook PermissionRequest '"tool_name":"Bash"' ;;
     stop) hook Stop '"last_assistant_message":"done"' ;;
     edit) echo "hello from codex" > "$arg"
@@ -1815,7 +1817,17 @@ func TestCodex(t *testing.T) {
 	w.see("got next", "codex-1 · codex · working")
 	w.line("stop")
 	w.see("codex-1 · codex · idle")
+
+	// What the agent asks of a subagent is no message of the user.
+	w.line("sub")
+	w.see("subagent told")
+	time.Sleep(time.Second) // long enough for the hook to show
+	w.see("codex-1 · codex · idle")
 	w.quit()
+
+	if strings.Contains(w.ledger(), "look around") {
+		t.Error("the prompt of a subagent is in the ledger")
+	}
 }
 
 // TestGrok runs a Grok CLI session: its hooks come from the agent file it is
