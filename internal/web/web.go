@@ -73,9 +73,9 @@ type Session struct {
 	// Lane is the column of the board the session is in: needs, working,
 	// review or settled.
 	Lane string `json:"lane"`
-	// Unseen says its turn ended while the user was elsewhere; Changed and
-	// Commits count the files changed and the commits made since it started,
-	// and Notes the notes on its code not sent yet: what there is to review.
+	// Unseen says its turn ended while the user was elsewhere; Changed counts
+	// the files the page lists, Commits the commits made since it started, and
+	// Notes the notes on its code not sent yet: what there is to review.
 	Unseen  bool `json:"unseen"`
 	Changed int  `json:"changed"`
 	Commits int  `json:"commits"`
@@ -612,10 +612,10 @@ func (s *Server) shared(r *http.Request) (Session, bool) {
 	return s.snap.Sessions[i], true
 }
 
-// status returns the changes of a shared session that a page may see. A
+// Status returns the changes of a shared session that a page may see. A
 // session shared to watch shows no untracked file: one git does not ignore
 // may hold a secret, such as a new .env.
-func status(ss Session) ([]git.Change, error) {
+func Status(ss Session) ([]git.Change, error) {
 	list, err := git.Status(ss.Dir, ss.Base)
 	if !ss.Control {
 		list = slices.DeleteFunc(list, git.Change.Untracked)
@@ -639,7 +639,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := status(ss)
+	list, err := Status(ss)
 	if err != nil {
 		http.Error(w, "not a git repository", http.StatusNotFound)
 		return
@@ -663,7 +663,7 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := status(ss)
+	list, err := Status(ss)
 	path := r.URL.Query().Get("path")
 
 	i := slices.IndexFunc(list, func(c git.Change) bool { return c.Path == path })

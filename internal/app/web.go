@@ -168,6 +168,17 @@ func (m *Model) publish() {
 	m.web.Publish(snap)
 }
 
+// webChanges says which changes of a session the page lists: those of the
+// view the changes panel has.
+func webChanges(s *session.Session) web.Session {
+	ws := web.Session{Dir: s.Dir, Control: !s.WebWatch}
+	if !s.Uncommitted {
+		ws.Base = s.Base
+	}
+
+	return ws
+}
+
 // webSession is what the page shows of a session. watched says a page looks
 // at it, and is given its screen.
 func (m *Model) webSession(s *session.Session, now time.Time, watched bool) web.Session {
@@ -189,7 +200,7 @@ func (m *Model) webSession(s *session.Session, now time.Time, watched bool) web.
 
 	ws.Branch, ws.Unseen, ws.Notes = w.branch, s.Unseen, len(s.Notes)
 	if !isShell(s.Adapter) {
-		ws.Changed, ws.Commits = w.files, w.commits
+		ws.Changed, ws.Commits = w.listed, w.commits
 	}
 
 	if s.Tool.Name != "" {
@@ -210,11 +221,9 @@ func (m *Model) webSession(s *session.Session, now time.Time, watched bool) web.
 	// speaks ACP takes one at a time.
 	ws.Now = ws.Control && ws.Running && len(ws.Choices) == 0 && (!isACP(s.Adapter) || s.Status == agent.Idle)
 
-	if !s.Uncommitted {
-		ws.Base = s.Base
-	}
-
+	ws.Base = webChanges(s).Base
 	ws.FromStart = ws.Base != ""
+
 	for _, q := range s.Queue {
 		ws.Queue = append(ws.Queue, q.Text)
 	}

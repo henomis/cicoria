@@ -1173,7 +1173,7 @@ function sessionView(id) {
       set(stateText, state(s));
       set(where, [`${s.agent} in ${s.path || s.project}`, s.worktree && `worktree ${s.worktree}`,
         s.branch !== s.worktree && s.branch && `on ${s.branch}`, !s.control && "watch only"].filter(Boolean).join(", "));
-      set(count, s.changed || s.touched ? String(s.changed || s.touched) : "");
+      set(count, s.changed ? String(s.changed) : "");
       ask.update(s);
       box.update(s);
       chat.update(s);
