@@ -183,6 +183,29 @@ func TestThreadEndedEarly(t *testing.T) {
 	}
 }
 
+// A turn the agent starts by itself has an answer of its own, also when it
+// repeats the one before.
+func TestThreadOwnTurn(t *testing.T) {
+	var th Thread
+
+	now := time.Now()
+
+	for _, u := range []agent.Update{
+		{TurnStarted: true, Text: "go"},
+		{TurnEnded: true, Answer: "Done."},
+		{TurnStarted: true, Text: "<task-notification>x"},
+		{TurnEnded: true, Answer: "Done. It found 3 bugs."},
+	} {
+		now = now.Add(time.Second)
+		th.follow(u, agent.Tool{}, now)
+	}
+
+	want := []string{"user: go", "agent: Done.", "agent: Done. It found 3 bugs."}
+	if got := kept(&th); !slices.Equal(got, want) {
+		t.Errorf("thread:\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestThreadBounds(t *testing.T) {
 	var th Thread
 	for range maxEntries + 5 {

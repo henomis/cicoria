@@ -88,6 +88,8 @@ type Thread struct {
 	entries []Entry
 	n, rev  int
 	size    int
+	// turn is the number of the last entry before the turn began.
+	turn int
 }
 
 // Rev is the revision of the conversation: it grows with each change.
@@ -165,6 +167,10 @@ func clip(text string) string {
 // follow adds what the agent reported. using is the tool it was about to use
 // before: agents report one again when they ask for permission.
 func (t *Thread) follow(u agent.Update, using agent.Tool, now time.Time) {
+	if u.TurnStarted {
+		t.turn = t.n
+	}
+
 	if u.TurnStarted && strings.TrimSpace(u.Text) != "" {
 		t.taken(u.Text, now)
 	}
@@ -281,11 +287,12 @@ func (t *Thread) piece(i, n int, text string) {
 }
 
 // ended records what the agent said last in its turn. The message is there
-// already, in whole or in part, when its pieces were told.
+// already, in whole or in part, when its pieces were told. An earlier turn is
+// not looked at: one the agent starts by itself has no message of the user.
 func (t *Thread) ended(answer string, now time.Time) {
 	tool := false
 
-	for i := len(t.entries) - 1; i >= 0 && t.entries[i].Kind != EntryUser; i-- {
+	for i := len(t.entries) - 1; i >= 0 && t.entries[i].N > t.turn && t.entries[i].Kind != EntryUser; i-- {
 		e := &t.entries[i]
 		tool = tool || e.Kind == EntryTool
 
