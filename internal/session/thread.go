@@ -200,11 +200,6 @@ func (t *Thread) follow(u agent.Update, using agent.Tool, now time.Time) {
 // taken records the message a turn starts for. One that cicoria sent is
 // there already.
 func (t *Thread) taken(text string, now time.Time) {
-	// Claude Code starts a turn by itself when work in the background ends.
-	if strings.HasPrefix(text, "<task-notification>") {
-		return
-	}
-
 	for i := len(t.entries) - 1; i >= 0; i-- {
 		e := &t.entries[i]
 		if e.Kind != EntryUser {

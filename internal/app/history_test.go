@@ -104,6 +104,75 @@ func TestRecordTurn(t *testing.T) {
 	}
 }
 
+// A turn the agent starts by itself is not typed, and leaves the message
+// cicoria just sent for the turn after it, however long it takes.
+func TestRecordOwnTurn(t *testing.T) {
+	m, s := historyModel(t)
+	now := time.Now()
+	own := agent.Update{TurnStarted: true, Own: true}
+
+	m.delivered[s.ID] = now
+	m.recordTurn(s, own, now.Add(time.Second))
+
+	if !m.delivered[s.ID].Equal(now) {
+		t.Error("the agent's own turn took the message")
+	}
+
+	m.recordTurn(s, agent.Update{TurnEnded: true}, now.Add(time.Minute))
+	m.recordTurn(s, agent.Update{TurnStarted: true, Text: "sent"}, now.Add(61*time.Second))
+	m.recordTurn(s, agent.Update{TurnEnded: true}, now.Add(62*time.Second))
+	// One sent long before is not waited for any more.
+	m.delivered[s.ID] = now.Add(63 * time.Second)
+	m.recordTurn(s, own, now.Add(2*time.Minute))
+	m.recordTurn(s, agent.Update{TurnEnded: true}, now.Add(3*time.Minute))
+
+	if got := eventsOf(m, session.KindPromptTyped); len(got) != 0 {
+		t.Errorf("typed prompts = %+v", got)
+	}
+
+	m.recordTurn(s, agent.Update{TurnStarted: true, Text: "typed"}, now.Add(181*time.Second))
+
+	starts := eventsOf(m, session.KindTurnStart)
+	from := make([]string, 0, len(starts))
+
+	for _, e := range starts {
+		from = append(from, e.V)
+	}
+
+	if want := []string{"agent", "cicoria", "agent", "typed"}; !slices.Equal(from, want) {
+		t.Errorf("turns from %q, want %q", from, want)
+	}
+}
+
+// The agent's own turn is not what came of a message sent just before it.
+func TestOwnTurnInTimeline(t *testing.T) {
+	m, s := historyModel(t)
+	now := time.Now()
+	at := func(sec int) time.Time { return now.Add(time.Duration(sec) * time.Second) }
+	l := lane{id: s.ID, name: s.Name, events: []session.Event{
+		{T: at(0), S: s.ID, K: session.KindSend, X: "go on"},
+		{T: at(1), S: s.ID, K: session.KindTurnStart, V: turnOwn},
+		{T: at(2), S: s.ID, K: session.KindTurnFailed},
+		{T: at(3), S: s.ID, K: session.KindTurnStart, V: turnSent},
+	}}
+
+	if j := l.startedBy(0); j != 3 {
+		t.Errorf("the message started the turn at %d", j)
+	}
+
+	if own, sent := l.causeOf(1), l.causeOf(3); own != -1 || sent != 0 {
+		t.Errorf("causes = %d, %d", own, sent)
+	}
+
+	if tv := m.turnAt(l, at(0), at(9)); tv == nil || !tv.start.Equal(at(3)) || tv.from != "a message “go on”" {
+		t.Errorf("the message led to %+v", tv)
+	}
+
+	if why := m.turnWhy(l.events, 1); why != "the agent's own work in the background" {
+		t.Errorf("the own turn was for %q", why)
+	}
+}
+
 func TestStatusIsRecorded(t *testing.T) {
 	m, s := historyModel(t)
 	s.Apply(agent.Update{HasStatus: true, Status: agent.Working}, true, time.Now())

@@ -149,6 +149,10 @@ type Update struct {
 	HasStatus bool
 	// TurnStarted says the agent took a message and begins to answer it.
 	TurnStarted bool
+	// Own says the agent started this turn by itself, such as when a subagent
+	// reports back, and not for a message. An adapter that sets it leaves Text
+	// empty.
+	Own bool
 	// Prompt is the agent's own name for the message a turn is for, when it
 	// tells: the start and the end of one turn have the same.
 	Prompt string

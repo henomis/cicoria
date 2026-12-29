@@ -167,28 +167,47 @@ func (m *Model) noteKey(now time.Time) {
 	m.lastKey = now
 }
 
-// How a turn started, as the ledger keeps it: the user typed it, or cicoria
-// sent it from the queue.
+// How a turn started, as the ledger keeps it: the user typed it, cicoria
+// sent it from the queue, or the agent started it by itself.
 const (
 	turnTyped = "typed"
 	turnSent  = "cicoria"
+	turnOwn   = "agent"
 )
 
 // recordTurn records what the agent reported of its turn: when one starts,
-// whether it is for a message cicoria sent or one the user typed; when one
+// whether it is for a message cicoria sent, one the user typed or none; when one
 // ends, the files it changed.
 func (m *Model) recordTurn(s *session.Session, u agent.Update, now time.Time) {
 	if u.TurnStarted {
+		at, ok := m.delivered[s.ID]
+		pending := ok && now.Sub(at) < fromQueueWithin
+
 		from := turnTyped
-		if at, ok := m.delivered[s.ID]; ok && now.Sub(at) < fromQueueWithin {
+
+		switch {
+		case u.Own:
+			from = turnOwn
+		case pending:
 			from = turnSent
-		} else {
+		default:
 			m.recordText(s, session.Event{T: now, K: session.KindPromptTyped, Src: session.FromTUI}, u.Text)
 		}
+		// A message just sent is still to be taken after the agent's own turn.
+		if !u.Own || !pending {
+			delete(m.delivered, s.ID)
+		}
 
-		delete(m.delivered, s.ID)
 		m.turnFrom[s.ID] = now
 		m.record(s, session.Event{T: now, K: session.KindTurnStart, V: from, Src: session.FromHook})
+	}
+
+	// A delivery older than the turn that ends was left by the agent's own
+	// turn: the message is taken from now on.
+	if u.TurnEnded || u.Failed || u.Interrupted {
+		if at, ok := m.delivered[s.ID]; ok && !m.turnFrom[s.ID].Before(at) {
+			m.delivered[s.ID] = now
+		}
 	}
 
 	if u.Failed {

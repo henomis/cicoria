@@ -112,6 +112,38 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
+// A turn the agent starts by itself is a turn, but neither typed nor sent,
+// and the agent did not wait for a message before it.
+func TestSummarizeOwnTurn(t *testing.T) {
+	now := time.Date(2026, 11, 24, 15, 0, 0, 0, time.Local)
+	at := func(m int) time.Time { return time.Date(2026, 11, 24, 10, m, 0, 0, time.Local) }
+	sum := summarize([]session.Event{
+		{T: at(0), S: "a", K: session.KindTurnStart, V: turnTyped},
+		{T: at(2), S: "a", K: session.KindTurnEnd},
+		{T: at(5), S: "a", K: session.KindTurnStart, V: turnOwn},
+		{T: at(6), S: "a", K: session.KindTurnEnd},
+		{T: at(10), S: "a", K: session.KindTurnStart, V: turnSent},
+	}, statsFrom(0, now), now, 1, quietWho(nil))
+
+	if sum.turns != 3 || sum.typed != 1 || sum.sent != 1 || sum.own != 1 {
+		t.Errorf("%d turns, %d typed, %d sent, %d own", sum.turns, sum.typed, sum.sent, sum.own)
+	}
+
+	if sum.typedBy[10] != 1 || sum.sentBy[10] != 1 || sum.ownBy[10] != 1 {
+		t.Errorf("at 10: %d typed, %d sent, %d own", sum.typedBy[10], sum.sentBy[10], sum.ownBy[10])
+	}
+
+	if len(sum.idle) != 1 || sum.idle[0] != 4*time.Minute {
+		t.Errorf("idle = %v", sum.idle)
+	}
+
+	for _, rows := range [][]string{graphTurns(sum, 60), graphStarts(sum, 60), statsStarts(sum, 60)} {
+		if out := ansi.Strip(strings.Join(rows, "\n")); !strings.Contains(out, "started by the agent") {
+			t.Errorf("own turns are not shown:\n%s", out)
+		}
+	}
+}
+
 func TestStatsRenders(t *testing.T) {
 	for _, width := range []int{1, 40, 59, 60, 80, 99, 100, 160} {
 		for _, height := range []int{1, 3, 10, 40} {

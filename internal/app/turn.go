@@ -35,6 +35,8 @@ type turnView struct {
 	// open says the turn is not over, and guessed that its bounds are
 	// guessed from the agent's output, which does not say when it works.
 	open, guessed bool
+	// own says the agent started it by itself.
+	own bool
 	// from is what the turn was for, and said what the agent said last.
 	from, said string
 	files      []string
@@ -54,7 +56,7 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 			continue
 		}
 
-		tv := &turnView{id: l.id, name: l.name, start: e.T, end: now, open: true}
+		tv := &turnView{id: l.id, name: l.name, start: e.T, end: now, open: true, own: e.V == turnOwn}
 		tv.from = m.turnPurpose(l.events[:k], e)
 
 	scan:
@@ -98,7 +100,7 @@ func (m *Model) turnAt(l lane, at, now time.Time) *turnView {
 		switch {
 		case !tv.start.After(at) && !tv.end.Before(at):
 			pick = tv
-		case pick == nil && tv.start.After(at) && tv.start.Sub(at) <= turnSoon:
+		case pick == nil && !tv.own && tv.start.After(at) && tv.start.Sub(at) <= turnSoon:
 			pick = tv
 		}
 	}
@@ -245,8 +247,11 @@ const turnSoon = 2 * time.Minute
 // turnPurpose says what a turn that started was for, from the events before
 // it.
 func (m *Model) turnPurpose(before []session.Event, start session.Event) string {
-	if start.V == turnTyped {
+	switch start.V {
+	case turnTyped:
 		return "a prompt you typed in the agent's pane"
+	case turnOwn:
+		return "the agent's own work in the background"
 	}
 
 	for k := len(before) - 1; k >= 0; k-- {

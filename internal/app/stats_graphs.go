@@ -198,7 +198,7 @@ func dayColumns(
 }
 
 // graphTurns draws the turns of each day, or of each hour today, as a
-// column: typed below, sent by cicoria above.
+// column: typed below, sent by cicoria above, the agent's own on top.
 func graphTurns(sum summary, w int) []string {
 	title := "turns per day"
 	if sum.buckets == 24 {
@@ -207,7 +207,7 @@ func graphTurns(sum summary, w int) []string {
 
 	totals := make([]int, sum.buckets)
 	for k := range totals {
-		totals[k] = sum.typedBy[k] + sum.sentBy[k]
+		totals[k] = sum.typedBy[k] + sum.sentBy[k] + sum.ownBy[k]
 	}
 
 	most := max(slices.Max(totals), 1)
@@ -222,18 +222,23 @@ func graphTurns(sum summary, w int) []string {
 		return ""
 	}
 	style := func(k, below int) lipgloss.Style {
-		// Eighths of the column that are typed; a cell across the line
-		// between the two is drawn typed.
-		typed := sum.typedBy[k] * turnRows * 8 / most
-		if typed > below {
+		// Eighths of the column up to the end of a part; a cell across the
+		// line between two parts is drawn as the lower one.
+		upTo := func(n int) int { return n * turnRows * 8 / most }
+
+		switch {
+		case upTo(sum.typedBy[k]) > below:
 			return ui.Accent
+		case upTo(sum.typedBy[k]+sum.sentBy[k]) > below:
+			return ui.Info
 		}
 
-		return ui.Info
+		return ui.Dim
 	}
 	out := append([]string{section(title, w)}, dayColumns(sum, totals, most, turnRows, w, label, style)...)
 
-	return append(out, "", "  "+ui.Accent.Render("██")+" typed by you  "+ui.Info.Render("██")+" sent by cicoria")
+	return append(out, "", "  "+ui.Accent.Render("██")+" typed by you  "+ui.Info.Render("██")+" sent by cicoria",
+		"  "+ui.Dim.Render("██")+" started by the agent")
 }
 
 // columnLabels are the labels under the columns of graphTurns: the hours
@@ -293,11 +298,14 @@ func graphStarts(sum summary, w int) []string {
 	}
 	typed := part(sum.typed)
 	sent := min(part(sum.sent), bw-typed)
+	own := min(part(sum.own), bw-typed-sent)
 	out = append(out,
-		"  "+ui.Accent.Render(strings.Repeat("█", typed))+ui.Info.Render(strings.Repeat("█", sent)),
+		"  "+ui.Accent.Render(strings.Repeat("█", typed))+ui.Info.Render(strings.Repeat("█", sent))+
+			ui.Dim.Render(strings.Repeat("█", own)),
 		"",
 		fmt.Sprintf("  %s typed by you %d%%  %s sent by cicoria %d%%",
 			ui.Accent.Render("█"), share(sum.typed, sum.turns), ui.Info.Render("█"), share(sum.sent, sum.turns)),
+		fmt.Sprintf("  %s started by the agent %d%%", ui.Dim.Render("█"), share(sum.own, sum.turns)),
 		"",
 	)
 	cut, failed := part(sum.interrupted), part(sum.failed)

@@ -454,6 +454,7 @@ func TestAnswer(t *testing.T) {
 func TestSettle(t *testing.T) {
 	var (
 		start     = agent.Update{TurnStarted: true}
+		own       = agent.Update{TurnStarted: true, Own: true}
 		end       = agent.Update{TurnEnded: true}
 		tool      = agent.Update{Status: agent.Working, HasStatus: true}
 		failed    = agent.Update{Failed: true}
@@ -483,6 +484,15 @@ func TestSettle(t *testing.T) {
 		{"another message does not settle a named turn", []agent.Update{named(start, "a"), named(start, "b")}, false, false},
 		{"which may still be the one that ends", []agent.Update{named(start, "a"), named(start, "b"), named(end, "a")}, true, true},
 		{"or not", []agent.Update{named(start, "a"), named(start, "b"), named(end, "b")}, true, false},
+		{"the agent's own turn before it is not", []agent.Update{own, end}, false, false},
+		{"nor when it fails", []agent.Update{own, failed}, false, false},
+		{"the question's turn comes after it", []agent.Update{own, end, start, end}, true, true},
+		{"also after one that failed", []agent.Update{own, failed, start, end}, true, true},
+		{"a failure after its end is the question's", []agent.Update{own, end, failed}, true, false},
+		{"as is one once it is taken", []agent.Update{own, start, failed}, true, false},
+		{"an own turn means the question's was cut short", []agent.Update{start, own}, true, false},
+		{"a named own turn before it is not", []agent.Update{named(own, "a"), named(end, "a"), named(start, "b"), named(end, "b")}, true, true},
+		{"a named own turn does not settle it", []agent.Update{named(start, "a"), named(own, "b"), named(end, "a")}, true, true},
 	}
 	for _, tt := range tests {
 		s := New("1", "s", "/p", agent.NewClaude(nil))
