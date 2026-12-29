@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in cicoria does not work as the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A security problem goes through [SECURITY.md](https://github.com/henomis/cicoria/blob/main/SECURITY.md) instead, not a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: cicoria version
+      description: What `cicoria -version` prints.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      description: For example "Ubuntu 24.04, kitty 0.50" or "macOS 15, iTerm2 3.7". Say if cicoria runs inside tmux.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      description: The agent of the session where it happens.
+      options:
+        - Claude Code
+        - Codex CLI
+        - Copilot CLI
+        - Grok
+        - An agent through ACP
+        - A generic agent or a shell
+        - Not about one agent
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      description: What the agent's own version command prints, such as `claude --version`.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that show it
+      description: What you did, starting from launching cicoria.
+      placeholder: |
+        1. cicoria in a git project
+        2. ctrl+a c, pick codex
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A screenshot, or the error cicoria showed. Leave out tokens, web cockpit links and anything private from your project.

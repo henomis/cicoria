@@ -57,6 +57,10 @@ const whyStopping = "stopping"
 // runs, and only there.
 const EnvSocket = "CICORIA_KEEP"
 
+// EnvRemote holds the "[user@]server:path" the user typed on the machine
+// this client was started from over SSH.
+const EnvRemote = "CICORIA_REMOTE"
+
 // maxFrame is the largest payload a frame carries.
 const maxFrame = 1 << 20
 

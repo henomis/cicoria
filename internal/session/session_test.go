@@ -538,3 +538,47 @@ func TestUnread(t *testing.T) {
 	// A session restored from disk has no read marks yet.
 	(&Session{}).MarkRead("b.go", begin)
 }
+
+// A turn that ends with work left in the background is not news: the one
+// after it is.
+func TestBackground(t *testing.T) {
+	s, now := New("1", "s", "/p", agent.NewClaude(nil)), time.Now()
+	start := agent.Update{Status: agent.Working, HasStatus: true, TurnStarted: true}
+	stop := agent.Update{Status: agent.Idle, HasStatus: true, TurnEnded: true}
+	left := stop
+	left.Background = 1
+
+	// A question not seen before does not leave its mark on the stop.
+	s.Apply(start, false, now)
+	s.Apply(agent.Update{Status: agent.NeedsInput, HasStatus: true}, false, now)
+	s.Apply(left, false, now)
+
+	if s.Unseen || s.StatusText() != "idle · 1 in background" {
+		t.Errorf("after the first stop: unseen %v, %q", s.Unseen, s.StatusText())
+	}
+	// A subagent that asks is news.
+	s.Apply(agent.Update{Status: agent.NeedsInput, HasStatus: true}, false, now)
+
+	if !s.Unseen || s.StatusText() != "needs input" {
+		t.Errorf("asked: unseen %v, %q", s.Unseen, s.StatusText())
+	}
+
+	s.Apply(start, false, now)
+
+	if s.Background != 0 {
+		t.Errorf("%d in background once a turn started", s.Background)
+	}
+
+	s.Apply(stop, false, now)
+
+	if !s.Unseen || s.StatusText() != "idle" {
+		t.Errorf("after the last stop: unseen %v, %q", s.Unseen, s.StatusText())
+	}
+
+	s.Apply(left, false, now)
+	s.Exit(false)
+
+	if s.Background != 0 {
+		t.Errorf("%d in background after the exit", s.Background)
+	}
+}

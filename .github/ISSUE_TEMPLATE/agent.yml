@@ -1,0 +1,44 @@
+name: New agent integration
+description: Ask for cicoria to support another coding agent, or to support more of one.
+labels: [agent]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        cicoria learns about an agent only through what the agent offers: hooks, command-line flags, environment variables, an MCP server, the Agent Client Protocol (ACP), or a status it sends to the terminal. It never reads the files an agent keeps for itself. Links to the agent's own docs help most.
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      description: Its name, with a link to its repository or website.
+    validations:
+      required: true
+  - type: checkboxes
+    id: means
+    attributes:
+      label: What the agent offers
+      description: Tick what you know it has. Leave the rest unticked.
+      options:
+        - label: Hooks that run on events such as a prompt, a tool use or the end of a turn
+        - label: The Agent Client Protocol (ACP)
+        - label: An option to load an MCP server at launch
+        - label: OSC 7501 program status sent to the terminal
+        - label: A flag to resume or fork a conversation
+  - type: textarea
+    id: links
+    attributes:
+      label: Links to its docs
+      description: The pages that describe what you ticked above.
+  - type: textarea
+    id: why
+    attributes:
+      label: What you want cicoria to show or do with it
+      description: For example "know when it waits for a permission" or "let other sessions ask it questions".
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I would like to write the adapter, following CONTRIBUTING.md

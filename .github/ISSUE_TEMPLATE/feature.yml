@@ -1,0 +1,26 @@
+name: Feature or change
+description: Propose a new feature, or a change to how one behaves. The plan is agreed here before any code.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        cicoria is a cockpit for the person directing the agents. A change fits when it helps you direct them, oversee them, or know where to look. [CONTRIBUTING.md](https://github.com/henomis/cicoria/blob/main/CONTRIBUTING.md#what-fits) lists what does not fit, such as multiplexer features or work an agent can be asked to do.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The situation, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like cicoria to do
+    validations:
+      required: true
+  - type: textarea
+    id: agents
+    attributes:
+      label: Which agents it needs
+      description: Say if it depends on something only some agents report, such as their status or their answer.

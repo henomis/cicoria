@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for any coding agent that works on cicoria. Read them before you change cicoria. The README is the full user manual.
+Rules for any coding agent that works on cicoria. Read them before you change cicoria. `web/docs.html` is the full user manual. The README is the short landing page.
 
 ## What cicoria is
 
@@ -9,7 +9,7 @@ Rules for any coding agent that works on cicoria. Read them before you change ci
 
 ## Learn about an agent only through what it offers
 
-cicoria learns what an agent does only through the means the agent offers for that: hooks, command-line flags, environment variables, and the MCP server it is launched with.
+cicoria learns what an agent does only through the means the agent offers for that: hooks, command-line flags, environment variables, the MCP server it is launched with, and the Agent Client Protocol (ACP) when it speaks it.
 
 - Do not read or write the files an agent keeps for itself: settings, sessions, transcripts, logs, caches, credentials or status files. This holds in the home directory (for example `~/.claude`, `~/.codex`, `~/.copilot`) and in the project (for example `.claude/`, `.grok/`, `.qwen/`).
 - Do not write hook or settings files into the user's project, or into its `.git` (`.git/info/exclude` included), to make an agent load them.
@@ -40,7 +40,7 @@ Why: the files an agent keeps are its own. Their place and format change between
 
 ## Numbers shown to the user
 
-- Every threshold of the load meter and the health view cites a source, or is called a guess. The README shows how each is worked out.
+- Every threshold of the load meter and the health view cites a source, or is called a guess. `web/docs.html` shows how each is worked out.
 
 ## Code
 
@@ -57,7 +57,8 @@ Why: the files an agent keeps are its own. Their place and format change between
 ## User-facing text
 
 - Write plain, short English sentences that describe what the user sees and does. This holds for the README, the help, the status line and the docs.
-- When a key or a behaviour changes, change the README, `web/docs.html` and the in-app help (`ctrl+a ?`) together.
+- When a key or a behaviour changes, change `web/docs.html` and the in-app help (`ctrl+a ?`) together.
+- Change the README only when the pitch, the install, the quick-start keys or the comparison change. Do not add the manual back to it.
 
 ## How to work
 

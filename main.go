@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command cicoria is a terminal workspace for supervising coding agents.
+// Command cicoria is a cockpit for supervising coding agents.
 package main
 
 import (
@@ -33,6 +33,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/henomis/cicoria/internal/acp"
 	"github.com/henomis/cicoria/internal/app"
 	"github.com/henomis/cicoria/internal/config"
 	"github.com/henomis/cicoria/internal/ipc"
@@ -40,13 +41,18 @@ import (
 	"github.com/henomis/cicoria/internal/mcp"
 )
 
-const usage = `cicoria — a terminal workspace for supervising coding agents
+const usage = `cicoria — a cockpit for supervising coding agents
 
 Usage:
   cicoria [flags] [directory]   open the workspace of a project (default: .)
-  cicoria ls                    list the cicorias kept alive on this machine
+  cicoria [user@]server:path    open a workspace on another machine over SSH
+  cicoria ls [[user@]server]    list the cicorias kept alive on this machine,
+                                or on the server
   cicoria keep [-config PATH] [-stop-after DURATION] directory
                                 hold cicoria for keep-alive (started by cicoria)
+  cicoria acp -- command...     chat with an agent that speaks the Agent Client
+                                Protocol (started by cicoria for an agent
+                                with acp = true)
   cicoria hook [name]           report an agent hook event (used by agents)
   cicoria mcp -session ID -socket PATH
                                 the MCP server through which an agent messages
@@ -83,8 +89,21 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "acp" {
+		if err := acp.Serve(os.Args[2:], version()); err != nil {
+			fmt.Fprintln(os.Stderr, "cicoria:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "ls" {
-		listKept(os.Stdout, time.Now())
+		if err := list(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cicoria:", err)
+			os.Exit(1)
+		}
+
 		return
 	}
 
@@ -162,6 +181,19 @@ func attachKeep(dir, configPath, stopAfter string) error {
 	return err
 }
 
+// list is "cicoria ls", of this machine or of the server named in args.
+func list(args []string) error {
+	switch len(args) {
+	case 0:
+		listKept(os.Stdout, time.Now())
+		return nil
+	case 1:
+		return listRemote(args[0])
+	default:
+		return errors.New("ls takes one server at most")
+	}
+}
+
 // listKept is "cicoria ls": one line for each cicoria kept alive.
 func listKept(w io.Writer, now time.Time) {
 	kept := keep.Kept()
@@ -227,6 +259,21 @@ const (
 	popTitle  = "\x1b[23;0t"
 )
 
+// remoteFlags refuses what a workspace on another machine cannot take.
+func remoteFlags(arg string, configSet, keepOff bool) error {
+	switch {
+	case strings.HasPrefix(arg, "ssh://"):
+		return errors.New("write the server as [user@]server:path, such as me@server:src/app; " +
+			"a port goes in ~/.ssh/config")
+	case configSet:
+		return errors.New("-config does not work with a server: cicoria there uses its own settings")
+	case keepOff:
+		return errors.New("-keep=false does not work with a server: cicoria is always kept alive there")
+	}
+
+	return nil
+}
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("cicoria", flag.ExitOnError)
 	configPath := flags.String("config", config.Path(), "path of the config file")
@@ -243,6 +290,21 @@ func run(args []string) error {
 		return nil
 	}
 
+	configSet, keepSet := false, false
+
+	flags.Visit(func(f *flag.Flag) {
+		configSet = configSet || f.Name == "config"
+		keepSet = keepSet || f.Name == "keep"
+	})
+
+	if _, _, ok := remoteTarget(flags.Arg(0)); ok && flags.NArg() == 1 {
+		if err := remoteFlags(flags.Arg(0), configSet, keepSet && !*keepAlive); err != nil {
+			return err
+		}
+
+		return openRemote(flags.Arg(0))
+	}
+
 	dir, err := workspaceDir(flags.Args())
 	if err != nil {
 		return err
@@ -257,12 +319,9 @@ func run(args []string) error {
 	// With keep-alive off, cicoria runs here as it always did.
 	// -keep given, true or false, wins over keep_alive.
 	keepOn := cfg.KeepAlive
-
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "keep" {
-			keepOn = *keepAlive
-		}
-	})
+	if keepSet {
+		keepOn = *keepAlive
+	}
 
 	if os.Getenv(keep.EnvSocket) == "" && keepOn {
 		return attachKeep(dir, *configPath, cfg.KeepAliveStopAfter)

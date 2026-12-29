@@ -31,7 +31,7 @@ import (
 )
 
 // What the load meter and the health view count.
-// shortcut: starting guesses, sourced only where the README says so; tune
+// shortcut: starting guesses, sourced only where web/docs.html says so; tune
 // them from real ledgers.
 const (
 	// shortestBreak is the shortest pause in what the user does that is a break.

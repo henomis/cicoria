@@ -29,6 +29,7 @@ import (
 	"github.com/henomis/cicoria/internal/git"
 	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/ui"
+	"github.com/henomis/cicoria/internal/web"
 )
 
 // The board shows the backlog next to every session, in a column for what
@@ -71,6 +72,9 @@ type board struct {
 type workInfo struct {
 	branch         string
 	files, commits int
+	// listed is how many files the web cockpit lists, for a shared session:
+	// files counts from where the session started, whatever its view is.
+	listed int
 }
 
 // boardMsg carries a fresh look at the work of every session.
@@ -218,11 +222,15 @@ func (m *Model) pollBoard() tea.Cmd {
 
 	m.board.polling = true
 
-	type look struct{ id, dir, base string }
+	type look struct {
+		id, dir, base string
+		shared        bool
+		page          web.Session
+	}
 
 	var looks []look
 	for _, s := range m.sessions {
-		looks = append(looks, look{s.ID, s.Dir, s.Base})
+		looks = append(looks, look{s.ID, s.Dir, s.Base, s.Web, webChanges(s)})
 	}
 
 	return func() tea.Msg {
@@ -242,6 +250,11 @@ func (m *Model) pollBoard() tea.Cmd {
 			w := workInfo{branch: git.Branch(l.dir), files: len(changes)}
 			if base != "" {
 				w.commits = git.Commits(l.dir, base)
+			}
+
+			if l.shared {
+				list, _ := web.Status(l.page)
+				w.listed = len(list)
 			}
 
 			info[l.id] = w
@@ -549,12 +562,7 @@ func (m *Model) startCard(c session.Card) tea.Cmd {
 		return m.askDir(agents[0], &c)
 	}
 
-	var items []ui.Item
-	for _, a := range agents {
-		items = append(items, ui.Item{Label: a.Name(), Value: cardAgent{a, c}})
-	}
-
-	m.openPalette("agent for "+c.Title+" › ", items)
+	m.pickAgent("agent for "+c.Title+" › ", agents, func(a agent.Adapter) any { return cardAgent{a, c} })
 
 	return nil
 }
@@ -782,6 +790,9 @@ func (m *Model) sessionCard(s *session.Session, width int) []string {
 	}
 
 	var stats []string
+	if s.InBackground() != "" {
+		stats = append(stats, s.StatusText())
+	}
 
 	if !isShell(s.Adapter) {
 		if w.files > 0 {

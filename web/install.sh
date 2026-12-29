@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs cicoria from its releases on GitHub:
 #
-#   curl -fsSL https://henomis.github.io/cicoria/install.sh | sh
+#   curl -fsSL https://simonevellei.com/cicoria/install.sh | sh
 #
 # CICORIA_VERSION picks a release, such as v0.0.4, instead of the latest.
 # CICORIA_INSTALL_DIR is where the binary goes, instead of ~/.local/bin.
@@ -9,6 +9,7 @@
 set -eu
 
 repo="https://github.com/henomis/cicoria"
+docs="https://simonevellei.com/cicoria/docs.html"
 
 fail() {
 	echo "cicoria: $*" >&2
@@ -28,6 +29,12 @@ main() {
 	amd64) arch=x86_64 ;;
 	aarch64) arch=arm64 ;;
 	esac
+	# A terminal under Rosetta reports x86_64 on Apple Silicon: take the
+	# native build.
+	if [ "$os" = Darwin ] && [ "$arch" = x86_64 ] &&
+		[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+		arch=arm64
+	fi
 	case "${os}_${arch}" in
 	Linux_x86_64 | Linux_arm64 | Darwin_x86_64 | Darwin_arm64) ;;
 	*) fail "there is no release for $os on $arch: build it with 'go install github.com/henomis/cicoria@latest'" ;;
@@ -46,10 +53,22 @@ main() {
 	esac
 
 	dir=${CICORIA_INSTALL_DIR:-$HOME/.local/bin}
+
+	# What is installed already, so the end can say it was updated.
+	old=""
+	if [ -x "$dir/cicoria" ]; then
+		old=$("$dir/cicoria" -version 2>/dev/null | awk '{ print $2 }') || old=""
+	fi
+	if [ "$old" = "$version" ]; then
+		echo "cicoria $version is installed already in $dir"
+		next_steps
+		return
+	fi
 	archive="cicoria_${os}_${arch}.tar.gz"
 	sums="cicoria_${version#v}_checksums.txt"
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 130' INT TERM
 
 	echo "downloading cicoria $version for $os on $arch"
 	curl -fsSL -o "$tmp/$archive" "$repo/releases/download/$version/$archive" ||
@@ -76,11 +95,51 @@ main() {
 	chmod 755 "$dir/.cicoria.new"
 	mv "$dir/.cicoria.new" "$dir/cicoria"
 
-	echo "installed $dir/cicoria"
-	case ":$PATH:" in
-	*":$dir:"*) ;;
-	*) echo "$dir is not on your PATH: add it, or run $dir/cicoria" ;;
+	case "$old" in
+	"") echo "installed cicoria $version in $dir" ;;
+	*) echo "updated cicoria from $old to $version in $dir" ;;
 	esac
+	next_steps
+}
+
+# What the user still needs, and how to start.
+next_steps() {
+	case ":$PATH:" in
+	*":$dir:"*) cmd=cicoria ;;
+	*)
+		cmd="$dir/cicoria"
+		echo
+		echo "$dir is not on your PATH. To add it:"
+		case "${SHELL:-}" in
+		*/zsh) echo "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.zshrc" ;;
+		*/bash) echo "  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.bashrc" ;;
+		*/fish) echo "  fish_add_path $dir" ;;
+		*) echo "  add $dir to PATH in your shell's startup file" ;;
+		esac
+		echo "then open a new terminal."
+		;;
+	esac
+
+	command -v git >/dev/null || {
+		echo
+		echo "git is missing: cicoria needs it to show changes and make worktrees."
+	}
+
+	found=""
+	for a in claude codex copilot grok; do
+		command -v "$a" >/dev/null && found="$found $a"
+	done
+	echo
+	if [ -n "$found" ]; then
+		echo "agents found:$found"
+	else
+		echo "no agent found: install Claude Code, Codex CLI, Copilot CLI or Grok CLI first."
+		echo "other agents work too: $docs#agents"
+	fi
+
+	echo
+	echo "start it in a project:"
+	echo "  cd your-project && $cmd"
 }
 
 main

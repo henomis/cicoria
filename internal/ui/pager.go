@@ -229,14 +229,18 @@ func (p *Pager) wrap(i, width int) []string {
 		hang = p.Hang[i]
 	}
 
+	return wrapLine(p.lines[i], hang, width)
+}
+
+// wrapLine returns a line on rows of width cells, which start with hang after
+// the first.
+func wrapLine(l, hang string, width int) []string {
 	indent := ansi.StringWidth(hang)
 	if indent == 0 || width-indent < minHang {
-		return strings.Split(lipgloss.Wrap(p.lines[i], width, ""), "\n")
+		return wrap(l, width)
 	}
 	// The line starts with as much as its other rows are indented by.
-	l := p.lines[i]
-
-	rows := strings.Split(lipgloss.Wrap(ansi.Cut(l, indent, ansi.StringWidth(l)), width-indent, ""), "\n")
+	rows := wrap(ansi.Cut(l, indent, ansi.StringWidth(l)), width-indent)
 	for j := range rows {
 		if j == 0 {
 			rows[j] = ansi.Cut(l, 0, indent) + rows[j]
@@ -246,6 +250,13 @@ func (p *Pager) wrap(i, width int) []string {
 	}
 
 	return rows
+}
+
+// wrap cuts a line in rows, each with its own colours.
+func wrap(l string, width int) []string {
+	// Wrap leaves some rows with a dash too wide.
+	l = ansi.Hardwrap(ansi.Wrap(l, width, ""), width, true)
+	return strings.Split(lipgloss.Wrap(l, width, ""), "\n")
 }
 
 // topFor returns the first line that can be at the top of the screen with

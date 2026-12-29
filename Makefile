@@ -7,6 +7,13 @@ PKG := .
 # point them at the one that is running.
 GOTEST := env -u CICORIA_SOCK -u CICORIA_SESSION -u CICORIA_KEEP go test
 
+# macOS's temp folder is too long for a socket path and sits under the
+# /var -> /private/var link, which git resolves and the tests do not.
+# shortcut: plain "go test ./..." still fails on a Mac, resolve the path and keep sockets short in the test helpers when that matters.
+ifeq ($(shell uname),Darwin)
+GOTEST := env TMPDIR=/private/tmp $(GOTEST)
+endif
+
 .DEFAULT_GOAL := build
 .PHONY: help build install run test race test-real fmt vet lint check license site clean
 
@@ -37,8 +44,10 @@ fmt: ## Format the code
 vet: ## Run go vet
 	go vet ./...
 
+# The version is the one in .github/workflows/checks.yml: change them together.
+# It cannot lint with a Go newer than its own, so it runs with the one of go.mod.
 lint: ## Run golangci-lint, as the CI does
-	golangci-lint run ./...
+	GOTOOLCHAIN=go$$(go list -m -f '{{.GoVersion}}') go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run ./...
 
 check: vet test ## Check formatting, vet and test: what to run before a commit
 	@test -z "$$(gofmt -l .)" || { echo "not formatted:"; gofmt -l .; exit 1; }

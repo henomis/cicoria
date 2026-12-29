@@ -61,9 +61,11 @@ func (c *Claude) Forks() {}
 // Mention implements Adapter.
 func (c *Claude) Mention(path string) string { return "@" + path + " " }
 
-// claudeHookEvents are the hooks cicoria listens to.
+// claudeHookEvents are the hooks cicoria listens to. MessageDisplay is known
+// since Claude Code 2.1.152; an older one says it ignored it.
 var claudeHookEvents = []string{
 	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPostToolUse, hookNotification, hookStop, hookStopFailure,
+	hookMessageDisplay,
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
@@ -71,21 +73,7 @@ var claudeHookEvents = []string{
 // the only place Claude Code tells its usage limits. It takes the place of
 // the user's own status line, which is not run.
 func hookSettings(command string, usage bool) string {
-	type hook struct {
-		Type    string `json:"type"`
-		Command string `json:"command"`
-	}
-
-	type matcher struct {
-		Hooks []hook `json:"hooks"`
-	}
-
-	hooks := map[string][]matcher{}
-	for _, name := range claudeHookEvents {
-		hooks[name] = []matcher{{Hooks: []hook{{Type: hookTypeCommand, Command: command}}}}
-	}
-
-	settings := map[string]any{"hooks": hooks}
+	settings := map[string]any{"hooks": hookMatchers(claudeHookEvents, command)}
 	if usage {
 		settings["statusLine"] = hook{Type: hookTypeCommand, Command: command + " " + StatusLineEvent}
 	}
@@ -93,6 +81,28 @@ func hookSettings(command string, usage bool) string {
 	b, _ := json.Marshal(settings) //nolint:errchkjson // strings only
 
 	return string(b)
+}
+
+// hook is one command a hook runs, as Claude Code and Grok CLI write it.
+type hook struct {
+	Type    string `json:"type"`
+	Command string `json:"command"`
+}
+
+// hookMatcher is a group of hooks for one event.
+type hookMatcher struct {
+	Hooks []hook `json:"hooks"`
+}
+
+// hookMatchers returns hooks that run command on each of events, in the
+// shape Claude Code and Grok CLI read.
+func hookMatchers(events []string, command string) map[string][]hookMatcher {
+	hooks := map[string][]hookMatcher{}
+	for _, name := range events {
+		hooks[name] = []hookMatcher{{Hooks: []hook{{Type: hookTypeCommand, Command: command}}}}
+	}
+
+	return hooks
 }
 
 // Command implements Adapter.
@@ -132,9 +142,40 @@ type claudeHook struct {
 	NotificationType string `json:"notification_type"`
 	Message          string `json:"message"`
 	LastMessage      string `json:"last_assistant_message"`
-	ToolName         string `json:"tool_name"`
+	// MessageID, Index and Delta are a piece of what the agent says.
+	MessageID string `json:"message_id"`
+	Index     int    `json:"index"`
+	Delta     string `json:"delta"`
+	// Reason is why a turn stopped, as Grok CLI tells.
+	Reason string `json:"reason"`
+	// Cwd is the directory the agent works in.
+	Cwd      string `json:"cwd"`
+	ToolName string `json:"tool_name"`
 	// ToolInput is an object for most tools, but not for all of them.
 	ToolInput json.RawMessage `json:"tool_input"`
+	// Tasks are what still runs in the background when a turn stops. Read
+	// apart, so that another shape of it does not lose the stop.
+	Tasks json.RawMessage `json:"background_tasks"`
+}
+
+// inBackground counts the subagents and workflows among the background
+// tasks. A shell does not count: a dev server may never end.
+func inBackground(tasks json.RawMessage) int {
+	var list []struct {
+		Type string `json:"type"`
+	}
+
+	_ = json.Unmarshal(tasks, &list)
+
+	n := 0
+
+	for _, t := range list {
+		if t.Type == "subagent" || t.Type == "workflow" {
+			n++
+		}
+	}
+
+	return n
 }
 
 // StatusLineEvent names the event "cicoria hook" reports when Claude Code
@@ -231,6 +272,10 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 	u, ok := c.mapHook(h)
 	if ok {
 		u.Conversation, u.Prompt = h.SessionID, h.PromptID
+		// Here and not in mapHook, which Grok CLI's hooks go through too.
+		if u.TurnEnded {
+			u.Background = inBackground(h.Tasks)
+		}
 	}
 
 	return u, ok
@@ -243,8 +288,12 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 		return Update{Status: Idle, HasStatus: true}, true
 	case hookUserPromptSubmit:
 		return Update{Status: Working, HasStatus: true, TurnStarted: true, Text: h.PromptText}, true
+	case hookMessageDisplay:
+		return Update{Said: h.Delta, SaidID: h.MessageID, SaidN: h.Index}, true
 	case hookPreToolUse:
-		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput)}, true
+		return Update{
+			Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput), Said: shows(h.ToolName, h.ToolInput),
+		}, true
 	case hookPostToolUse:
 		var input struct {
 			FilePath     string `json:"file_path"`
@@ -276,6 +325,53 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 	}
 
 	return Update{}, false
+}
+
+// shows returns what a tool that asks the user puts in front of them, as
+// Markdown: the plan to approve, or the questions with what each choice
+// means. It is empty for the other tools.
+func shows(tool string, input json.RawMessage) string {
+	var in struct {
+		Plan      string `json:"plan"`
+		Questions []struct {
+			Question string `json:"question"`
+			Options  []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+
+	if json.Unmarshal(input, &in) != nil {
+		return ""
+	}
+
+	switch tool {
+	case "ExitPlanMode":
+		return in.Plan
+	case "AskUserQuestion", "ask_user_question":
+		var b strings.Builder
+
+		for _, q := range in.Questions {
+			b.WriteString("**" + q.Question + "**\n\n")
+
+			for _, o := range q.Options {
+				b.WriteString("- " + o.Label)
+
+				if o.Description != "" {
+					b.WriteString(": " + o.Description)
+				}
+
+				b.WriteString("\n")
+			}
+
+			b.WriteString("\n")
+		}
+
+		return b.String()
+	}
+
+	return ""
 }
 
 // notification interprets a notification of the given type, which Claude

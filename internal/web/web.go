@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"net"
@@ -38,14 +39,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+
 	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/git"
+	"github.com/henomis/cicoria/internal/session"
+	"github.com/henomis/cicoria/internal/ui"
 )
 
 // Snapshot is what the page shows: the shared sessions of the workspace.
 type Snapshot struct {
-	Workspace string    `json:"workspace"`
-	Sessions  []Session `json:"sessions"`
+	Workspace string `json:"workspace"`
+	// Light says the agents draw for a light background.
+	Light    bool      `json:"light"`
+	Sessions []Session `json:"sessions"`
 }
 
 // Session is one shared session.
@@ -65,9 +73,9 @@ type Session struct {
 	// Lane is the column of the board the session is in: needs, working,
 	// review or settled.
 	Lane string `json:"lane"`
-	// Unseen says its turn ended while the user was elsewhere; Changed and
-	// Commits count the files changed and the commits made since it started,
-	// and Notes the notes on its code not sent yet: what there is to review.
+	// Unseen says its turn ended while the user was elsewhere; Changed counts
+	// the files the page lists, Commits the commits made since it started, and
+	// Notes the notes on its code not sent yet: what there is to review.
 	Unseen  bool `json:"unseen"`
 	Changed int  `json:"changed"`
 	Commits int  `json:"commits"`
@@ -77,13 +85,19 @@ type Session struct {
 	Status  string    `json:"status"`
 	Since   time.Time `json:"since"`
 	Stalled bool      `json:"stalled"`
-	Queue   []string  `json:"queue"`
-	Paused  bool      `json:"paused"`
+	// Background is how many subagents and workflows an idle agent left
+	// running: it is not done before they are.
+	Background int      `json:"background"`
+	Queue      []string `json:"queue"`
+	Paused     bool     `json:"paused"`
 	// Running says the agent is there to be sent messages and keys.
 	Running bool `json:"running"`
 	// Control says the page may answer the agent, send it messages at once
 	// and interrupt it; without it, the page watches and queues.
 	Control bool `json:"control"`
+	// Now says a message can be given to the agent at once; without it, it
+	// can only be queued.
+	Now bool `json:"now"`
 	// Question is what the agent asks while it needs input, in its words,
 	// and Tool what it is about to do or doing: what a question for
 	// permission is about.
@@ -101,9 +115,16 @@ type Session struct {
 	// Answer is what the agent said at the end of its last turn, for the
 	// agents that tell.
 	Answer string `json:"answer"`
-	// Screen is the text of the agent's screen, given only while a page
-	// looks at it.
+	// Screen is the text of the agent's screen, with the ANSI codes of its
+	// colours, given only while a page looks at it.
 	Screen string `json:"screen,omitempty"`
+	// Reports says the agent tells what it says, so that there is a
+	// conversation to show; without it, its screen is all there is.
+	Reports bool `json:"reports"`
+	// Rev is the revision of Thread, the conversation, which goes to the
+	// page that looks at the session, apart: only what changed is sent.
+	Rev    int             `json:"rev"`
+	Thread []session.Entry `json:"-"`
 	// Dir and Base say where the changes are read and what they are counted
 	// from: an empty Base is what is not committed.
 	Dir  string `json:"-"`
@@ -120,6 +141,8 @@ type Action struct {
 	// the page saw it.
 	Text  string
 	Index int
+	// Words is what to write in the choice, for one that is a field.
+	Words string
 	// Done takes what came of the action: nil when it was done, or why it
 	// was not. It has room for one, so that answering never blocks.
 	Done chan error
@@ -454,6 +477,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
 
+	// sent is the revision of the conversation the page has.
+	sent := 0
+
 	// A page that is gone stops taking writes: the deadline frees its slot.
 	rc := http.NewResponseController(w)
 	deadline := func() { _ = rc.SetWriteDeadline(time.Now().Add(writeTimeout)) }
@@ -461,12 +487,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	for {
 		s.mu.Lock()
 		data, changed := s.data, s.changed
+		thread := s.thread(id)
 		s.mu.Unlock()
 
 		deadline()
 
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 			return
+		}
+
+		if news := threadNews(id, thread, &sent); news != nil {
+			//nolint:gosec // JSON in an event stream, which no browser draws
+			if _, err := fmt.Fprintf(w, "event: thread\ndata: %s\n\n", news); err != nil {
+				return
+			}
 		}
 
 		flusher.Flush()
@@ -492,6 +526,77 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// thread returns the conversation of a session, if it is shared. It is
+// called with mu held.
+func (s *Server) thread(id string) []session.Entry {
+	i := slices.IndexFunc(s.snap.Sessions, func(ss Session) bool { return ss.ID == id })
+	if i < 0 {
+		return nil
+	}
+
+	return s.snap.Sessions[i].Thread
+}
+
+// entry is one entry of a conversation as the page gets it.
+type entry struct {
+	session.Entry
+
+	// HTML is what the agent said, drawn from its Markdown.
+	HTML string `json:"html,omitempty"`
+}
+
+// threadNews is the event that tells the page what is new in a conversation
+// since the revision sent, which it moves on, and nil when nothing is.
+// First is the oldest entry still kept.
+func threadNews(id string, thread []session.Entry, sent *int) []byte {
+	news := struct {
+		ID      string  `json:"id"`
+		First   int     `json:"first"`
+		Entries []entry `json:"entries"`
+	}{ID: id}
+
+	since := *sent
+
+	for _, e := range thread {
+		if e.Rev <= since {
+			continue
+		}
+
+		*sent = max(*sent, e.Rev)
+
+		out := entry{Entry: e}
+		if e.Kind == session.EntryAgent {
+			out.HTML, out.Text = markdown(e.Text), ""
+		}
+
+		news.Entries = append(news.Entries, out)
+	}
+
+	if len(news.Entries) == 0 {
+		return nil
+	}
+
+	news.First = thread[0].N
+	data, _ := json.Marshal(news) //nolint:errchkjson // plain values only
+
+	return data
+}
+
+// md draws Markdown. It leaves out raw HTML and links that run a script, so
+// that what an agent writes cannot act on the page. It is GFM, but its tables
+// align with an attribute: the page's policy blocks styles.
+var md = goldmark.New(goldmark.WithExtensions(extension.Linkify, extension.Strikethrough, extension.TaskList,
+	extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute))))
+
+func markdown(text string) string {
+	var b bytes.Buffer
+	if md.Convert([]byte(text), &b) != nil {
+		return "<pre>" + html.EscapeString(text) + "</pre>"
+	}
+
+	return b.String()
+}
+
 // shared returns the session of the request, if it is shared.
 func (s *Server) shared(r *http.Request) (Session, bool) {
 	id := r.PathValue("id")
@@ -507,10 +612,10 @@ func (s *Server) shared(r *http.Request) (Session, bool) {
 	return s.snap.Sessions[i], true
 }
 
-// status returns the changes of a shared session that a page may see. A
+// Status returns the changes of a shared session that a page may see. A
 // session shared to watch shows no untracked file: one git does not ignore
 // may hold a secret, such as a new .env.
-func status(ss Session) ([]git.Change, error) {
+func Status(ss Session) ([]git.Change, error) {
 	list, err := git.Status(ss.Dir, ss.Base)
 	if !ss.Control {
 		list = slices.DeleteFunc(list, git.Change.Untracked)
@@ -534,7 +639,7 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := status(ss)
+	list, err := Status(ss)
 	if err != nil {
 		http.Error(w, "not a git repository", http.StatusNotFound)
 		return
@@ -558,7 +663,7 @@ func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, err := status(ss)
+	list, err := Status(ss)
 	path := r.URL.Query().Get("path")
 
 	i := slices.IndexFunc(list, func(c git.Change) bool { return c.Path == path })
@@ -590,6 +695,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text  string `json:"text"`
 		Index int    `json:"index"`
+		Words string `json:"words"`
 	}
 
 	decodeErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body)
@@ -600,8 +706,14 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 
 	a := Action{
 		Session: r.PathValue("id"), Kind: r.PathValue("kind"),
-		Text: body.Text, Index: body.Index, Done: make(chan error, 1),
+		Text: body.Text, Index: body.Index, Words: ui.Clean(body.Words), Done: make(chan error, 1),
 	}
+	// What is typed to the agent presses no keys. The text of the others is
+	// matched as it is.
+	if a.Kind == ActSend || a.Kind == ActQueue {
+		a.Text = ui.Clean(a.Text)
+	}
+
 	switch a.Kind {
 	case ActSend, ActQueue, ActUnqueue, ActChoose, ActInterrupt:
 	default:

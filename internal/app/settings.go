@@ -110,12 +110,47 @@ func argv(a agent.Adapter, cfg config.Config) []string {
 	return []string{a.Name()}
 }
 
-// findAgents looks for the command of each agent on PATH.
+// agentPath is where the command of agent a is, "" when it is not found. One
+// given as a relative path is in dir, where the agent starts; with dir "" not
+// known yet, it is not looked for.
+func agentPath(a agent.Adapter, cfg config.Config, dir string) string {
+	cmd := argv(a, cfg)[0]
+	if strings.Contains(cmd, "/") && !filepath.IsAbs(cmd) {
+		if dir == "" {
+			return "in the session's folder"
+		}
+
+		cmd = filepath.Join(dir, cmd)
+	}
+
+	path, _ := exec.LookPath(cmd)
+
+	return path
+}
+
+// pickAgent asks for one of agents: those installed first, the others
+// marked. value is what choosing one acts on.
+func (m *Model) pickAgent(prompt string, agents []agent.Adapter, value func(agent.Adapter) any) {
+	var items, missing []ui.Item
+
+	for _, a := range agents {
+		if it := (ui.Item{Label: a.Name(), Value: value(a)}); agentPath(a, m.cfg, "") != "" {
+			items = append(items, it)
+		} else {
+			it.Hint = "not found"
+			missing = append(missing, it)
+		}
+	}
+
+	m.openPalette(prompt, append(items, missing...))
+}
+
+// findAgents looks for the command of each agent.
 func findAgents(adapters []agent.Adapter, cfg config.Config) tea.Cmd {
 	return func() tea.Msg {
 		found := settingsFoundMsg{}
 		for _, a := range adapters {
-			found[a.Name()], _ = exec.LookPath(argv(a, cfg)[0])
+			found[a.Name()] = agentPath(a, cfg, "")
 		}
 
 		return found
@@ -377,7 +412,11 @@ func (m *Model) agentItems() []settingsItem {
 		}
 
 		kind := "yours"
-		if name == agent.NameClaude || name == agent.NameCopilot || name == agent.NameCodex || name == config.Shell {
+		if m.cfg.Agents[name].ACP {
+			kind = "yours acp"
+		}
+
+		if config.BuiltIn(name) {
 			kind = "built in"
 		}
 
@@ -417,6 +456,11 @@ func (m *Model) agentItems() []settingsItem {
 			"cicoria adds its own options at the end, so a launcher that passes the rest on ends with \"--\".",
 			fmt.Sprintf("In config.toml:  [agents.%s]  command = %s", name, formatArgv(argv(a, m.cfg))),
 		}
+		if m.cfg.Agents[name].ACP {
+			detail[1] = "It speaks the Agent Client Protocol: cicoria draws the chat with it."
+			detail[2] += "  acp = true"
+		}
+
 		if missing {
 			detail[1] = ui.Warn.Render(fmt.Sprintf("%s is not found on PATH: a new %s session would fail to start.",
 				argv(a, m.cfg)[0], name))

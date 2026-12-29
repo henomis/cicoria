@@ -707,10 +707,11 @@ func statsHours(sum summary, w int) []string {
 	return out
 }
 
+var weekdays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+
 // statsDays draws the turns by day of the week.
 func statsDays(sum summary, w int) []string {
-	days := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
-	out := append(make([]string, 0, 1+len(days)), section("turns by day", w))
+	out := append(make([]string, 0, 1+len(weekdays)), section("turns by day", w))
 	most := slices.Max(sum.days[:])
 
 	barW := w - 13
@@ -718,7 +719,7 @@ func statsDays(sum summary, w int) []string {
 		barW = 0
 	}
 
-	for d, name := range days {
+	for d, name := range weekdays {
 		out = append(out, fmt.Sprintf("  %s %s %s",
 			name, ui.Accent.Render(bar(sum.days[d], most, barW)), ui.Dim.Render(fmt.Sprint(sum.days[d]))))
 	}

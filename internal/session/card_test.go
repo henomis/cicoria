@@ -85,6 +85,7 @@ func TestLane(t *testing.T) {
 		{"could not start", Session{Err: errors.New("no such agent"), Status: agent.Exited}, false, LaneNeedsYou},
 		{"starting", Session{Term: running, Status: agent.Starting}, false, LaneWorking},
 		{"working", Session{Term: running, Status: agent.Working}, true, LaneWorking},
+		{"at work in the background", Session{Term: running, Status: agent.Idle, Background: 1}, true, LaneWorking},
 		{"finished while away", Session{Term: running, Status: agent.Idle, Unseen: true}, false, LaneReview},
 		{"idle with changes", Session{Term: running, Status: agent.Idle}, true, LaneReview},
 		{"idle with notes", Session{Term: running, Status: agent.Idle, Notes: []Note{{Path: "x"}}}, false, LaneReview},

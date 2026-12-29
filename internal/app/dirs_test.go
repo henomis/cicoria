@@ -206,6 +206,8 @@ func TestPaneTitle(t *testing.T) {
 		{"~/app", "main", 60, "s · claude · idle · ~/app · main"},
 		// Outside a repository there is no branch to name.
 		{"~/app", "", 60, "s · claude · idle · ~/app"},
+		// A long one keeps its end there too.
+		{"/private/tmp/TestWorkspace3345167852/002/other", "", 40, "s · claude · idle · …345167852/002/other"},
 		// The directory gives way first, and keeps its end.
 		{"~/work/projects/app", "feature/login", 50, "s · claude · idle · …/projects/app · feature/login"},
 		{"~/work/projects/app", "feature/login", 48, "s · claude · idle · …rojects/app · feature/login"},

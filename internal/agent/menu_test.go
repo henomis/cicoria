@@ -97,6 +97,61 @@ else broke along the way.
 `,
 			ok: false,
 		},
+		{
+			name: "grok question",
+			screen: `  ┃  Which fruit?
+  ┃
+  ┃  1 (○) Apple  red
+  ┃  2 (○) Pear   green
+  ┃  z (○) Type your answer here
+  ┃
+  ┃  [1/2] ↑/↓ navigate · ←/→ question · y copy                   Enter:select
+  ┃
+  Tab:next answer  │  Esc:scrollback  │  Shift+x:dismiss
+`,
+			want: Menu{Prompt: "Which fruit?", Choices: []string{"Apple: red", "Pear: green", "Type your answer here"}, Selected: -1, Keys: []string{"1", "2", "z"}},
+			ok:   true,
+		},
+		{
+			name: "grok question with several answers",
+			screen: `  ┃  Which days?
+  ┃  1 [ ] Mon  Monday
+  ┃  2 [x] Tue
+  ┃  [2/2] ↑/↓ navigate · ←/→ question · y copy                   Enter:submit
+`,
+			want: Menu{Prompt: "Which days?", Choices: []string{"[ ] Mon: Monday", "[x] Tue", "Submit"}, Selected: -1, Keys: []string{"1", "2", ""}},
+			ok:   true,
+		},
+		{
+			name: "claude question with several answers",
+			screen: `  Ask  Fruit ✔   Days ✔   Submit
+  Which days?
+    1. [✔] Mon
+           Monday
+    2. [ ] Tue
+           Tuesday
+    3. [ ] Type something else
+  ❯    Next
+  ↑/↓ to navigate · enter to confirm · esc to cancel
+`,
+			want: Menu{Prompt: "Which days?", Choices: []string{"[x] Mon", "[ ] Tue", "[ ] Type something else", "Next"}, Selected: 3},
+			ok:   true,
+		},
+		{
+			name: "grok permission",
+			screen: `  ┃  ┆ curl -sI https://example.com
+  ┃  ←/→ widen/narrow scope
+  ┃
+  ┃  2 (●) Yes, proceed
+  ┃  3 (○) No, reject (type to add feedback)
+  ┃  4 (○) Never allow: rm -f
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+  2/4:select  │  Tab:next option  │  ←/→:scope  │  Ctrl+c:cancel
+`,
+			want: Menu{Choices: []string{"Yes, proceed", "No, reject", "Never allow: rm -f"}, Selected: -1, Keys: []string{"2", "3", "4"}},
+			ok:   true,
+		},
 		{name: "a lone first item", screen: "❯ 1. Yes\n", ok: false},
 		{name: "numbers out of order", screen: "1. a\n3. b\n", ok: false},
 		{name: "nothing", screen: "", ok: false},
@@ -112,7 +167,8 @@ else broke along the way.
 			continue
 		}
 
-		if got.Prompt != tt.want.Prompt || got.Selected != tt.want.Selected || !slices.Equal(got.Choices, tt.want.Choices) {
+		if got.Prompt != tt.want.Prompt || got.Selected != tt.want.Selected || !slices.Equal(got.Choices, tt.want.Choices) ||
+			!slices.Equal(got.Keys, tt.want.Keys) {
 			t.Errorf("%s:\n got %+v\nwant %+v", tt.name, got, tt.want)
 		}
 	}

@@ -41,6 +41,9 @@ func TestClaudeMapEvent(t *testing.T) {
 		// The tool about to run is what a question for permission is about.
 		{`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"go test ./...","description":"Run the tests"}}`, Update{Status: Working, HasStatus: true, Tool: Tool{Name: "Bash", Detail: "go test ./..."}}, true},
 		{`{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"/p/a.go","content":"package a"}}`, Update{Status: Working, HasStatus: true, Tool: Tool{Name: "Write", Detail: "/p/a.go"}}, true},
+		{`{"hook_event_name":"MessageDisplay","message_id":"m1","index":1,"final":false,"delta":"Here is\n"}`, Update{Said: "Here is\n", SaidID: "m1", SaidN: 1}, true},
+		{`{"hook_event_name":"PreToolUse","tool_name":"ExitPlanMode","tool_input":{"plan":"# Plan"}}`, Update{Status: Working, HasStatus: true, Tool: Tool{Name: "ExitPlanMode"}, Said: "# Plan"}, true},
+		{`{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which one?","options":[{"label":"A","description":"the first"},{"label":"B"}]}]}}`, Update{Status: Working, HasStatus: true, Tool: Tool{Name: "AskUserQuestion"}, Said: "**Which one?**\n\n- A: the first\n- B\n\n"}, true},
 		{`{"hook_event_name":"PreToolUse","tool_name":"TodoWrite","tool_input":{"todos":[]}}`, Update{Status: Working, HasStatus: true, Tool: Tool{Name: "TodoWrite"}}, true},
 		{`{"hook_event_name":"PostToolUse","tool_input":{"file_path":"/p/a.go"}}`, Update{Status: Working, HasStatus: true, File: "/p/a.go"}, true},
 		{`{"hook_event_name":"PostToolUse","tool_input":{"command":"ls"}}`, Update{Status: Working, HasStatus: true}, true},
@@ -58,6 +61,11 @@ func TestClaudeMapEvent(t *testing.T) {
 		{`{"hook_event_name":"StopFailure"}`, Update{Status: Idle, HasStatus: true, Failed: true}, true},
 		{`{"hook_event_name":"Stop","last_assistant_message":"done"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "done"}, true},
 		{`{"hook_event_name":"Stop","session_id":"conv"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Conversation: "conv"}, true},
+		// Subagents and workflows still at work are counted, shells are not.
+		{`{"hook_event_name":"Stop","background_tasks":[{"id":"1","type":"subagent","status":"running","agent_type":"general-purpose"},{"id":"2","type":"shell"},{"id":"3","type":"workflow"}]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Background: 2}, true},
+		{`{"hook_event_name":"Stop","background_tasks":[{"id":"2","type":"shell"}]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
+		{`{"hook_event_name":"Stop","background_tasks":[]}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
+		{`{"hook_event_name":"Stop","background_tasks":{"new":"shape"}}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
 		{`{"hook_event_name":"SubagentStop"}`, Update{}, false},
 		{`garbage`, Update{}, false},
 	}

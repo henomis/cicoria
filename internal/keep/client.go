@@ -41,6 +41,9 @@ import (
 const reset = "\x1b[?2026l\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l" +
 	"\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[?25h\x1b[0m\x1b[23;0t"
 
+// interrupted is the status of a program that ctrl+c ended, as shells have it.
+const interrupted = 130
+
 const pushTitle = "\x1b[22;0t"
 
 const (
@@ -55,6 +58,13 @@ const (
 // workspace's holder, starting one with args when there is none, and
 // returns cicoria's exit status.
 func Attach(dir string, args []string) (int, error) {
+	again := "cicoria -keep in " + dir
+	if remote := os.Getenv(EnvRemote); remote != "" {
+		again = "cicoria " + remote
+		// The holder and its agents may be started from here.
+		_ = os.Unsetenv(EnvRemote)
+	}
+
 	sock, err := SocketPath(dir)
 	if err != nil {
 		return 1, err
@@ -93,10 +103,7 @@ func Attach(dir string, args []string) (int, error) {
 	for errors.As(err, &b) {
 		_ = term.Restore(in, state)
 
-		fmt.Printf("cicoria is open in another terminal (%s). Take it over? [y/N] ", b.by)
-
-		answer, _ := stdin.ReadString('\n')
-		if a := strings.TrimSpace(strings.ToLower(answer)); a != "y" && a != "yes" {
+		if !askTakeover(stdin, b.by) {
 			return 0, nil
 		}
 
@@ -131,10 +138,36 @@ func Attach(dir string, args []string) (int, error) {
 	case detachTakeover:
 		fmt.Println("cicoria was taken over by another terminal; it is still running.")
 	case detachAsked:
-		fmt.Printf("cicoria is still running. Run cicoria -keep in %s to see it again.\n", dir)
+		fmt.Printf("cicoria is still running. Run %s to see it again.\n", again)
 	}
 
 	return status, err
+}
+
+// askTakeover asks whether to take cicoria over from the terminal by.
+// ctrl+c ends the client with a status: over SSH, a death by signal would
+// look like a dropped connection.
+func askTakeover(stdin *bufio.Reader, by string) bool {
+	intr := make(chan os.Signal, 1)
+	signal.Notify(intr, os.Interrupt)
+
+	go func() {
+		if _, ok := <-intr; ok {
+			fmt.Println()
+			os.Exit(interrupted)
+		}
+	}()
+
+	fmt.Printf("cicoria is open in another terminal (%s). Take it over? [y/N] ", by)
+
+	answer, _ := stdin.ReadString('\n')
+
+	signal.Stop(intr)
+	close(intr)
+
+	answer = strings.TrimSpace(strings.ToLower(answer))
+
+	return answer == "y" || answer == "yes"
 }
 
 // relay copies the terminal to the holder and back until the holder says
@@ -304,6 +337,16 @@ func askInfo(sock string) (Info, error) {
 }
 
 const infoTimeout = time.Second
+
+// ResetTerminal puts the terminal back after a connection that dropped
+// before the client on the other side could.
+func ResetTerminal() {
+	fmt.Print(reset)
+	DropInput()
+}
+
+// DropInput throws away what was typed and not read yet.
+func DropInput() { _ = flushInput(os.Stdin.Fd()) }
 
 // busy is the holder's answer when another terminal has the screen.
 type busy struct{ by string }
