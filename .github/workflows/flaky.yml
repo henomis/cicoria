@@ -61,6 +61,8 @@ jobs:
               sort
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
+          # A build error, or a name that matches no test, is not a pass.
+          grep -qE '^\s*--- (PASS|FAIL): ' out.txt || { echo "no test ran" >&2; tail -n 50 out.txt; exit 1; }
 
       # The whole output, with the screens of each failure.
       - uses: actions/upload-artifact@v4
