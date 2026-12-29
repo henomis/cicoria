@@ -135,10 +135,12 @@ func (c *Claude) Command(o LaunchOpts) *exec.Cmd {
 
 // claudeHook is the part of a Claude Code hook payload cicoria reads.
 type claudeHook struct {
-	Event            string `json:"hook_event_name"`
-	SessionID        string `json:"session_id"`
-	PromptID         string `json:"prompt_id"`
-	PromptText       string `json:"prompt"`
+	Event      string `json:"hook_event_name"`
+	SessionID  string `json:"session_id"`
+	PromptID   string `json:"prompt_id"`
+	PromptText string `json:"prompt"`
+	// AgentID is set when the hook comes from a subagent.
+	AgentID          string `json:"agent_id"`
 	NotificationType string `json:"notification_type"`
 	Message          string `json:"message"`
 	LastMessage      string `json:"last_assistant_message"`
@@ -269,6 +271,12 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 		return Update{}, false
 	}
 
+	// The main agent wrote it to a subagent, not the user: just a sign of
+	// life. The agent_type says nothing: a main agent can have one too.
+	if h.Event == hookUserPromptSubmit && h.AgentID != "" {
+		return Update{}, true
+	}
+
 	u, ok := c.mapHook(h)
 	if ok {
 		u.Conversation, u.Prompt = h.SessionID, h.PromptID
@@ -276,8 +284,12 @@ func (c *Claude) MapEvent(ev ipc.Event) (Update, bool) {
 		if u.TurnEnded {
 			u.Background = inBackground(h.Tasks)
 		}
-		// Claude Code starts a turn by itself when work in the background ends.
-		if u.TurnStarted && strings.HasPrefix(u.Text, "<task-notification>") {
+		// Claude Code starts a turn by itself when work in the background ends
+		// or a subagent reports back.
+		// shortcut: a message the user types that starts with such a tag is
+		// taken for one too, use the origin of the prompt once the hook tells it.
+		if u.TurnStarted && (strings.HasPrefix(u.Text, "<task-notification>") ||
+			strings.HasPrefix(u.Text, `<agent-message from="`)) {
 			u.Own, u.Text = true, ""
 		}
 	}

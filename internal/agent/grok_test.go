@@ -50,6 +50,19 @@ func TestGrokMapEvent(t *testing.T) {
 		{`{"hook_event_name":"StopFailure"}`, Update{Status: Idle, HasStatus: true, Failed: true}, true},
 		{`{"hook_event_name":"StopCancelled"}`, Update{Status: Idle, HasStatus: true, Interrupted: true}, true},
 		{`{"hook_event_name":"SessionEnd"}`, Update{}, false},
+		{`{"hook_event_name":"UserPromptSubmit","session_id":"MAIN","promptId":"0335c604","prompt":"Start one"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Text: "Start one", Conversation: "MAIN"}, true},
+		// The turn grok starts by itself when a subagent reports back.
+		{`{"hook_event_name":"UserPromptSubmit","session_id":"MAIN","promptId":"subagent-completed-CHILD","prompt":"<system-reminder>\nWhile you were idle, 1 background subagent completed:\n"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Own: true, Conversation: "MAIN"}, true},
+		{`{"hook_event_name":"Stop","session_id":"MAIN","promptId":"subagent-completed-CHILD","reason":"end_turn","last_assistant_message":"PONG."}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "PONG.", Conversation: "MAIN"}, true},
+		// The turns of a subagent are not the session's.
+		{`{"hook_event_name":"SessionStart","session_id":"CHILD","agent_type":"general-purpose"}`, Update{}, true},
+		{`{"hook_event_name":"UserPromptSubmit","session_id":"CHILD","promptId":"01a2c2e5","prompt":"Reply with","subagentType":"general-purpose","agent_type":"general-purpose"}`, Update{}, true},
+		{`{"hook_event_name":"Stop","session_id":"CHILD","agent_type":"general-purpose","last_assistant_message":"PONG"}`, Update{}, true},
+		{`{"hook_event_name":"StopFailure","session_id":"CHILD","agent_type":"general-purpose"}`, Update{}, true},
+		{`{"hook_event_name":"StopCancelled","session_id":"CHILD","agent_type":"general-purpose"}`, Update{}, true},
+		// It can still ask for permission, and change a file.
+		{`{"hook_event_name":"Notification","agent_type":"general-purpose","notification_type":"permission_prompt","message":"Allow?"}`, Update{Status: NeedsInput, HasStatus: true, Question: "Allow?"}, true},
+		{`{"hook_event_name":"PostToolUse","agent_type":"general-purpose","tool_name":"write","tool_input":{"file_path":"/p/b.go"}}`, Update{Status: Working, HasStatus: true, File: "/p/b.go"}, true},
 		{`garbage`, Update{}, false},
 	}
 

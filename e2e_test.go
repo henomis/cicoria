@@ -71,6 +71,9 @@ while read -r cmd arg; do
     stop) hook '{"hook_event_name":"Stop"}' ;;
     delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
     after) (sleep 2; hook "$arg") & ;;
+    sub)  hook '{"hook_event_name":"UserPromptSubmit","session_id":"conv-1","agent_id":"a1","agent_type":"general-purpose","prompt":"look around"}'
+          echo "subagent told" ;;
+    report) hook '{"hook_event_name":"UserPromptSubmit","session_id":"conv-1","prompt_id":"p2","prompt":"<agent-message from=\"a1\">\n[Subagent hand-back] all clear\n</agent-message>"}' ;;
     turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
     args) prev=; resume=none; how=resume
           for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; [ "$a" = --fork-session ] && how=fork; prev=$a; done
@@ -139,13 +142,24 @@ done
 // fakeGrok stands in for Grok CLI: its hooks come from the agent file it is
 // given, and it stops once more as it exits.
 const fakeGrok = `
-hook() { printf '{"hookEventName":"%s","hook_event_name":"%s","session_id":"conv",%s}' "$1" "$1" "$2" | "$CICORIA_BIN" hook; }
-prev=; for a in "$@"; do [ "$prev" = --agent ] && [ -f "$a" ] && echo "agent file found"; prev=$a; done
+hook() { printf '{"hookEventName":"%s","hook_event_name":"%s","session_id":"%s",%s}' "$1" "$1" "$conv" "$2" | "$CICORIA_BIN" hook; }
+conv=conv resume=none
+prev=; for a in "$@"; do [ "$prev" = --agent ] && [ -f "$a" ] && echo "agent file found"; [ "$prev" = --resume ] && resume=$a; prev=$a; done
 echo "grok ready"
 hook SessionStart '"source":"startup"'
 while read -r cmd arg; do
   case "$cmd" in
-    work) hook UserPromptSubmit '"prompt":"work"' ;;
+    work) hook UserPromptSubmit '"promptId":"p1","prompt":"work"' ;;
+    sub)  conv=child
+          hook UserPromptSubmit '"promptId":"p2","prompt":"look around","subagentType":"general-purpose","agent_type":"general-purpose"'
+          conv=conv
+          echo "subagent told" ;;
+    substop) conv=child
+          hook Stop '"promptId":"p2","reason":"end_turn","last_assistant_message":"all clear","agent_type":"general-purpose"'
+          conv=conv
+          echo "subagent done" ;;
+    report) hook UserPromptSubmit '"promptId":"subagent-completed-child","prompt":"<system-reminder>\nWhile you were idle, 1 background subagent completed:\n"' ;;
+    args) echo "resume $resume" ;;
     ask)  hook Notification '"notification_type":"permission_prompt","message":"May I run it?"' ;;
     stop) hook Stop '"reason":"end_turn","last_assistant_message":"Done."' ;;
     shutdown) hook Stop '"reason":"shutdown"'
@@ -1083,6 +1097,27 @@ func TestResume(t *testing.T) {
 	w.quit()
 }
 
+// TestSubagentReport has a subagent of Claude Code report back: the agent goes
+// to work by itself, and nothing of it is a message the user typed.
+func TestSubagentReport(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+
+	w.line("sub")
+	w.see("subagent told")
+	time.Sleep(time.Second) // long enough for the hook to show
+	w.see("claude-1 · claude · idle")
+
+	w.line("report")
+	w.see("claude-1 · claude · working")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+
+	w.ownTurn("look around", "all clear", `"k":"prompt_typed"`)
+}
+
 // TestFork starts a session from a copy of the conversation of another, and
 // resumes the fork's own conversation once it has one.
 func TestFork(t *testing.T) {
@@ -1863,9 +1898,51 @@ func TestGrok(t *testing.T) {
 	w.see("shut down", "grok-1 · grok · working", "Queue (1)")
 	w.line("stop")
 	w.see("got next", "grok-1 · grok · working")
+
+	// A subagent's own turn is not the session's.
+	w.line("substop")
+	w.see("subagent done")
+	time.Sleep(time.Second) // long enough for the hook to show
+	w.see("grok-1 · grok · working")
+	w.line("stop")
+	w.see("grok-1 · grok · idle")
+	w.line("sub")
+	w.see("subagent told")
+	time.Sleep(time.Second)
+	w.see("grok-1 · grok · idle")
+	w.quit()
+
+	// Nor is its conversation the one to resume.
+	w.launch(140, 40)
+	w.see("grok ready", "grok-1 · grok · idle")
+	w.line("args")
+	w.see("resume conv")
+
+	// Its report starts a turn of the agent's own.
+	w.line("report")
+	w.see("grok-1 · grok · working")
 	w.line("stop")
 	w.see("grok-1 · grok · idle")
 	w.quit()
+
+	w.ownTurn("look around", "background subagent completed")
+}
+
+// ownTurn checks, once cicoria has ended, that the ledger has one turn the
+// agent started by itself, and none of the texts.
+func (w *workspace) ownTurn(texts ...string) {
+	w.t.Helper()
+
+	ledger := w.ledger()
+	if n := strings.Count(ledger, `"k":"turn_start","v":"agent"`); n != 1 {
+		w.t.Errorf("%d turns of the agent's own in the ledger, want 1:\n%s", n, ledger)
+	}
+
+	for _, text := range texts {
+		if strings.Contains(ledger, text) {
+			w.t.Errorf("%q is in the ledger", text)
+		}
+	}
 }
 
 // TestACP runs an agent that speaks the Agent Client Protocol: cicoria draws
