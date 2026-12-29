@@ -97,8 +97,9 @@ func openRemote(arg string) error {
 
 		// A shared connection uses the ServerAlive settings of its master, and a
 		// dead link would go unnoticed: hence ControlPath=none. The "--" keeps a
-		// host that starts with "-" from being read as an option.
-		cmd := exec.Command("ssh", "-t", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
+		// host that starts with "-" from being read as an option. "-e none" leaves
+		// a "~" typed after enter to the agent: ssh would take "~." to hang up.
+		cmd := exec.Command("ssh", "-t", "-e", "none", "-o", "ControlPath=none", "-o", "ConnectTimeout=10",
 			"-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
 			"--", host, remoteCommand(arg, "-keep", "--", path))
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, out, os.Stderr

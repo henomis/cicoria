@@ -4379,7 +4379,7 @@ case "$3" in
   *) exec sh -c "$3" ;;
 esac
 case "$opts" in
-  *" -t "*" ControlPath=none "*) ;;
+  *" -t -e none "*" ControlPath=none "*) ;;
   *) echo "options $opts"; exit 64 ;;
 esac
 printf '\r'
