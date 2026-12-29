@@ -121,6 +121,8 @@ type codexHook struct {
 	ToolName    string `json:"tool_name"`
 	LastMessage string `json:"last_assistant_message"`
 	Prompt      string `json:"prompt"`
+	// AgentID is set only on the hooks of a subagent.
+	AgentID string `json:"agent_id"`
 	// ToolInput is an object for most tools, but not for all of them.
 	ToolInput json.RawMessage `json:"tool_input"`
 }
@@ -147,6 +149,12 @@ func (c *Codex) mapHook(h codexHook) (Update, bool) {
 		// already.
 		return Update{Status: Working, HasStatus: true}, true
 	case hookUserPromptSubmit:
+		// The main agent wrote it to a subagent, not the user: just a sign of
+		// life.
+		if h.AgentID != "" {
+			return Update{}, true
+		}
+
 		return Update{Status: Working, HasStatus: true, TurnStarted: true, Text: h.Prompt}, true
 	case hookPreToolUse:
 		return Update{Status: Working, HasStatus: true, Tool: toolOf(h.ToolName, h.ToolInput)}, true
