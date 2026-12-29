@@ -1191,6 +1191,8 @@ func helpScreen(p string) []string {
 		"    sessions are saved for the directory cicoria was opened on, wherever they",
 		"    work, and only come back when it is opened on that directory again.",
 		"    " + p + " w opens another saved workspace in place of this one.",
+		"    cicoria server:path, typed in a shell, opens one on another machine",
+		"    over SSH.",
 		"",
 		ui.Bold.Render("  Updates"),
 		"    when it starts, a released cicoria asks GitHub for the latest release",
