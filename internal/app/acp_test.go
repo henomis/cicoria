@@ -147,6 +147,18 @@ func TestACPAnswerFromWeb(t *testing.T) {
 	}
 
 	see("^[[B^Y")
+
+	// The chat tells of it too: it is one answer.
+	payload, err := json.Marshal(agent.ACPEvent{Event: agent.ACPWork, Choice: "No"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.handleHook(ipc.Event{Session: s.ID, Key: s.Key, Payload: payload})
+
+	if got := eventsOf(m, session.KindAnswer); len(got) != 1 || got[0].V != "No" || got[0].Src != session.FromWeb {
+		t.Errorf("answers = %+v", got)
+	}
 }
 
 // showMenu gives a session a terminal that shows a menu and then the keys it

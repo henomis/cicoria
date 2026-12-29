@@ -118,8 +118,10 @@ type ACPEvent struct {
 	File         string `json:"file,omitempty"`
 	Failed       bool   `json:"failed,omitempty"`
 	Lost         bool   `json:"lost,omitempty"`
-	Used         int64  `json:"used,omitempty"`
-	Size         int64  `json:"size,omitempty"`
+	// Choice is the answer the user gave to the question that closed.
+	Choice string `json:"choice,omitempty"`
+	Used   int64  `json:"used,omitempty"`
+	Size   int64  `json:"size,omitempty"`
 }
 
 // MapEvent implements Adapter.
@@ -129,7 +131,7 @@ func (a *ACP) MapEvent(ev ipc.Event) (Update, bool) {
 		return Update{}, false
 	}
 
-	u := Update{HasStatus: true, Conversation: e.Conversation}
+	u := Update{HasStatus: true, Conversation: e.Conversation, Choice: e.Choice}
 
 	switch e.Event {
 	case ACPReady:

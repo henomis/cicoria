@@ -187,6 +187,8 @@ type Update struct {
 	// Question is the agent's own words for what it asks, when it reports
 	// that it needs input and tells why.
 	Question string
+	// Choice is the answer the user gave to a question, when the agent tells.
+	Choice string
 	// Usage is how full the context is and how much of the usage limits
 	// is used, when the agent reports it.
 	Usage *Usage

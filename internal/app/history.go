@@ -283,10 +283,11 @@ func (m *Model) recordAnswer(s *session.Session, answer, src string, now time.Ti
 
 // recordKey records what a key the user typed into an agent did: the
 // answer to a question it asked, or stopping its turn. The key itself is
-// not kept.
+// not kept. The chat of an ACP agent tells the answer itself, as it does not
+// take every enter for one: see Update.Choice.
 func (m *Model) recordKey(s *session.Session, key string, now time.Time) {
 	switch {
-	case s.Status == agent.NeedsInput && key == keyEnter:
+	case s.Status == agent.NeedsInput && key == keyEnter && !isACP(s.Adapter):
 		// One question is answered once.
 		if m.answered[s.ID].Equal(s.Since) {
 			return

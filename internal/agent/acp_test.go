@@ -32,6 +32,7 @@ func TestACPMapEvent(t *testing.T) {
 		{ACPEvent{Event: ACPReady}, Update{Status: Idle, HasStatus: true}},
 		{ACPEvent{Event: ACPTurn, Text: "hi", Conversation: "c"}, Update{Status: Working, HasStatus: true, TurnStarted: true, Text: "hi", Conversation: "c"}},
 		{ACPEvent{Event: ACPWork, Tool: tool}, Update{Status: Working, HasStatus: true, Tool: tool}},
+		{ACPEvent{Event: ACPWork, Choice: "Yes"}, Update{Status: Working, HasStatus: true, Choice: "Yes"}},
 		// A file changed says nothing of the status.
 		{ACPEvent{Event: ACPFile, File: "/p/a"}, Update{File: "/p/a"}},
 		{ACPEvent{Event: ACPAsk, Text: "ls", Tool: tool}, Update{Status: NeedsInput, HasStatus: true, Tool: tool, Question: "ls"}},

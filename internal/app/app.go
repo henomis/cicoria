@@ -1315,6 +1315,12 @@ func (m *Model) handleHook(ev ipc.Event) tea.Cmd {
 	before, conversation := s.Status, s.Conversation
 	now := time.Now()
 	turnStart, inTurn := m.turnFrom[s.ID]
+
+	// Before the status changes: an answer from the web is recorded already.
+	if u.Choice != "" && !m.answered[s.ID].Equal(s.Since) {
+		m.recordAnswer(s, u.Choice, session.FromTUI, now)
+	}
+
 	s.Apply(u, m.watching(i), now)
 	m.recordTurn(s, u, now)
 	// Taken before a queued message is sent below, which starts a new turn:

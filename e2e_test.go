@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -25,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -34,6 +36,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/session"
 	"github.com/henomis/cicoria/internal/term"
 )
 
@@ -1884,7 +1887,25 @@ func TestACP(t *testing.T) {
 	w.gone("─ Usage ─")
 	w.line("usage")
 	w.see("─ Usage ─", "4% · 42k/1M", "acme-1 · acme · idle")
+
+	// An enter the chat does not take for an answer is not recorded as one.
+	w.line("edit")
+	w.see("❯ 1. Allow once", "acme-1 · acme · needs input")
+	w.typeText("hello")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("answer first, then send your message")
+	time.Sleep(1100 * time.Millisecond)
+	w.tm.SendKey(uv.Key{Code: uv.KeyDown})
+	w.see("❯ 2. Reject")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("acme-1 · acme · working")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEscape})
+	w.see("acme-1 · acme · idle")
 	w.quit()
+
+	if got, want := w.answers(), []string{"Allow once", "Reject"}; !slices.Equal(got, want) {
+		t.Errorf("answers in the ledger: %q, want %q", got, want)
+	}
 
 	turns := w.turns()
 
@@ -1904,7 +1925,34 @@ func TestACP(t *testing.T) {
 func (w *workspace) turns() int {
 	w.t.Helper()
 
-	n := 0
+	return strings.Count(w.ledger(), `"k":"turn_`)
+}
+
+// answers are the answers in the ledger, once cicoria has ended.
+func (w *workspace) answers() []string {
+	w.t.Helper()
+
+	var out []string
+
+	for line := range strings.Lines(w.ledger()) {
+		var e session.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			w.t.Fatal(err)
+		}
+
+		if e.K == session.KindAnswer {
+			out = append(out, e.V)
+		}
+	}
+
+	return out
+}
+
+// ledger is the text of the ledger.
+func (w *workspace) ledger() string {
+	w.t.Helper()
+
+	var all strings.Builder
 
 	err := filepath.WalkDir(filepath.Join(filepath.Dir(w.dir), "state"), func(path string, _ os.DirEntry, err error) error {
 		if err != nil || filepath.Base(path) != "events.jsonl" {
@@ -1912,7 +1960,7 @@ func (w *workspace) turns() int {
 		}
 
 		b, err := os.ReadFile(path)
-		n += strings.Count(string(b), `"k":"turn_`)
+		all.Write(b)
 
 		return err
 	})
@@ -1920,7 +1968,7 @@ func (w *workspace) turns() int {
 		w.t.Fatal(err)
 	}
 
-	return n
+	return all.String()
 }
 
 // newACP adds a session of the ACP agent, and waits until it is ready.

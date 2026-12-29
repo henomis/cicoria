@@ -197,7 +197,7 @@ func (m *chat) event(e any) {
 		m.asked(e)
 	case withdrawnMsg:
 		if i := slices.Index(m.asks, e.ask); i >= 0 {
-			m.closeAsk(i)
+			m.closeAsk(i, "")
 		}
 	case endMsg:
 		m.ended(e)
@@ -413,17 +413,20 @@ func (m *chat) typing() bool {
 // last is Cancel.
 func (m *chat) choose(i int) {
 	a := m.asks[0]
+	label := a.labels()[i]
+
 	if i < len(a.req.Options) {
 		a.reply <- sdk.NewRequestPermissionOutcomeSelected(a.req.Options[i].OptionId)
 	} else {
 		a.reply <- sdk.NewRequestPermissionOutcomeCancelled()
 	}
 
-	m.closeAsk(0)
+	m.closeAsk(0, label)
 }
 
-// closeAsk takes question i away, and goes on with the next one.
-func (m *chat) closeAsk(i int) {
+// closeAsk takes question i away, and goes on with the next one. choice is
+// what the user answered, "" when they did not.
+func (m *chat) closeAsk(i int, choice string) {
 	t := m.asks[i].tool
 	m.asks = slices.Delete(m.asks, i, i+1)
 
@@ -434,9 +437,9 @@ func (m *chat) closeAsk(i int) {
 	m.choice = 0
 
 	if m.working {
-		m.report(agent.ACPEvent{Event: agent.ACPWork, Tool: t.use()})
+		m.report(agent.ACPEvent{Event: agent.ACPWork, Tool: t.use(), Choice: choice})
 	} else {
-		m.report(agent.ACPEvent{Event: agent.ACPReady})
+		m.report(agent.ACPEvent{Event: agent.ACPReady, Choice: choice})
 	}
 
 	if len(m.asks) > 0 {
@@ -841,13 +844,8 @@ func (m *chat) View() tea.View {
 // askPrompt starts the row of a question.
 const askPrompt = "Allow? "
 
-// askRows draws the first question as agent.ReadMenu reads it: one row for
-// the question, then one for each choice. What it is about is above that, or
-// as much of it as there is room for: cut says some is missing.
-func (m *chat) askRows(limit int) (rows []string, cut bool) {
-	a := m.asks[0]
-	w := m.columns()
-
+// labels are the choices of the question, as they are drawn.
+func (a *ask) labels() []string {
 	labels := make([]string, 0, len(a.req.Options)+1)
 	for _, o := range a.req.Options {
 		// ReadMenu does not read a choice with no label.
@@ -856,8 +854,16 @@ func (m *chat) askRows(limit int) (rows []string, cut bool) {
 
 	// With one choice alone, ReadMenu would look for a menu in the text of
 	// the agent above.
-	labels = append(labels, "Cancel")
+	return append(labels, "Cancel")
+}
 
+// askRows draws the first question as agent.ReadMenu reads it: one row for
+// the question, then one for each choice. What it is about is above that, or
+// as much of it as there is room for: cut says some is missing.
+func (m *chat) askRows(limit int) (rows []string, cut bool) {
+	a := m.asks[0]
+	w := m.columns()
+	labels := a.labels()
 	choices := make([]string, 0, len(labels))
 
 	for i, label := range labels {
