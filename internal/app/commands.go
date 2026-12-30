@@ -65,7 +65,7 @@ func init() {
 		{",", "Rename session", (*Model).askRename, true},
 		{"", "Describe session: write what it is about", (*Model).askDescribe, true},
 		{"", "Put session in a group", (*Model).askGroup, true},
-		{"r", "Restart an exited session", (*Model).restart, true},
+		{"r", "Restart session: its agent stops first, when it runs", (*Model).restart, true},
 		{"x", "Close session", (*Model).askClose, true},
 		{"-", "Split: show another session below, or close the split", (*Model).askSplit, false},
 		{keyTab, "Go to the other pane of the split", (*Model).focusOther, false},
@@ -1206,14 +1206,78 @@ func (m *Model) restart() tea.Cmd {
 		return nil
 	}
 
-	if s.Status != agent.Exited {
+	if m.restarting(s) || s.Status == agent.Exited {
+		return m.restartNow(s.ID)
+	}
+	// The setup of a worktree is not for running twice at once.
+	if s.Setup {
 		m.say(s.Name + " is still running")
+		return nil
+	}
+
+	fresh := s.Conversation == "" && s.ForkFrom == ""
+	question := fmt.Sprintf("restart %s?", s.Name)
+
+	switch {
+	case atWork(s):
+		question = s.Name + " is working: stop it and restart?"
+	case !fresh:
+		question += " It continues its conversation"
+	}
+
+	if fresh {
+		question += " It starts afresh"
+	}
+
+	id := s.ID
+	m.confirm = &confirm{question: question, yes: func() tea.Cmd { return m.restartNow(id) }}
+
+	return nil
+}
+
+// restartNow starts the agent of a session again. One that runs is stopped
+// first, away from the screen, and the new one waits for its end: two never
+// share a conversation. Meanwhile the session has no terminal and no key, as
+// if its agent had exited, so that nothing reaches the old one or comes from
+// it.
+func (m *Model) restartNow(id string) tea.Cmd {
+	s, _ := m.byID(id)
+	if s == nil {
 		return nil
 	}
 
 	m.say("restarting " + s.Name)
 
-	return m.start(s)
+	if m.restarting(s) {
+		return nil
+	}
+
+	if s.Term == nil || s.Status == agent.Exited {
+		return m.start(s)
+	}
+
+	old := &session.Session{ID: s.ID, Term: s.Term}
+	m.stopping = append(m.stopping, old)
+	s.Term, s.Key = nil, ""
+	s.Exit(true)
+
+	return func() tea.Msg {
+		old.Close()
+		return restartMsg{old}
+	}
+}
+
+// restarting reports whether the old agent of a session that restarts is
+// still ending.
+func (m *Model) restarting(s *session.Session) bool {
+	return slices.ContainsFunc(m.stopping, func(old *session.Session) bool { return old.ID == s.ID })
+}
+
+// atWork reports whether the agent of a session says it is working, or left
+// work in the background. A status guessed from terminal output does not
+// count: a shell printing a prompt would.
+func atWork(s *session.Session) bool {
+	return (s.Status == agent.Working || s.InBackground() != "") && s.Adapter.ReportsStatus()
 }
 
 // unsent says how many queued messages and notes the sessions hold, or ""
@@ -1293,6 +1357,13 @@ func (m *Model) closeSession(i int) tea.Cmd {
 	}
 
 	closed := m.sessions[i]
+	// An agent stopped for a restart may still be ending.
+	ending := slices.Clone(m.stopping)
+	ending = slices.DeleteFunc(ending, func(s *session.Session) bool { return s.ID != closed.ID })
+
+	if m.message == "restarting "+closed.Name {
+		m.message = ""
+	}
 	// The setup of its worktree goes with it, before its worktree is
 	// looked at.
 	setups := m.setupsOf(closed)
@@ -1326,8 +1397,8 @@ func (m *Model) closeSession(i int) tea.Cmd {
 	m.stopping = append(m.stopping, closed)
 	m.stopping = append(m.stopping, setups...)
 	stop := func() tea.Msg {
-		for _, setup := range setups {
-			setup.Close()
+		for _, s := range append(ending, setups...) {
+			s.Close()
 		}
 
 		closed.Close()
@@ -1345,12 +1416,10 @@ func (m *Model) askQuit() tea.Cmd {
 // askLeave closes the workspace, asking first when that stops agents at
 // work. With next, the workspace of that directory is opened in its place.
 func (m *Model) askLeave(question, next string) tea.Cmd {
-	// Only agents that say so themselves count: a status guessed from
-	// terminal output would raise the question for a shell printing a prompt.
 	working := 0
 
 	for _, s := range m.sessions {
-		if (s.Status == agent.Working || s.InBackground() != "") && s.Adapter.ReportsStatus() {
+		if atWork(s) {
 			working++
 		}
 	}

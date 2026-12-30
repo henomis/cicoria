@@ -1065,7 +1065,7 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		if s := m.current(); s != nil {
 			if cmd := m.missingCommand(s); cmd != "" {
 				left = append(left, m.installHint(cmd))
-			} else if s.Status == agent.Exited {
+			} else if s.Status == agent.Exited && !m.restarting(s) {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
 
@@ -1108,6 +1108,13 @@ func helpSessions(p string) []string {
 		"    Changes not committed, commits on no branch or files you cannot delete",
 		"    keep it: once its agent has ended, y removes it anyway when that loses",
 		"    changes or commits, and opens a shell there otherwise, to fix it.",
+		"",
+		ui.Bold.Render("  Restart"),
+		"    " + p + " r starts the agent of a session again, so that it finds an MCP",
+		"    server you just added or settings you changed. While the agent runs it",
+		"    asks first, then stops it. The agent goes on with its conversation once",
+		"    you sent it a message; before that it starts afresh, as a shell and any",
+		"    agent without integration always do. Queue, notes and worktree stay.",
 		"",
 		ui.Bold.Render("  Background work"),
 		"    \"idle · 1 in background\" says Claude Code ended its turn with a subagent",

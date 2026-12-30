@@ -1099,6 +1099,52 @@ func TestResume(t *testing.T) {
 	w.quit()
 }
 
+// TestRestartRunning restarts agents that run: each is stopped first, and a
+// new one goes on with the conversation, when there is one.
+func TestRestartRunning(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+	w.line("turn conv-1")
+	w.see("claude-1 · claude · working")
+	w.prefix('r')
+	w.see("claude-1 is working: stop it and restart?")
+	w.typeText("n")
+	w.gone("stop it and restart?")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+
+	// Past the time in which an exit is taken for a failed start.
+	time.Sleep(4 * time.Second)
+	w.line("many")
+	w.see("100")
+	w.gone("agent ready")
+	w.prefix('r')
+	w.see("restart claude-1? It continues its conversation")
+	w.typeText("y")
+	w.see("agent ready", "claude-1 · claude · idle")
+	w.line("args")
+	w.see("resume conv-1")
+
+	w.newShell()
+	w.line("X=kept; echo x=$X")
+	w.see("x=kept")
+	w.prefix('r')
+	w.see("restart shell-1? It starts afresh")
+	w.typeText("n")
+	w.gone("restart shell-1?")
+	w.line("clear; echo still=$X")
+	w.see("still=kept")
+	w.prefix('r')
+	w.see("restart shell-1? It starts afresh")
+	w.typeText("y")
+	w.gone("still=kept")
+	w.see("shell-1 · shell")
+	w.line("echo now=[$X]")
+	w.see("now=[]")
+	w.quit()
+}
+
 // TestSubagentReport has a subagent of Claude Code report back: the agent goes
 // to work by itself, and nothing of it is a message the user typed.
 func TestSubagentReport(t *testing.T) {
@@ -2367,7 +2413,9 @@ func TestSessionsPanelKeys(t *testing.T) {
 	w.line("first-agent")
 	w.see("first-agent", "shell-1 · shell")
 	w.typeText("r")
-	w.see("first-agent is still running")
+	w.see("restart first-agent? It starts afresh")
+	w.typeText("n")
+	w.gone("restart first-agent?")
 
 	// Over a full-screen file the cursor of the panel is not on screen: the
 	// commands are for the session the file is shown for.

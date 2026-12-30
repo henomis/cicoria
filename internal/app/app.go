@@ -121,7 +121,8 @@ type Model struct {
 
 	sessions []*session.Session
 	active   int
-	// stopping are the closed sessions whose agents are still ending.
+	// stopping are the closed sessions whose agents are still ending. One
+	// that restarts has its old agent here, under the same ID.
 	stopping []*session.Session
 	// split is the ID of the session shown in the other pane, when the agent
 	// pane is split in two; below says the session with the keys is the
@@ -399,6 +400,9 @@ type (
 		s      *session.Session
 		setups []*session.Session
 	}
+	// restartMsg reports that the old agent of a session that restarts has
+	// ended.
+	restartMsg struct{ old *session.Session }
 	// worktreeMsg reports why the worktree of a closed session must be
 	// kept, or that it can go when kept is "". lost says that what keeps
 	// it is work that removing it would lose.
@@ -1133,6 +1137,12 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 		)
 
 		return m.askRemoveWorktree(msg.s.Worktree)
+
+	case restartMsg:
+		m.stopping = slices.DeleteFunc(m.stopping, func(s *session.Session) bool { return s == msg.old })
+		if s, _ := m.byID(msg.old.ID); s != nil {
+			return m.start(s)
+		}
 
 	case noticeMsg:
 		return m.notice(msg)
