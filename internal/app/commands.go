@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/henomis/cicoria/internal/agent"
 	"github.com/henomis/cicoria/internal/config"
@@ -566,6 +568,22 @@ func (m *Model) askDirNow(a agent.Adapter, card *session.Card) tea.Cmd {
 
 	p.done = func(text string) tea.Cmd {
 		dir, err := resolveDir(base, text)
+		if errors.Is(err, fs.ErrNotExist) {
+			const ask = " does not exist: create it?"
+			// A long path loses its start, so that the question still fits.
+			path := tilde(dir)
+			if room := m.width - len(" "+ask+" [y/N]"); ansi.StringWidth(path) > room && room > 1 {
+				path = ansi.TruncateLeft(path, ansi.StringWidth(path)-room+1, "…")
+			}
+
+			m.confirm = &confirm{
+				question: path + ask,
+				yes:      func() tea.Cmd { return m.createDir(a, dir, card) },
+			}
+
+			return nil
+		}
+
 		if err != nil {
 			m.say(err.Error())
 			return nil
@@ -576,6 +594,23 @@ func (m *Model) askDirNow(a agent.Adapter, card *session.Card) tea.Cmd {
 	m.prompt = p
 
 	return nil
+}
+
+// createDir makes the directory the user agreed to create and goes on with
+// the new session in it.
+func (m *Model) createDir(a agent.Adapter, dir string, card *session.Card) tea.Cmd {
+	//nolint:gosec // a directory of the user, as mkdir makes them
+	err := os.MkdirAll(dir, 0o755)
+	if err == nil {
+		dir, err = resolveDir(dir, dir)
+	}
+
+	if err != nil {
+		m.say(err.Error())
+		return nil
+	}
+
+	return m.askWorktree(a, dir, card)
 }
 
 // askWorktree offers a new session a git worktree of its own when another

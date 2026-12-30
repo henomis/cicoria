@@ -606,14 +606,16 @@ func TestWorkspace(t *testing.T) {
 	w.see("Files · project", "main.go", "Changes (1)")
 	w.gone("elsewhere.txt")
 
-	// A directory that does not exist is refused.
+	// A directory that does not exist is created only when the user says so.
 	w.prefix('c')
 	w.see("agent ›")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("claude in directory: ")
 	w.typeText("/nope")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.see("does not exist")
+	w.see("does not exist: create it?")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.gone("does not exist: create it?")
 
 	// The directory of each session is remembered too.
 	w.quit()

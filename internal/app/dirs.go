@@ -15,7 +15,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +58,8 @@ func expand(base, text string) string {
 }
 
 // resolveDir returns the existing directory the user named. Nothing typed
-// means base itself.
+// means base itself. When nothing is there, the error is fs.ErrNotExist and
+// the path is returned with it, for the caller to offer to create.
 func resolveDir(base, text string) (string, error) {
 	if text == "" {
 		return base, nil
@@ -65,8 +68,12 @@ func resolveDir(base, text string) (string, error) {
 	dir := filepath.Clean(expand(base, text))
 	// Agents see the real path, so use the same one to match what they report.
 	resolved, err := filepath.EvalSymlinks(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return dir, err
+	}
+
 	if err != nil {
-		return "", fmt.Errorf("%s does not exist", tilde(dir))
+		return "", fmt.Errorf("cannot open %s: %w", tilde(dir), err)
 	}
 
 	if st, statErr := os.Stat(resolved); statErr != nil || !st.IsDir() {
