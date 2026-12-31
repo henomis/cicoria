@@ -220,7 +220,8 @@ type Model struct {
 	runHistory []string
 	// leftBehind are the commands that ended but left processes running.
 	leftBehind []*run
-	// dictation is the dictation under way, or nil.
+	// dictation is the dictation under way, or whose text was put aside, or
+	// nil.
 	dictation *dictation
 	// commandFrom is what was on screen when the command that runs was
 	// asked for, before it went back to the workspace.
@@ -754,7 +755,7 @@ func (m *Model) Close() error {
 	m.stopRuns()
 
 	if m.dictation != nil {
-		m.dictation.kill()
+		m.endDictation()
 	}
 	// Each agent is given a moment to end: all of them at once. One of a
 	// session closed just before is waited for as well.
@@ -1090,7 +1091,7 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 		}
 
 	case dictatedMsg:
-		return m.dictated(msg)
+		m.dictated(msg)
 
 	case removedMsg:
 		if msg.err != nil {
@@ -1162,7 +1163,12 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 		}
 
 	case submitMsg:
-		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term && s.Status != agent.Exited {
+		s, _ := m.byID(msg.id)
+		if s != nil && s.Pasted == msg.term {
+			s.Pasted = nil
+		}
+
+		if s != nil && s.Term == msg.term && s.Status != agent.Exited {
 			if isACP(s.Adapter) {
 				s.Term.Type(agent.ACPSubmit)
 			} else {
@@ -1272,6 +1278,11 @@ func (m *Model) refreshed(msg refreshMsg) tea.Cmd {
 func (m *Model) pasted(msg tea.PasteMsg) tea.Cmd {
 	// A prompt of cicoria's own takes the paste before the agent.
 	if m.prompt != nil {
+		// A dictation has no text to paste into before it comes.
+		if m.dictating() && m.dictation.heard.IsZero() {
+			return nil
+		}
+
 		m.prompt.input.Insert(msg.Content)
 		m.prompt.matches = nil
 

@@ -85,7 +85,7 @@ func init() {
 		{"g", "Focus changes", func(m *Model) tea.Cmd { return m.setFocus(focusChanges) }, false},
 		{"l", "Focus commits", func(m *Model) tea.Cmd { return m.setFocus(focusCommits) }, false},
 		{"m", "Queue a message for the agent", (*Model).askQueue, true},
-		{"V", "Dictate: speak to the agent; again to stop and write it at its prompt", (*Model).dictate, true},
+		{"V", "Dictate: speak to the agent, read the text, then send it", (*Model).dictate, true},
 		{"k", "Send a message to another session, or ask it", (*Model).askSession, false},
 		{"u", "Focus queue", func(m *Model) tea.Cmd { return m.setFocus(focusQueue) }, false},
 		{"d", "Review changes", (*Model).review, true},
@@ -113,9 +113,6 @@ func init() {
 // detach asks the keep-alive holder to let the terminal go; cicoria and its
 // agents go on.
 func (m *Model) detach() tea.Cmd {
-	// Nobody would see that the microphone is on.
-	m.stopListening()
-
 	if err := keep.Detach(os.Getenv(keep.EnvSocket)); err != nil {
 		m.say("cannot detach: " + err.Error())
 	}
@@ -835,8 +832,9 @@ func (m *Model) offerRemoveWorktree(w worktreeMsg) {
 	switch {
 	case m.workingIn(path) != nil:
 		return
-	case m.confirm != nil:
-		// Another question is not pushed away.
+	case m.confirm != nil || m.dictating():
+		// Another question is not pushed away, and what is typed in a
+		// dictation answers none.
 		m.say(keptAt(path, w.kept))
 		return
 	case w.lost:
@@ -1450,7 +1448,7 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 	}
 
 	lost := unsent(setups)
-	if working == 0 && running == 0 && lost == "" {
+	if working == 0 && running == 0 && lost == "" && m.dictation == nil {
 		return quit()
 	}
 
@@ -1470,6 +1468,10 @@ func (m *Model) askLeave(question, next string) tea.Cmd {
 
 	if lost != "" {
 		warnings = append(warnings, lost+" of a worktree setup will be lost.")
+	}
+
+	if m.dictation != nil {
+		warnings = append(warnings, "the dictated text will be lost.")
 	}
 
 	m.confirm = &confirm{question: strings.Join(append(warnings, question), " "), yes: quit}

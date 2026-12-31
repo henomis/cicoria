@@ -2238,35 +2238,55 @@ func (w *workspace) queue(messages ...string) {
 	}
 }
 
-// TestDictate writes what the user says at the agent's prompt, for the user to
-// send with enter.
+// TestDictate shows what the user says, and sends it to the agent on enter.
 func TestDictate(t *testing.T) {
 	w := newWorkspace(t)
-	ready := filepath.Join(filepath.Dir(w.dir), "ready")
-	w.set(fmt.Sprintf(`dictate_command = ["sh", "-c", "trap 'echo stop now; exit' INT; : > \"$0\"; while :; do sleep 0.05; done", %q]`, ready))
+	pidFile := filepath.Join(filepath.Dir(w.dir), "pid")
+	w.set(fmt.Sprintf(`dictate_command = ["sh", "-c", "trap 'echo stop now; exit' INT; echo $$ > \"$0\"; while :; do sleep 0.05; done", %q]`, pidFile))
 	w.launch(140, 40)
 	w.see("claude-1 · claude · idle")
 
-	w.line("work")
-	w.see("claude-1 · claude · working")
-	w.prefix('V')
-	w.see("● listening")
+	// listens starts a dictation and returns the process of its program.
+	listens := func() int {
+		_ = os.Remove(pidFile)
 
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(ready); err == nil {
-			break
-		}
+		w.prefix('V')
+		w.see("● listening", "enter stops · esc drops it")
 
-		if time.Now().After(deadline) {
-			t.Fatal("dictate_command did not run")
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			pid := 0
+			out, _ := os.ReadFile(pidFile)
+
+			if _, err := fmt.Sscanf(string(out), "%d\n", &pid); err == nil {
+				t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+				return pid
+			}
+
+			if time.Now().After(deadline) {
+				t.Fatal("dictate_command did not run")
+			}
 		}
 	}
 
-	w.prefix('V')
-	w.see("dictated to claude-1: enter sends it", "stop now", "claude-1 · claude · working")
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	listens()
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.see("claude-1 · claude · idle")
-	w.quit()
+	w.see("to claude-1 · enter sends", "stop now", "claude-1 · claude · working")
+	// Enter does nothing until the text could be read.
+	time.Sleep(time.Second)
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("sent to claude-1", "claude-1 · claude · idle")
+
+	// Closing the terminal closes cicoria, and the microphone with it.
+	pid := listens()
+	_ = w.tm.Close()
+
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("dictate_command outlived cicoria")
+		}
+	}
 }
 
 // TestAskSession sends a message from one session to another, with and

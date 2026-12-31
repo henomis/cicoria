@@ -75,6 +75,9 @@ type Session struct {
 	Key string
 	// Term is the agent's terminal. It is nil until Start succeeds.
 	Term *term.Terminal
+	// Pasted is the terminal a message was pasted to while its enter is
+	// still to come, nil otherwise.
+	Pasted *term.Terminal
 	// Err is why the agent could not be started, if it could not.
 	Err error
 	// Started is when the agent was last started.

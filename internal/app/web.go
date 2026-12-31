@@ -374,6 +374,7 @@ func (m *Model) chooseFromWeb(s *session.Session, i int, label, words string) (t
 	case field:
 		answer = strings.Join(strings.Fields(words), " ")
 		s.Term.Paste(answer)
+		s.Pasted = s.Term
 
 		id, t := s.ID, s.Term
 		cmd = tea.Tick(submitAfter, func(time.Time) tea.Msg { return submitMsg{id, t} })

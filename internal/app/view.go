@@ -228,6 +228,10 @@ func (m *Model) View() tea.View {
 		rows[len(rows)-1] = ui.Dim.Render(line)
 	}
 
+	if m.dictating() && !m.dictation.heard.IsZero() {
+		rows = m.renderDictation(rows)
+	}
+
 	rows = append(rows, m.renderStatus())
 	v.SetContent(strings.Join(rows, "\n"))
 
@@ -961,6 +965,8 @@ func (m *Model) statusAsk() (string, bool) {
 		}
 
 		return ui.Fit(ui.Warn.Render(" "+m.confirm.question)+answers, m.width), true
+	case m.dictating():
+		return ui.Fit(" "+m.dictationStatus(), m.width), true
 	case m.prompt != nil:
 		// When the text outgrows the line, keep its end, where the typing is.
 		text := " " + m.prompt.input.View()
@@ -1003,8 +1009,8 @@ func (m *Model) statusLeft(under mode) []string {
 		left = append(left, ui.Reverse.Render(" quote ")+" drag over the text to quote · esc stops")
 	}
 
-	if d := m.dictationStatus(); d != "" {
-		left = append(left, d)
+	if m.dictation != nil {
+		left = append(left, m.dictationStatus())
 	}
 
 	if r := m.runningStatus(); r != "" {

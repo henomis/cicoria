@@ -283,7 +283,8 @@ func (m *Model) sendNext(s *session.Session) tea.Cmd {
 
 // deliver gives a message to a running agent: pasted now, with enter
 // following shortly. It fails, and gives nothing, when the agent cannot take
-// one now: an ACP agent takes one at a time, and only when it is idle.
+// one now: an ACP agent takes one at a time, and only when it is idle, and no
+// agent takes one between the paste of another and its enter.
 func (m *Model) deliver(s *session.Session, text, from, src string) (tea.Cmd, error) {
 	if isACP(s.Adapter) && s.Status != agent.Idle {
 		switch s.Status {
@@ -296,12 +297,17 @@ func (m *Model) deliver(s *session.Session, text, from, src string) (tea.Cmd, er
 		}
 	}
 
+	if s.Pasted != nil && s.Pasted == s.Term {
+		return nil, errors.New("another message is on its way to " + s.Name)
+	}
+
 	now := time.Now()
 	m.delivered[s.ID] = now
 	m.recordText(s, session.Event{T: now, K: session.KindSend, V: from, Src: src}, text)
 	s.Thread.Sent(text, now)
 	s.NoteInput(now)
 	s.Term.Paste(text)
+	s.Pasted = s.Term
 	// From here the agent counts as working, so that nothing else is sent
 	// before it says so itself.
 	s.Sent(now)
