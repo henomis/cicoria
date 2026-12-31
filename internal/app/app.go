@@ -220,6 +220,8 @@ type Model struct {
 	runHistory []string
 	// leftBehind are the commands that ended but left processes running.
 	leftBehind []*run
+	// dictation is the dictation under way, or nil.
+	dictation *dictation
 	// commandFrom is what was on screen when the command that runs was
 	// asked for, before it went back to the workspace.
 	commandFrom mode
@@ -750,6 +752,10 @@ func (m *Model) Close() error {
 	}
 	// Nothing runs without cicoria.
 	m.stopRuns()
+
+	if m.dictation != nil {
+		m.dictation.kill()
+	}
 	// Each agent is given a moment to end: all of them at once. One of a
 	// session closed just before is waited for as well.
 	var stopping sync.WaitGroup
@@ -1082,6 +1088,9 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 			m.notifyFailed = true
 			m.say("notify_command failed: " + msg.err.Error())
 		}
+
+	case dictatedMsg:
+		return m.dictated(msg)
 
 	case removedMsg:
 		if msg.err != nil {

@@ -85,6 +85,7 @@ func init() {
 		{"g", "Focus changes", func(m *Model) tea.Cmd { return m.setFocus(focusChanges) }, false},
 		{"l", "Focus commits", func(m *Model) tea.Cmd { return m.setFocus(focusCommits) }, false},
 		{"m", "Queue a message for the agent", (*Model).askQueue, true},
+		{"V", "Dictate: speak to the agent; again to stop and write it at its prompt", (*Model).dictate, true},
 		{"k", "Send a message to another session, or ask it", (*Model).askSession, false},
 		{"u", "Focus queue", func(m *Model) tea.Cmd { return m.setFocus(focusQueue) }, false},
 		{"d", "Review changes", (*Model).review, true},
@@ -112,6 +113,9 @@ func init() {
 // detach asks the keep-alive holder to let the terminal go; cicoria and its
 // agents go on.
 func (m *Model) detach() tea.Cmd {
+	// Nobody would see that the microphone is on.
+	m.stopListening()
+
 	if err := keep.Detach(os.Getenv(keep.EnvSocket)); err != nil {
 		m.say("cannot detach: " + err.Error())
 	}

@@ -1003,6 +1003,10 @@ func (m *Model) statusLeft(under mode) []string {
 		left = append(left, ui.Reverse.Render(" quote ")+" drag over the text to quote · esc stops")
 	}
 
+	if d := m.dictationStatus(); d != "" {
+		left = append(left, d)
+	}
+
 	if r := m.runningStatus(); r != "" {
 		left = append(left, r)
 	}

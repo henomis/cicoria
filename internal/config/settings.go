@@ -71,6 +71,7 @@ var Settings = []Setting{
 	{"close_on_exit", GroupSessions, "Close a session when its agent's process ends", allowedBool, typeBool},
 	{"agent_messages", GroupSessions, "Give agents the tools to message or ask other sessions", allowedBool, typeBool},
 	{"usage", GroupSessions, "Show how full a Claude Code session is, in place of your own status line", allowedBool, typeBool},
+	{"dictate_command", GroupSessions, "The program that turns your voice into text", "a command line, such as [\"dictate\", \"en\"]", "list"},
 	{"health.warn_agents", GroupSessions, "Warn when a new session makes this many agents work at once", "0 for never, or more", typeNumber},
 	{"notify", GroupNotifications, "A notice when a session not on screen needs input, or as notify_on says", allowedBool, typeBool},
 	{"notify_via", GroupNotifications, "How the notice of notify reaches you", "\"desktop\", \"terminal\" (works over SSH) or \"bell\"", "string desktop|terminal|bell"},

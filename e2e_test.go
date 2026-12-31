@@ -2238,6 +2238,37 @@ func (w *workspace) queue(messages ...string) {
 	}
 }
 
+// TestDictate writes what the user says at the agent's prompt, for the user to
+// send with enter.
+func TestDictate(t *testing.T) {
+	w := newWorkspace(t)
+	ready := filepath.Join(filepath.Dir(w.dir), "ready")
+	w.set(fmt.Sprintf(`dictate_command = ["sh", "-c", "trap 'echo stop now; exit' INT; : > \"$0\"; while :; do sleep 0.05; done", %q]`, ready))
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.prefix('V')
+	w.see("● listening")
+
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("dictate_command did not run")
+		}
+	}
+
+	w.prefix('V')
+	w.see("dictated to claude-1: enter sends it", "stop now", "claude-1 · claude · working")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("claude-1 · claude · idle")
+	w.quit()
+}
+
 // TestAskSession sends a message from one session to another, with and
 // without its answer coming back.
 func TestAskSession(t *testing.T) {

@@ -67,6 +67,7 @@ func (m *Model) startHold() tea.Cmd {
 	}
 
 	m.stopWeb()
+	m.stopListening()
 	m.hold = h
 	// The hold screen is drawn only on the workspace, wherever it started.
 	m.mode = modeWorkspace

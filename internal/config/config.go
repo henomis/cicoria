@@ -46,6 +46,9 @@ type Config struct {
 	// Notify is on or off, with what happened in CICORIA_ environment
 	// variables.
 	NotifyCommand []string `toml:"notify_command"`
+	// DictateCommand listens to the microphone until it is interrupted, then
+	// writes what the user said on its standard output.
+	DictateCommand []string `toml:"dictate_command"`
 	// NotifyVia is how the notice of Notify is delivered: "desktop",
 	// "terminal" (an escape sequence to cicoria's terminal) or "bell".
 	NotifyVia string `toml:"notify_via"`
