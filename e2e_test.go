@@ -71,6 +71,9 @@ while read -r cmd arg; do
     stop) hook '{"hook_event_name":"Stop"}' ;;
     delay) (sleep 1; hook '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I push?"}') & ;;
     after) (sleep 2; hook "$arg") & ;;
+    sub)  hook '{"hook_event_name":"UserPromptSubmit","session_id":"conv-1","agent_id":"a1","agent_type":"general-purpose","prompt":"look around"}'
+          echo "subagent told" ;;
+    report) hook '{"hook_event_name":"UserPromptSubmit","session_id":"conv-1","prompt_id":"p2","prompt":"<agent-message from=\"a1\">\n[Subagent hand-back] all clear\n</agent-message>"}' ;;
     turn) hook "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$arg\"}" ;;
     args) prev=; resume=none; how=resume
           for a in "$@"; do [ "$prev" = --resume ] && resume=$a; [ "$a" = --session-id ] && resume=fixed-id; [ "$a" = --fork-session ] && how=fork; prev=$a; done
@@ -79,6 +82,7 @@ while read -r cmd arg; do
     reply) hook "{\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"$arg\"}" ;;
     speak)  hook "{\"hook_event_name\":\"MessageDisplay\",\"message_id\":\"m1\",\"index\":${arg%% *},\"delta\":\"${arg#* }\\n\"}" ;;
     fail) hook '{"hook_event_name":"StopFailure"}' ;;
+    interrupt) hook '{"hook_event_name":"Interrupt","source":"user","reason":"stop"}' ;;
     news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
     edit) echo "hello from the agent" > "$arg"
           hook "{\"hook_event_name\":\"PostToolUse\",\"tool_input\":{\"file_path\":\"$PWD/$arg\"}}" ;;
@@ -125,6 +129,8 @@ while read -r cmd arg; do
   case "$cmd" in
     work) hook SessionStart '"source":"startup"'
           hook UserPromptSubmit '"prompt":"work"' ;;
+    sub)  hook UserPromptSubmit '"agent_id":"a1","agent_type":"default","prompt":"look around"'
+          echo "subagent told" ;;
     ask)  hook PermissionRequest '"tool_name":"Bash"' ;;
     stop) hook Stop '"last_assistant_message":"done"' ;;
     edit) echo "hello from codex" > "$arg"
@@ -137,13 +143,24 @@ done
 // fakeGrok stands in for Grok CLI: its hooks come from the agent file it is
 // given, and it stops once more as it exits.
 const fakeGrok = `
-hook() { printf '{"hookEventName":"%s","hook_event_name":"%s","session_id":"conv",%s}' "$1" "$1" "$2" | "$CICORIA_BIN" hook; }
-prev=; for a in "$@"; do [ "$prev" = --agent ] && [ -f "$a" ] && echo "agent file found"; prev=$a; done
+hook() { printf '{"hookEventName":"%s","hook_event_name":"%s","session_id":"%s",%s}' "$1" "$1" "$conv" "$2" | "$CICORIA_BIN" hook; }
+conv=conv resume=none
+prev=; for a in "$@"; do [ "$prev" = --agent ] && [ -f "$a" ] && echo "agent file found"; [ "$prev" = --resume ] && resume=$a; prev=$a; done
 echo "grok ready"
 hook SessionStart '"source":"startup"'
 while read -r cmd arg; do
   case "$cmd" in
-    work) hook UserPromptSubmit '"prompt":"work"' ;;
+    work) hook UserPromptSubmit '"promptId":"p1","prompt":"work"' ;;
+    sub)  conv=child
+          hook UserPromptSubmit '"promptId":"p2","prompt":"look around","subagentType":"general-purpose","agent_type":"general-purpose"'
+          conv=conv
+          echo "subagent told" ;;
+    substop) conv=child
+          hook Stop '"promptId":"p2","reason":"end_turn","last_assistant_message":"all clear","agent_type":"general-purpose"'
+          conv=conv
+          echo "subagent done" ;;
+    report) hook UserPromptSubmit '"promptId":"subagent-completed-child","prompt":"<system-reminder>\nWhile you were idle, 1 background subagent completed:\n"' ;;
+    args) echo "resume $resume" ;;
     ask)  hook Notification '"notification_type":"permission_prompt","message":"May I run it?"' ;;
     stop) hook Stop '"reason":"end_turn","last_assistant_message":"Done."' ;;
     shutdown) hook Stop '"reason":"shutdown"'
@@ -590,14 +607,16 @@ func TestWorkspace(t *testing.T) {
 	w.see("Files · project", "main.go", "Changes (1)")
 	w.gone("elsewhere.txt")
 
-	// A directory that does not exist is refused.
+	// A directory that does not exist is created only when the user says so.
 	w.prefix('c')
 	w.see("agent ›")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("claude in directory: ")
 	w.typeText("/nope")
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
-	w.see("does not exist")
+	w.see("does not exist: create it?")
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.gone("does not exist: create it?")
 
 	// The directory of each session is remembered too.
 	w.quit()
@@ -1079,6 +1098,73 @@ func TestResume(t *testing.T) {
 	w.line("args")
 	w.see("resume none")
 	w.quit()
+}
+
+// TestRestartRunning restarts agents that run: each is stopped first, and a
+// new one goes on with the conversation, when there is one.
+func TestRestartRunning(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+	w.line("turn conv-1")
+	w.see("claude-1 · claude · working")
+	w.prefix('r')
+	w.see("claude-1 is working: stop it and restart?")
+	w.typeText("n")
+	w.gone("stop it and restart?")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+
+	// Past the time in which an exit is taken for a failed start.
+	time.Sleep(4 * time.Second)
+	w.line("many")
+	w.see("100")
+	w.gone("agent ready")
+	w.prefix('r')
+	w.see("restart claude-1? It continues its conversation")
+	w.typeText("y")
+	w.see("agent ready", "claude-1 · claude · idle")
+	w.line("args")
+	w.see("resume conv-1")
+
+	w.newShell()
+	w.line("X=kept; echo x=$X")
+	w.see("x=kept")
+	w.prefix('r')
+	w.see("restart shell-1? It starts afresh")
+	w.typeText("n")
+	w.gone("restart shell-1?")
+	w.line("clear; echo still=$X")
+	w.see("still=kept")
+	w.prefix('r')
+	w.see("restart shell-1? It starts afresh")
+	w.typeText("y")
+	w.gone("still=kept")
+	w.see("shell-1 · shell")
+	w.line("echo now=[$X]")
+	w.see("now=[]")
+	w.quit()
+}
+
+// TestSubagentReport has a subagent of Claude Code report back: the agent goes
+// to work by itself, and nothing of it is a message the user typed.
+func TestSubagentReport(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle", "agent ready")
+
+	w.line("sub")
+	w.see("subagent told")
+	time.Sleep(time.Second) // long enough for the hook to show
+	w.see("claude-1 · claude · idle")
+
+	w.line("report")
+	w.see("claude-1 · claude · working")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+
+	w.ownTurn("look around", "all clear", `"k":"prompt_typed"`)
 }
 
 // TestFork starts a session from a copy of the conversation of another, and
@@ -1781,6 +1867,29 @@ func TestCopilot(t *testing.T) {
 	w.quit()
 }
 
+// TestInterrupt stops a turn of Claude Code, which then sends no Stop: the
+// session is idle, what waited stays in the queue, and the next message goes.
+func TestInterrupt(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.queue("first")
+	w.see("Queue (1)")
+	w.line("interrupt")
+	w.see("claude-1 · claude · idle", "Queue (1)")
+
+	w.queue("second")
+	w.see("got first", "claude-1 · claude · working", "Queue (1)")
+	w.line("stop")
+	w.see("got second", "claude-1 · claude · working")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
+	w.quit()
+}
+
 // TestCodex runs a Codex CLI session: the first of its hooks comes with the
 // first message, and a patch names the file it wrote.
 func TestCodex(t *testing.T) {
@@ -1815,7 +1924,17 @@ func TestCodex(t *testing.T) {
 	w.see("got next", "codex-1 · codex · working")
 	w.line("stop")
 	w.see("codex-1 · codex · idle")
+
+	// What the agent asks of a subagent is no message of the user.
+	w.line("sub")
+	w.see("subagent told")
+	time.Sleep(time.Second) // long enough for the hook to show
+	w.see("codex-1 · codex · idle")
 	w.quit()
+
+	if strings.Contains(w.ledger(), "look around") {
+		t.Error("the prompt of a subagent is in the ledger")
+	}
 }
 
 // TestGrok runs a Grok CLI session: its hooks come from the agent file it is
@@ -1851,9 +1970,51 @@ func TestGrok(t *testing.T) {
 	w.see("shut down", "grok-1 · grok · working", "Queue (1)")
 	w.line("stop")
 	w.see("got next", "grok-1 · grok · working")
+
+	// A subagent's own turn is not the session's.
+	w.line("substop")
+	w.see("subagent done")
+	time.Sleep(time.Second) // long enough for the hook to show
+	w.see("grok-1 · grok · working")
+	w.line("stop")
+	w.see("grok-1 · grok · idle")
+	w.line("sub")
+	w.see("subagent told")
+	time.Sleep(time.Second)
+	w.see("grok-1 · grok · idle")
+	w.quit()
+
+	// Nor is its conversation the one to resume.
+	w.launch(140, 40)
+	w.see("grok ready", "grok-1 · grok · idle")
+	w.line("args")
+	w.see("resume conv")
+
+	// Its report starts a turn of the agent's own.
+	w.line("report")
+	w.see("grok-1 · grok · working")
 	w.line("stop")
 	w.see("grok-1 · grok · idle")
 	w.quit()
+
+	w.ownTurn("look around", "background subagent completed")
+}
+
+// ownTurn checks, once cicoria has ended, that the ledger has one turn the
+// agent started by itself, and none of the texts.
+func (w *workspace) ownTurn(texts ...string) {
+	w.t.Helper()
+
+	ledger := w.ledger()
+	if n := strings.Count(ledger, `"k":"turn_start","v":"agent"`); n != 1 {
+		w.t.Errorf("%d turns of the agent's own in the ledger, want 1:\n%s", n, ledger)
+	}
+
+	for _, text := range texts {
+		if strings.Contains(ledger, text) {
+			w.t.Errorf("%q is in the ledger", text)
+		}
+	}
 }
 
 // TestACP runs an agent that speaks the Agent Client Protocol: cicoria draws
@@ -2101,6 +2262,57 @@ func (w *workspace) queue(messages ...string) {
 	}
 }
 
+// TestDictate shows what the user says, and sends it to the agent on enter.
+func TestDictate(t *testing.T) {
+	w := newWorkspace(t)
+	pidFile := filepath.Join(filepath.Dir(w.dir), "pid")
+	w.set(fmt.Sprintf(`dictate_command = ["sh", "-c", "trap 'echo stop now; exit' INT; echo $$ > \"$0\"; while :; do sleep 0.05; done", %q]`, pidFile))
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	// listens starts a dictation and returns the process of its program.
+	listens := func() int {
+		_ = os.Remove(pidFile)
+
+		w.prefix('V')
+		w.see("● listening", "enter stops · esc drops it")
+
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			pid := 0
+			out, _ := os.ReadFile(pidFile)
+
+			if _, err := fmt.Sscanf(string(out), "%d\n", &pid); err == nil {
+				t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+				return pid
+			}
+
+			if time.Now().After(deadline) {
+				t.Fatal("dictate_command did not run")
+			}
+		}
+	}
+
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	listens()
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("to claude-1 · enter sends", "stop now", "claude-1 · claude · working")
+	// Enter does nothing until the text could be read.
+	time.Sleep(time.Second)
+	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	w.see("sent to claude-1", "claude-1 · claude · idle")
+
+	// Closing the terminal closes cicoria, and the microphone with it.
+	pid := listens()
+	_ = w.tm.Close()
+
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("dictate_command outlived cicoria")
+		}
+	}
+}
+
 // TestAskSession sends a message from one session to another, with and
 // without its answer coming back.
 func TestAskSession(t *testing.T) {
@@ -2276,7 +2488,9 @@ func TestSessionsPanelKeys(t *testing.T) {
 	w.line("first-agent")
 	w.see("first-agent", "shell-1 · shell")
 	w.typeText("r")
-	w.see("first-agent is still running")
+	w.see("restart first-agent? It starts afresh")
+	w.typeText("n")
+	w.gone("restart first-agent?")
 
 	// Over a full-screen file the cursor of the panel is not on screen: the
 	// commands are for the session the file is shown for.

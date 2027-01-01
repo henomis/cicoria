@@ -274,6 +274,24 @@ func remoteFlags(arg string, configSet, keepOff bool) error {
 	return nil
 }
 
+// show runs a workspace until it closes. A terminal that goes away closes it
+// as quitting does: what it runs, such as a program that listens to the
+// microphone, ends with it.
+func show(m *app.Model, announce bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP)
+	defer stop()
+
+	p := tea.NewProgram(m, tea.WithContext(ctx))
+
+	if announce {
+		go announceRelease(p)
+	}
+
+	_, err := p.Run()
+
+	return errors.Join(err, m.Close())
+}
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("cicoria", flag.ExitOnError)
 	configPath := flags.String("config", config.Path(), "path of the config file")
@@ -357,15 +375,8 @@ func run(args []string) error {
 			m.Say("the settings were not read again: " + loadErr.Error())
 		}
 
-		p := tea.NewProgram(m)
-
 		// Once per start, and only a released binary has a version to compare.
-		if !agreed && released != "" && cfg.UpdateCheck {
-			go announceRelease(p)
-		}
-
-		_, err = p.Run()
-		if err = errors.Join(err, m.Close()); err != nil {
+		if err = show(m, !agreed && released != "" && cfg.UpdateCheck); err != nil {
 			return err
 		}
 

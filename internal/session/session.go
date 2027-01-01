@@ -75,6 +75,9 @@ type Session struct {
 	Key string
 	// Term is the agent's terminal. It is nil until Start succeeds.
 	Term *term.Terminal
+	// Pasted is the terminal a message was pasted to while its enter is
+	// still to come, nil otherwise.
+	Pasted *term.Terminal
 	// Err is why the agent could not be started, if it could not.
 	Err error
 	// Started is when the agent was last started.
@@ -137,6 +140,9 @@ type Session struct {
 		// it, when it tells.
 		started bool
 		prompt  string
+		// own says a turn the agent started by itself is under way before
+		// it takes the question.
+		own bool
 	}
 
 	// OnStatus, when set, is told each time the session gets into another
@@ -589,7 +595,7 @@ func (s *Session) MoveQueued(i, delta int) int {
 // another session.
 func (s *Session) Ask(q Message) {
 	s.Answering = &q
-	s.asked.started, s.asked.prompt = false, ""
+	s.asked.started, s.asked.prompt, s.asked.own = false, "", false
 }
 
 // Settle follows the question of another session through the agent's turn.
@@ -604,12 +610,16 @@ func (s *Session) Settle(u agent.Update) (q *Message, answered bool) {
 	switch {
 	case q == nil:
 		return nil, false
-	case u.Failed:
+	case u.Failed && !s.asked.own:
 	case !s.asked.started:
 		// What happens before the agent takes the question is about an
 		// earlier turn.
-		if u.TurnStarted {
+		if u.TurnStarted && !u.Own {
 			s.asked.started, s.asked.prompt = true, u.Prompt
+		}
+
+		if u.TurnStarted || u.TurnEnded || u.Failed || u.Interrupted {
+			s.asked.own = u.Own
 		}
 
 		return nil, false

@@ -121,7 +121,8 @@ type Model struct {
 
 	sessions []*session.Session
 	active   int
-	// stopping are the closed sessions whose agents are still ending.
+	// stopping are the closed sessions whose agents are still ending. One
+	// that restarts has its old agent here, under the same ID.
 	stopping []*session.Session
 	// split is the ID of the session shown in the other pane, when the agent
 	// pane is split in two; below says the session with the keys is the
@@ -219,6 +220,9 @@ type Model struct {
 	runHistory []string
 	// leftBehind are the commands that ended but left processes running.
 	leftBehind []*run
+	// dictation is the dictation under way, or whose text was put aside, or
+	// nil.
+	dictation *dictation
 	// commandFrom is what was on screen when the command that runs was
 	// asked for, before it went back to the workspace.
 	commandFrom mode
@@ -399,6 +403,9 @@ type (
 		s      *session.Session
 		setups []*session.Session
 	}
+	// restartMsg reports that the old agent of a session that restarts has
+	// ended.
+	restartMsg struct{ old *session.Session }
 	// worktreeMsg reports why the worktree of a closed session must be
 	// kept, or that it can go when kept is "". lost says that what keeps
 	// it is work that removing it would lose.
@@ -746,6 +753,10 @@ func (m *Model) Close() error {
 	}
 	// Nothing runs without cicoria.
 	m.stopRuns()
+
+	if m.dictation != nil {
+		m.endDictation()
+	}
 	// Each agent is given a moment to end: all of them at once. One of a
 	// session closed just before is waited for as well.
 	var stopping sync.WaitGroup
@@ -1079,6 +1090,9 @@ func (m *Model) done(msg tea.Msg) tea.Cmd {
 			m.say("notify_command failed: " + msg.err.Error())
 		}
 
+	case dictatedMsg:
+		m.dictated(msg)
+
 	case removedMsg:
 		if msg.err != nil {
 			m.say(msg.err.Error())
@@ -1134,6 +1148,12 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 
 		return m.askRemoveWorktree(msg.s.Worktree)
 
+	case restartMsg:
+		m.stopping = slices.DeleteFunc(m.stopping, func(s *session.Session) bool { return s == msg.old })
+		if s, _ := m.byID(msg.old.ID); s != nil {
+			return m.start(s)
+		}
+
 	case noticeMsg:
 		return m.notice(msg)
 
@@ -1143,7 +1163,12 @@ func (m *Model) terminalDone(msg tea.Msg) tea.Cmd {
 		}
 
 	case submitMsg:
-		if s, _ := m.byID(msg.id); s != nil && s.Term == msg.term && s.Status != agent.Exited {
+		s, _ := m.byID(msg.id)
+		if s != nil && s.Pasted == msg.term {
+			s.Pasted = nil
+		}
+
+		if s != nil && s.Term == msg.term && s.Status != agent.Exited {
 			if isACP(s.Adapter) {
 				s.Term.Type(agent.ACPSubmit)
 			} else {
@@ -1253,6 +1278,11 @@ func (m *Model) refreshed(msg refreshMsg) tea.Cmd {
 func (m *Model) pasted(msg tea.PasteMsg) tea.Cmd {
 	// A prompt of cicoria's own takes the paste before the agent.
 	if m.prompt != nil {
+		// A dictation has no text to paste into before it comes.
+		if m.dictating() && m.dictation.heard.IsZero() {
+			return nil
+		}
+
 		m.prompt.input.Insert(msg.Content)
 		m.prompt.matches = nil
 

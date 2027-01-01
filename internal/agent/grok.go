@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/henomis/cicoria/internal/ipc"
 )
@@ -159,10 +160,25 @@ func (g *Grok) Command(o LaunchOpts) *exec.Cmd {
 	return baseCommand(o, argv)
 }
 
+// grokHook is a Grok CLI hook payload, with the fields Claude Code's lacks.
+type grokHook struct {
+	claudeHook
+
+	PromptID string `json:"promptId"`
+	// AgentType is set when the hook comes from a subagent, and never for the
+	// main agent, even one started with --agent.
+	AgentType string `json:"agent_type"`
+}
+
+// grokTurnEvents are the hooks that tell of a conversation and its turns.
+var grokTurnEvents = []string{
+	hookSessionStart, hookUserPromptSubmit, hookStop, hookStopFailure, grokStopCancelled,
+}
+
 // MapEvent implements Adapter. Grok CLI sends Claude Code's names for the
 // hook fields too, so its payloads read as Claude Code's do.
 func (g *Grok) MapEvent(ev ipc.Event) (Update, bool) {
-	var h claudeHook
+	var h grokHook
 	if err := json.Unmarshal(ev.Payload, &h); err != nil {
 		return Update{}, false
 	}
@@ -173,6 +189,10 @@ func (g *Grok) MapEvent(ev ipc.Event) (Update, bool) {
 	)
 
 	switch {
+	case h.AgentType != "" && slices.Contains(grokTurnEvents, h.Event):
+		// A subagent's turns, in a conversation of its own, are not the
+		// session's: just a sign of life.
+		return Update{}, true
 	case h.Event == hookStop && h.Reason == "shutdown":
 		// grok stops once more as it exits, after no turn.
 		return Update{}, false
@@ -197,11 +217,15 @@ func (g *Grok) MapEvent(ev ipc.Event) (Update, bool) {
 			}
 		}
 	default:
-		u, ok = (&Claude{}).mapHook(h)
+		u, ok = (&Claude{}).mapHook(h.claudeHook)
 	}
 
 	if ok {
-		u.Conversation, u.Prompt = h.SessionID, h.PromptID
+		u.Conversation = h.SessionID
+		// grok starts a turn by itself when a subagent reports back.
+		if u.TurnStarted && strings.HasPrefix(h.PromptID, "subagent-completed-") {
+			u.Own, u.Text = true, ""
+		}
 	}
 
 	return u, ok

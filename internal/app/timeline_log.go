@@ -110,7 +110,7 @@ func (l lane) startedBy(k int) int {
 	e := l.events[k]
 	for j := k + 1; j < len(l.events) && l.events[j].T.Sub(e.T) <= fromQueueWithin; j++ {
 		switch f := l.events[j]; {
-		case f.K == session.KindTurnStart:
+		case f.K == session.KindTurnStart && f.V != turnOwn:
 			return j
 		case sends(f):
 			// Another message came first: the turn is its own.
@@ -124,6 +124,10 @@ func (l lane) startedBy(k int) int {
 // causeOf returns the event whose message started the turn that starts at
 // j, or -1.
 func (l lane) causeOf(j int) int {
+	if l.events[j].V == turnOwn {
+		return -1
+	}
+
 	for k := j - 1; k >= 0 && l.events[j].T.Sub(l.events[k].T) <= fromQueueWithin; k-- {
 		if sends(l.events[k]) {
 			return k

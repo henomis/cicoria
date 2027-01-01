@@ -36,6 +36,13 @@ func TestClaudeMapEvent(t *testing.T) {
 		// The start and the end of a turn name the message it is for.
 		{`{"hook_event_name":"UserPromptSubmit","prompt_id":"p1"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"UserPromptSubmit","prompt":"fix it"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Text: "fix it"}, true},
+		// A turn it starts by itself is for no message.
+		{`{"hook_event_name":"UserPromptSubmit","prompt_id":"p1","prompt":"<task-notification>\n<task-id>b1</task-id>"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Own: true, Prompt: "p1"}, true},
+		{`{"session_id":"conv","prompt_id":"p2","permission_mode":"auto","hook_event_name":"UserPromptSubmit","prompt":"<agent-message from=\"ae40d282c20052ecb\">\n[Subagent hand-back] The text below is the final report of a subagent\n  PONG\n</agent-message>"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Own: true, Conversation: "conv", Prompt: "p2"}, true},
+		// A subagent's own prompt starts no turn. A main agent has a type too
+		// when it is started with --agent.
+		{`{"hook_event_name":"UserPromptSubmit","session_id":"conv","agent_id":"a1","agent_type":"general-purpose","prompt":"look"}`, Update{}, true},
+		{`{"hook_event_name":"UserPromptSubmit","agent_type":"reviewer","prompt":"look"}`, Update{Status: Working, HasStatus: true, TurnStarted: true, Text: "look"}, true},
 		{`{"hook_event_name":"Stop","prompt_id":"p1"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"PreToolUse","tool_input":{"file_path":"/p/a.go"}}`, Update{Status: Working, HasStatus: true}, true},
 		// The tool about to run is what a question for permission is about.
@@ -59,6 +66,7 @@ func TestClaudeMapEvent(t *testing.T) {
 		{`{"hook_event_name":"Stop"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
 		// A turn that failed is over, without being an answer.
 		{`{"hook_event_name":"StopFailure"}`, Update{Status: Idle, HasStatus: true, Failed: true}, true},
+		{`{"hook_event_name":"Interrupt","prompt_id":"p1","source":"user","reason":"stop"}`, Update{Status: Idle, HasStatus: true, Interrupted: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"Stop","last_assistant_message":"done"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "done"}, true},
 		{`{"hook_event_name":"Stop","session_id":"conv"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Conversation: "conv"}, true},
 		// Subagents and workflows still at work are counted, shells are not.

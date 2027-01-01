@@ -54,6 +54,9 @@ type Terminal struct {
 
 	updates chan struct{}
 	done    chan struct{}
+	// waited is closed when the command itself has ended: done also waits
+	// for what it left holding the PTY.
+	waited  chan struct{}
 	exitErr error
 
 	cursorHidden atomic.Bool
@@ -104,6 +107,7 @@ func Start(cmd *exec.Cmd, width, height int) (*Terminal, error) {
 		mouse:   map[ansi.Mode]bool{},
 		updates: make(chan struct{}, 1),
 		done:    make(chan struct{}),
+		waited:  make(chan struct{}),
 	}
 	t.emu.SetCallbacks(vt.Callbacks{
 		Bell:  func() { t.bell.Store(true) },
@@ -139,13 +143,11 @@ const readBuffer = 32 << 10
 func (t *Terminal) readOutput() {
 	// Once the command exits, its side of the PTY is let go, and the reads
 	// below end when nothing else holds it.
-	waited := make(chan struct{})
-
 	go func() {
 		t.exitErr = t.cmd.Wait()
 		_ = t.tty.Close()
 
-		close(waited)
+		close(t.waited)
 	}()
 
 	buf := make([]byte, readBuffer)
@@ -172,7 +174,7 @@ func (t *Terminal) readOutput() {
 		}
 	}
 
-	<-waited
+	<-t.waited
 	close(t.done)
 	t.notify()
 }
@@ -435,6 +437,11 @@ func (t *Terminal) Close() error {
 		case <-t.done:
 		case <-time.After(grace):
 			t.signal(syscall.SIGKILL)
+			// One stuck in the kernel does not hold cicoria back.
+			select {
+			case <-t.waited:
+			case <-time.After(grace):
+			}
 		}
 
 		err = t.pty.Close()

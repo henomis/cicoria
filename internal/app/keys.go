@@ -60,6 +60,10 @@ func (m *Model) handleKey(k tea.KeyPressMsg) tea.Cmd {
 		return c.answer(key)
 	}
 
+	if m.dictating() {
+		return m.dictationKey(k)
+	}
+
 	if m.prompt != nil {
 		return m.promptKey(k)
 	}
@@ -517,6 +521,11 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	// hand on the desk.
 	if isWheel || isClick {
 		m.noteKey(time.Now())
+	}
+
+	// A dictation has the screen: what is on it can only be scrolled.
+	if m.dictating() && !isWheel {
+		return nil
 	}
 
 	switch m.mode {

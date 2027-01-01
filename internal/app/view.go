@@ -228,6 +228,10 @@ func (m *Model) View() tea.View {
 		rows[len(rows)-1] = ui.Dim.Render(line)
 	}
 
+	if m.dictating() && !m.dictation.heard.IsZero() {
+		rows = m.renderDictation(rows)
+	}
+
 	rows = append(rows, m.renderStatus())
 	v.SetContent(strings.Join(rows, "\n"))
 
@@ -961,6 +965,8 @@ func (m *Model) statusAsk() (string, bool) {
 		}
 
 		return ui.Fit(ui.Warn.Render(" "+m.confirm.question)+answers, m.width), true
+	case m.dictating():
+		return ui.Fit(" "+m.dictationStatus(), m.width), true
 	case m.prompt != nil:
 		// When the text outgrows the line, keep its end, where the typing is.
 		text := " " + m.prompt.input.View()
@@ -1001,6 +1007,10 @@ func (m *Model) statusLeft(under mode) []string {
 
 	if m.quote != nil {
 		left = append(left, ui.Reverse.Render(" quote ")+" drag over the text to quote · esc stops")
+	}
+
+	if m.dictation != nil {
+		left = append(left, m.dictationStatus())
 	}
 
 	if r := m.runningStatus(); r != "" {
@@ -1065,7 +1075,7 @@ func (m *Model) statusHint(under mode) (string, []string) {
 		if s := m.current(); s != nil {
 			if cmd := m.missingCommand(s); cmd != "" {
 				left = append(left, m.installHint(cmd))
-			} else if s.Status == agent.Exited {
+			} else if s.Status == agent.Exited && !m.restarting(s) {
 				left = append(left, fmt.Sprintf("%s exited — %s r restarts it, %s x closes it", s.Name, m.cfg.Prefix, m.cfg.Prefix))
 			}
 
@@ -1108,6 +1118,13 @@ func helpSessions(p string) []string {
 		"    Changes not committed, commits on no branch or files you cannot delete",
 		"    keep it: once its agent has ended, y removes it anyway when that loses",
 		"    changes or commits, and opens a shell there otherwise, to fix it.",
+		"",
+		ui.Bold.Render("  Restart"),
+		"    " + p + " r starts the agent of a session again, so that it finds an MCP",
+		"    server you just added or settings you changed. While the agent runs it",
+		"    asks first, then stops it. The agent goes on with its conversation once",
+		"    you sent it a message; before that it starts afresh, as a shell and any",
+		"    agent without integration always do. Queue, notes and worktree stay.",
 		"",
 		ui.Bold.Render("  Background work"),
 		"    \"idle · 1 in background\" says Claude Code ended its turn with a subagent",

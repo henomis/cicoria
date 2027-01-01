@@ -24,7 +24,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/henomis/cicoria/internal/agent"
+	"github.com/henomis/cicoria/internal/config"
+	"github.com/henomis/cicoria/internal/ipc"
 	"github.com/henomis/cicoria/internal/session"
+	"github.com/henomis/cicoria/internal/ui"
 )
 
 // tree creates directories (names ending in "/") and files under a new root.
@@ -91,6 +95,136 @@ func TestResolveDir(t *testing.T) {
 		if got, err := resolveDir(base, text); err == nil {
 			t.Errorf("resolveDir(%q) = %q, want an error", text, got)
 		}
+	}
+}
+
+func TestCreateMissingDir(t *testing.T) {
+	home := tree(t, "real/", "notes.txt")
+	t.Setenv("HOME", home)
+
+	if err := os.Symlink("real", filepath.Join(home, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	card := &session.Card{ID: "k1", Title: "a card"}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	yes := tea.KeyPressMsg{Code: 'y', Text: "y"}
+
+	// ask names a directory for the session of the card.
+	ask := func(text string) *Model {
+		m, _ := historyModel(t)
+		m.cards = []session.Card{*card}
+		m.askDirNow(agent.NewClaude(nil), card)
+		m.prompt.input.Set(text)
+		m.handleKey(enter)
+
+		return m
+	}
+
+	for _, key := range []tea.KeyPressMsg{enter, {Code: 'n', Text: "n"}, {Code: tea.KeyEscape}} {
+		m := ask("~/link/a/b")
+		if m.confirm == nil || m.confirm.question != "~/link/a/b does not exist: create it?" {
+			t.Fatalf("asked %+v", m.confirm)
+		}
+
+		m.handleKey(key)
+
+		if _, err := os.Stat(filepath.Join(home, "real/a")); err == nil || m.confirm != nil || m.prompt != nil {
+			t.Errorf("%s did not give up: stat %v, confirm %+v, prompt %+v", key, err, m.confirm, m.prompt)
+		}
+
+		if len(m.cards) != 1 {
+			t.Errorf("%s took the card out of the backlog", key)
+		}
+	}
+
+	m := ask("~/link/a/b")
+	m.handleKey(yes)
+
+	if st, err := os.Stat(filepath.Join(home, "real/a/b")); err != nil || !st.IsDir() || m.prompt == nil {
+		t.Errorf("not created, or no name asked: %v, prompt %+v", err, m.prompt)
+	}
+
+	if m = ask("~/notes.txt"); m.confirm != nil || m.message != "~/notes.txt is not a directory" {
+		t.Errorf("a file: asked %+v, said %q", m.confirm, m.message)
+	}
+
+	if m = ask("~/notes.txt/sub"); m.confirm != nil || !strings.Contains(m.message, "not a directory") {
+		t.Errorf("under a file: asked %+v, said %q", m.confirm, m.message)
+	}
+
+	// A link to nothing cannot be created.
+	if err := os.Symlink("gone", filepath.Join(home, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+
+	m = ask("~/dangling")
+	m.handleKey(yes)
+
+	if m.prompt != nil || !strings.Contains(m.message, "file exists") {
+		t.Errorf("a dangling link: said %q, prompt %+v", m.message, m.prompt)
+	}
+}
+
+// A session in a directory made through a link works in the real path, the
+// one its agent reports.
+func TestCreatedDirIsRealPath(t *testing.T) {
+	home := tree(t, "real/")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
+	if err := os.Symlink("real", filepath.Join(home, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	m, _ := historyModel(t)
+	m.trees = map[string]*ui.Tree{}
+
+	var err error
+	if m.ipc, err = ipc.Listen(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		for _, s := range m.sessions {
+			s.Close()
+		}
+
+		_ = m.ipc.Close()
+	})
+
+	m.askDirNow(agent.NewGeneric(config.Shell, []string{"true"}), nil)
+	m.prompt.done("~/link/a")
+	m.confirm.yes()
+	m.prompt.done("sh")
+
+	want, err := filepath.EvalSymlinks(filepath.Join(home, "real/a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, s := range m.sessions {
+		if s.Name == "sh" {
+			if s.Dir != want {
+				t.Errorf("works in %s, want %s", s.Dir, want)
+			}
+
+			return
+		}
+	}
+
+	t.Error("no session started")
+}
+
+func TestCreateQuestionFits(t *testing.T) {
+	m, _ := historyModel(t)
+	m.width = 40
+	m.askDirNow(agent.NewClaude(nil), nil)
+	m.prompt.done(strings.Repeat("long/", 20) + "end")
+
+	line, _ := m.statusAsk()
+	if got := ansi.Strip(line); got != " …g/end does not exist: create it? [y/N]" {
+		t.Errorf("shown %q", got)
 	}
 }
 
