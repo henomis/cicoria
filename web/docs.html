@@ -75,6 +75,7 @@
           <li><a href="#review">Review</a></li>
           <li><a href="#notes">Notes</a></li>
           <li><a href="#queue">Queue</a></li>
+          <li><a href="#dictate">Dictation</a></li>
           <li><a href="#ask">Asking a session</a></li>
           <li><a href="#board">Board</a></li>
           <li><a href="#timeline">Timeline</a></li>
@@ -395,14 +396,30 @@ make this a duration</pre>
         </tbody>
       </table></div>
       <p>Only Claude Code, Copilot CLI, Codex CLI, Grok CLI and <a href="#acp">ACP agents</a> report the end of a turn. Other agents keep a queue marked manual: each message goes when you press <kbd>enter</kbd>. Queues are saved and come back paused.</p>
-      <h3 id="dictate">Dictation</h3>
-      <p><kbd>ctrl+a</kbd> <kbd>V</kbd> listens, and the status line shows <code>● listening</code>. Speak, then press <kbd>enter</kbd> to stop. What you said opens in a field at the bottom of the screen. Read it, change it if you want, and press <kbd>enter</kbd> to send it to the session you started from. <kbd>esc</kbd> drops it, at any time. Until then the field has the keys, and the agents keep working. It works with every agent. In a shell, <kbd>enter</kbd> runs the text as a command.</p>
-      <p>The text is sent at once and never goes through the queue. It is sent after what you left unsent at the agent's prompt, if anything. When the agent cannot take it now, because it waits for your answer or is not running, the text stays in the field and the status line says why. <kbd>tab</kbd> puts the text aside, to answer the agent for example, and <kbd>ctrl+a</kbd> <kbd>V</kbd> shows it again. If its session was closed, it then goes to the session on screen. The text is not saved: quitting asks before it is lost.</p>
-      <p>cicoria does not listen by itself: <code>dictate_command</code> names the program that does. cicoria runs it with no shell. It records until it gets an interrupt (<code>SIGINT</code>), prints the text and ends. The microphone is the one of the machine cicoria runs on, so it does not work over SSH. When the program ends, or cicoria closes, what the program started is stopped too. With <a href="#keep">keep-alive</a>, cicoria goes on when you close the terminal, and so does the listening: press <kbd>enter</kbd> or <kbd>esc</kbd> first.</p>
-      <pre>dictate_command = ["dictate", "en"]</pre>
       <h3>Quoting the agent</h3>
       <p><kbd>ctrl+a</kbd> <kbd>&gt;</kbd> freezes the agent's screen: drag over the text you mean, then write what you want about it. The agent gets the text as a quote, each line after <code>&gt; </code>, then your message, through the queue. Claude Code's <code>⏺</code> and the indent the lines share are left out. <kbd>esc</kbd> in the message goes back to the selection, <kbd>esc</kbd> again stops.</p>
       <p>It works with any agent, even one that reads the mouse itself. Only what is on screen can be selected: to quote older lines, scroll to them first. Lines the agent wrapped come as separate lines.</p>
+    </section>
+
+    <section id="dictate">
+      <h2>Dictation</h2>
+      <p><kbd>ctrl+a</kbd> <kbd>V</kbd> listens, and the status line shows <code>● listening</code>. Speak, then press <kbd>enter</kbd> to stop. What you said opens in a field at the bottom of the screen. Read it, change it if you want, and press <kbd>enter</kbd> to send it to the session you started from. <kbd>esc</kbd> drops it, at any time. Until then the field has the keys, and the agents keep working. It works with every agent. In a shell, <kbd>enter</kbd> runs the text as a command.</p>
+      <p>The text is sent at once and never goes through the queue. It is sent after what you left unsent at the agent's prompt, if anything. When the agent cannot take it now, because it waits for your answer or is not running, the text stays in the field and the status line says why. <kbd>tab</kbd> puts the text aside, to answer the agent for example, and <kbd>ctrl+a</kbd> <kbd>V</kbd> shows it again. If its session was closed, it then goes to the session on screen. The text is not saved: quitting asks before it is lost.</p>
+      <h3>The program that listens</h3>
+      <p>cicoria does not listen by itself: <code>dictate_command</code> names the program that does. The microphone is the one of the machine cicoria runs on, so it does not work over SSH. When the program ends, or cicoria closes, what the program started is stopped too. With <a href="#keep">keep-alive</a>, cicoria goes on when you close the terminal, and so does the listening: press <kbd>enter</kbd> or <kbd>esc</kbd> first.</p>
+      <p>One such program is <a href="https://github.com/henomis/tinyasr-mic">tinyasr-mic</a>, by the author of cicoria. It works offline. Install it, get the models of the languages you speak with <code>tinyasr-mic setup en it</code>, then name it in the settings:</p>
+      <pre>dictate_command = ["tinyasr-mic", "en", "it"]</pre>
+      <h3 id="dictate-program">Using another program</h3>
+      <p>Any other program will do, yours included, if it works like this:</p>
+      <ul>
+        <li><b>Start:</b> it listens as soon as it runs. cicoria runs it with no shell, no terminal and nothing on its standard input, so it cannot wait for a key.</li>
+        <li><b>Stop:</b> <kbd>enter</kbd> sends an interrupt (<code>SIGINT</code>), as <kbd>ctrl+c</kbd> does, to the program and to what it started. It then finishes the text, prints it and ends. It may also end by itself, after a silence for example.</li>
+        <li><b>Text:</b> it prints the text, and nothing else, on its standard output. cicoria shows it once the program ends, as one line.</li>
+        <li><b>Nothing heard:</b> it prints nothing and exits with 0.</li>
+        <li><b>Error:</b> it exits with another code, and the last line of its standard error says why. Text it printed before that is still shown.</li>
+        <li><b>Drop:</b> <kbd>esc</kbd> kills it at once, with no time to clean up.</li>
+      </ul>
+      <p>A program that stops in another way, with a key or a second command, needs a small script around it that takes the interrupt and stops it. A dictation app that types into the window you are in needs no <code>dictate_command</code>.</p>
     </section>
 
     <section id="ask">
