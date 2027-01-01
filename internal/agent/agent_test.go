@@ -66,6 +66,7 @@ func TestClaudeMapEvent(t *testing.T) {
 		{`{"hook_event_name":"Stop"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true}, true},
 		// A turn that failed is over, without being an answer.
 		{`{"hook_event_name":"StopFailure"}`, Update{Status: Idle, HasStatus: true, Failed: true}, true},
+		{`{"hook_event_name":"Interrupt","prompt_id":"p1","source":"user","reason":"stop"}`, Update{Status: Idle, HasStatus: true, Interrupted: true, Prompt: "p1"}, true},
 		{`{"hook_event_name":"Stop","last_assistant_message":"done"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Answer: "done"}, true},
 		{`{"hook_event_name":"Stop","session_id":"conv"}`, Update{Status: Idle, HasStatus: true, TurnEnded: true, Conversation: "conv"}, true},
 		// Subagents and workflows still at work are counted, shells are not.

@@ -82,6 +82,7 @@ while read -r cmd arg; do
     reply) hook "{\"hook_event_name\":\"Stop\",\"last_assistant_message\":\"$arg\"}" ;;
     speak)  hook "{\"hook_event_name\":\"MessageDisplay\",\"message_id\":\"m1\",\"index\":${arg%% *},\"delta\":\"${arg#* }\\n\"}" ;;
     fail) hook '{"hook_event_name":"StopFailure"}' ;;
+    interrupt) hook '{"hook_event_name":"Interrupt","source":"user","reason":"stop"}' ;;
     news) hook '{"hook_event_name":"Notification","notification_type":"auth_success"}' ;;
     edit) echo "hello from the agent" > "$arg"
           hook "{\"hook_event_name\":\"PostToolUse\",\"tool_input\":{\"file_path\":\"$PWD/$arg\"}}" ;;
@@ -1863,6 +1864,29 @@ func TestCopilot(t *testing.T) {
 	w.tm.SendKey(uv.Key{Code: uv.KeyDown})
 	w.tm.SendKey(uv.Key{Code: uv.KeyEnter})
 	w.see("asking is not supported by copilot")
+	w.quit()
+}
+
+// TestInterrupt stops a turn of Claude Code, which then sends no Stop: the
+// session is idle, what waited stays in the queue, and the next message goes.
+func TestInterrupt(t *testing.T) {
+	w := newWorkspace(t)
+	w.launch(140, 40)
+	w.see("claude-1 · claude · idle")
+
+	w.line("work")
+	w.see("claude-1 · claude · working")
+	w.queue("first")
+	w.see("Queue (1)")
+	w.line("interrupt")
+	w.see("claude-1 · claude · idle", "Queue (1)")
+
+	w.queue("second")
+	w.see("got first", "claude-1 · claude · working", "Queue (1)")
+	w.line("stop")
+	w.see("got second", "claude-1 · claude · working")
+	w.line("stop")
+	w.see("claude-1 · claude · idle")
 	w.quit()
 }
 

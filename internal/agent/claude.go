@@ -62,10 +62,11 @@ func (c *Claude) Forks() {}
 func (c *Claude) Mention(path string) string { return "@" + path + " " }
 
 // claudeHookEvents are the hooks cicoria listens to. MessageDisplay is known
-// since Claude Code 2.1.152; an older one says it ignored it.
+// since Claude Code 2.1.152 and Interrupt since 2.1.335; an older one says it
+// ignored them.
 var claudeHookEvents = []string{
 	hookSessionStart, hookUserPromptSubmit, hookPreToolUse, hookPostToolUse, hookNotification, hookStop, hookStopFailure,
-	hookMessageDisplay,
+	hookMessageDisplay, hookInterrupt,
 }
 
 // hookSettings returns Claude Code settings that run command on every hook
@@ -326,6 +327,10 @@ func (c *Claude) mapHook(h claudeHook) (Update, bool) {
 		return Update{Status: Working, HasStatus: true, File: file}, true
 	case hookNotification:
 		return notification(h.NotificationType, h.Message)
+	case hookInterrupt:
+		// No Stop comes for a turn the user stopped: there is no answer to
+		// follow up on, and what waits in the queue stays there.
+		return Update{Status: Idle, HasStatus: true, Interrupted: true}, true
 	case hookStop, hookStopFailure:
 		// A turn that ended on an error is over, but there is no answer to
 		// follow up on: what waits in the queue stays there.
